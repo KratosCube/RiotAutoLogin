@@ -783,6 +783,12 @@ namespace RiotAutoLogin
 
         private void TabControl_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (e.Source == mainTabs && mainTabs.SelectedItem == PerformanceTab)
+            {
+                if (performanceHost.Content is Controls.PerformanceView view) view.RefreshAccounts();
+                else performanceHost.Content = new Controls.PerformanceView(() => _accounts.ToArray(), _lifetimeCts.Token);
+                return;
+            }
             if (SettingsTab == null || e.Source != mainTabs || mainTabs.SelectedItem != SettingsTab)
                 return;
 

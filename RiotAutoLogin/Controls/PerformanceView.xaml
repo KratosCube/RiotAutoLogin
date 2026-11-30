@@ -1,0 +1,61 @@
+<UserControl x:Class="RiotAutoLogin.Controls.PerformanceView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <UserControl.Resources>
+  <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource TextColorBrush}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  <Style x:Key="Panel" TargetType="Border"><Setter Property="Background" Value="{StaticResource CardBackgroundBrush}"/><Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="16"/><Setter Property="Margin" Value="0,0,0,14"/></Style>
+  <Style TargetType="ComboBox"><Setter Property="MinWidth" Value="100"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Padding" Value="8,6"/><Setter Property="Foreground" Value="{StaticResource TextColorBrush}"/><Setter Property="Background" Value="{StaticResource SecondaryBackgroundBrush}"/></Style>
+  <Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="{StaticResource TextColorBrush}"/><Setter Property="Background" Value="{StaticResource SecondaryBackgroundBrush}"/></Style>
+  <Style TargetType="DataGrid"><Setter Property="Background" Value="{StaticResource CardBackgroundBrush}"/><Setter Property="Foreground" Value="{StaticResource TextColorBrush}"/><Setter Property="RowBackground" Value="{StaticResource CardBackgroundBrush}"/><Setter Property="AlternatingRowBackground" Value="{StaticResource SecondaryBackgroundBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="{StaticResource BorderBrush}"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/><Setter Property="RowHeight" Value="34"/></Style>
+  <Style TargetType="DataGridColumnHeader"><Setter Property="Background" Value="{StaticResource SecondaryBackgroundBrush}"/><Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/><Setter Property="Padding" Value="6"/><Setter Property="BorderThickness" Value="0"/></Style>
+  <Style TargetType="DataGridCell"><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="5"/></Style>
+ </UserControl.Resources>
+ <Grid Margin="8,12,0,0">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <StackPanel><TextBlock Text="PERSONAL ANALYTICS" FontSize="11" Foreground="{StaticResource MutedTextBrush}"/><TextBlock Text="Your performance" FontSize="26" FontWeight="SemiBold" Margin="0,4,0,12"/></StackPanel>
+   <WrapPanel Grid.Column="1" VerticalAlignment="Center"><Button x:Name="Sync" Content="Sync latest 20" Style="{StaticResource ModernButton}" Click="Sync_Click" Margin="0,0,8,0"/><Button x:Name="Older" Content="20 older games" Style="{StaticResource SecondaryButton}" Click="Older_Click"/><Button x:Name="Cancel" Content="Stop" Style="{StaticResource SecondaryButton}" Click="Cancel_Click" Margin="8,0,0,0" Visibility="Collapsed"/></WrapPanel>
+  </Grid>
+  <StackPanel Grid.Row="1">
+   <WrapPanel>
+    <StackPanel><TextBlock Text="Account" FontSize="11"/><ComboBox x:Name="Accounts" Width="190" DisplayMemberPath="Label" SelectionChanged="Account_Changed"/></StackPanel>
+    <StackPanel><TextBlock Text="Queue" FontSize="11"/><ComboBox x:Name="Queue" SelectionChanged="Filter_Changed"/></StackPanel>
+    <StackPanel><TextBlock Text="Role" FontSize="11"/><ComboBox x:Name="Role" SelectionChanged="Filter_Changed"/></StackPanel>
+    <StackPanel><TextBlock Text="Champion" FontSize="11"/><ComboBox x:Name="Champion" SelectionChanged="Filter_Changed"/></StackPanel>
+    <StackPanel><TextBlock Text="Patch" FontSize="11"/><ComboBox x:Name="Patch" SelectionChanged="Filter_Changed"/></StackPanel>
+    <StackPanel><TextBlock Text="Period" FontSize="11"/><ComboBox x:Name="Period" SelectionChanged="Filter_Changed"/></StackPanel>
+   </WrapPanel>
+   <TextBlock x:Name="Status" Text="Select an account. Saved history opens without API calls." Foreground="{StaticResource MutedTextBrush}" FontSize="12" Margin="0,0,0,10"/>
+  </StackPanel>
+  <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel>
+    <Border Style="{StaticResource Panel}"><StackPanel><TextBlock x:Name="Summary" FontSize="20"/><TextBlock x:Name="Comparison" Foreground="{StaticResource MutedTextBrush}" FontSize="12" Margin="0,6,0,0"/></StackPanel></Border>
+    <Border Style="{StaticResource Panel}"><StackPanel>
+     <DockPanel><ComboBox DockPanel.Dock="Right" x:Name="Metric" Width="165" SelectionChanged="Filter_Changed"/><TextBlock Text="Form over time" FontSize="18" FontWeight="SemiBold"/></DockPanel>
+     <TextBlock Text="Each dot is one game · blue line: rolling 5-game mean · hover for match values" FontSize="12" Foreground="{StaticResource MutedTextBrush}"/>
+     <ContentControl x:Name="TrendHost"/>
+    </StackPanel></Border>
+    <Border Style="{StaticResource Panel}"><StackPanel><TextBlock Text="Champion pool" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,10"/><TextBlock Text="Click a column header to sort. Each row keeps its role and sample size." FontSize="12" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,8"/>
+     <DataGrid x:Name="ChampionGrid" MaxHeight="320"><DataGrid.Columns>
+      <DataGridTextColumn Header="Champion" Binding="{Binding Champion}" Width="*"/><DataGridTextColumn Header="Role" Binding="{Binding Role}" Width="105"/><DataGridTextColumn Header="Games" Binding="{Binding Games}" Width="65"/><DataGridTextColumn Header="Win %" Binding="{Binding WinRate, StringFormat=F1}" Width="70"/><DataGridTextColumn Header="KDA" Binding="{Binding Kda, StringFormat=F2}" Width="65"/><DataGridTextColumn Header="CS/min" Binding="{Binding Cs, StringFormat=F1}" Width="75"/><DataGridTextColumn Header="DMG/min" Binding="{Binding Damage, StringFormat=F0}" Width="85"/>
+     </DataGrid.Columns></DataGrid>
+    </StackPanel></Border>
+    <Border Style="{StaticResource Panel}"><StackPanel><TextBlock Text="Matches" FontSize="18" FontWeight="SemiBold"/><TextBlock Text="Select a match for both teams, builds, runes and objectives. Timeline loads only when requested." Foreground="{StaticResource MutedTextBrush}" FontSize="12" Margin="0,6,0,10"/>
+     <ListBox x:Name="Matches" MaxHeight="300" DisplayMemberPath="Label" SelectionChanged="Match_Changed" Background="Transparent" Foreground="{StaticResource TextColorBrush}" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+    </StackPanel></Border>
+    <Border x:Name="Detail" Style="{StaticResource Panel}" Visibility="Collapsed"><StackPanel>
+     <TextBlock x:Name="DetailTitle" FontSize="20"/><TextBlock x:Name="DetailStats" FontSize="12" Margin="0,6,0,12"/>
+     <TextBlock Text="Team 100" FontSize="16" Margin="0,0,0,8"/><DataGrid x:Name="BlueTeam" MaxHeight="400"/>
+     <TextBlock Text="Team 200" FontSize="16" Margin="0,12,0,8"/><DataGrid x:Name="RedTeam" MaxHeight="400"/>
+     <TextBlock x:Name="BuildDetails" Margin="0,12,0,8" FontSize="12"/>
+     <TextBlock x:Name="Objectives" FontSize="12"/>
+     <Button x:Name="LoadTimeline" Content="Load timeline and early game (1 API call)" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,14,0,10" Click="Timeline_Click"/>
+     <TextBlock x:Name="EarlyStatus" FontSize="12"/><TextBlock x:Name="Early10" FontSize="15" Margin="0,8,0,0"/><TextBlock x:Name="Early15" FontSize="15" Margin="0,4,0,8"/>
+     <WrapPanel><ComboBox x:Name="LaneMetric" Width="160" SelectionChanged="Lane_Changed"/><TextBlock Text="Difference vs the opponent in the same role" FontSize="12" VerticalAlignment="Center"/></WrapPanel>
+     <ContentControl x:Name="LaneHost"/>
+     <TextBlock x:Name="EarlyComparison" Margin="0,8,0,12" FontSize="12"/>
+     <TextBlock Text="Timeline · kills, objectives and your purchases" FontSize="16"/><ItemsControl x:Name="Events" Margin="0,8,0,0"/>
+    </StackPanel></Border>
+   </StackPanel>
+  </ScrollViewer>
+ </Grid>
+</UserControl>

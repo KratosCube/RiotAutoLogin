@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace RiotAutoLogin.Models;
+
+public sealed class PerformancePlayer
+{
+    public int Id { get; set; }
+    public int Team { get; set; }
+    public string Puuid { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Champion { get; set; } = "";
+    public string Role { get; set; } = "";
+    public bool Win { get; set; }
+    public int Kills { get; set; }
+    public int Deaths { get; set; }
+    public int Assists { get; set; }
+    public int Cs { get; set; }
+    public int Damage { get; set; }
+    public int Gold { get; set; }
+    public int Vision { get; set; }
+    public List<int> Items { get; set; } = new();
+    public List<int> Runes { get; set; } = new();
+    public string KdaLabel => $"{Kills} / {Deaths} / {Assists}";
+    public string BuildLabel => Items.Count > 0 ? string.Join(" · ", Items) : "No items";
+    public string RunesLabel => Runes.Count > 0 ? string.Join(" · ", Runes) : "Unavailable";
+}
+
+public sealed class PerformanceMatch
+{
+    public string Id { get; set; } = "";
+    public long Started { get; set; }
+    public int Seconds { get; set; }
+    public int Queue { get; set; }
+    public string Patch { get; set; } = "";
+    public int OwnId { get; set; }
+    public List<PerformancePlayer> Players { get; set; } = new();
+    public List<string> Objectives { get; set; } = new();
+    public PerformancePlayer Own => Players.Single(p => p.Id == OwnId);
+    public double CsPerMinute => Own.Cs * 60.0 / Seconds;
+    public double DamagePerMinute => Own.Damage * 60.0 / Seconds;
+    public double VisionPerMinute => Own.Vision * 60.0 / Seconds;
+    public double? KillParticipation => Players.Where(p => p.Team == Own.Team).Sum(p => p.Kills) is var kills && kills > 0
+        ? (Own.Kills + Own.Assists) * 100.0 / kills : null;
+    public string Label => $"{DateTimeOffset.FromUnixTimeSeconds(Started).LocalDateTime:g}   {(Own.Win ? "WIN" : "LOSS")}   {Own.Champion} · {Own.Role}   {Own.KdaLabel}   {CsPerMinute:F1} CS/min";
+}
+
+public sealed class LaneFrame
+{
+    public int Minute { get; set; }
+    public int Seconds { get; set; }
+    public int Gold { get; set; }
+    public int Cs { get; set; }
+    public int Xp { get; set; }
+}
+
+public sealed class PerformanceTimeline
+{
+    public List<LaneFrame> Lane { get; set; } = new();
+    public List<string> Events { get; set; } = new();
+    public string Status { get; set; } = "";
+    public string Checkpoint(int minute)
+    {
+        var f = Lane.SingleOrDefault(f => f.Minute == minute);
+        return f == null ? $"@{minute}: unavailable" : $"@{minute} (frame {f.Seconds / 60:00}:{f.Seconds % 60:00}): {f.Gold:+#;-#;0} gold · {f.Cs:+#;-#;0} CS · {f.Xp:+#;-#;0} XP";
+    }
+}
+
+public sealed class PerformanceHistory
+{
+    public string Puuid { get; set; } = "";
+    public int OlderOffset { get; set; }
+    public long ArchiveUntil { get; set; }
+    public bool EndReached { get; set; }
+    public DateTimeOffset? Synced { get; set; }
+    public Dictionary<string, PerformanceMatch> Games { get; set; } = new();
+    public Dictionary<string, PerformanceTimeline> Timelines { get; set; } = new();
+}
+
+public sealed record PerformanceFilter(int Queue = 0, string Role = "", string Champion = "", string Patch = "", int Days = 30);
+public sealed record PerformanceTotals(int Games, double WinRate, double Kda, double Cs, double Damage, double? Kp, double Vision);
+public sealed record ChampionPerformance(string Champion, string Role, int Games, double WinRate, double Kda, double Cs, double Damage);
+
+public static class PerformanceAnalysis
+{
+    public static PerformanceMatch[] Select(IEnumerable<PerformanceMatch> games, PerformanceFilter filter, DateTimeOffset now, bool previous = false)
+    {
+        long end = now.AddDays(previous ? -filter.Days : 0).ToUnixTimeSeconds();
+        long start = now.AddDays(previous ? -2 * filter.Days : -filter.Days).ToUnixTimeSeconds();
+        return games.Where(g => g.Started >= start && (previous ? g.Started < end : g.Started <= end) &&
+            (filter.Queue == 0 || g.Queue == filter.Queue) && (filter.Role == "" || g.Own.Role == filter.Role) &&
+            (filter.Champion == "" || g.Own.Champion == filter.Champion) && (filter.Patch == "" || g.Patch == filter.Patch))
+            .OrderBy(g => g.Started).ThenBy(g => g.Id, StringComparer.Ordinal).ToArray();
+    }
+    public static PerformanceTotals Totals(IReadOnlyCollection<PerformanceMatch> games)
+    {
+        if (games.Count == 0) return new(0, 0, 0, 0, 0, null, 0);
+        double minutes = games.Sum(g => (long)g.Seconds) / 60.0;
+        var kp = games.Where(g => g.KillParticipation.HasValue).ToArray();
+        return new(games.Count, games.Count(g => g.Own.Win) * 100.0 / games.Count,
+            games.Sum(g => g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, games.Sum(g => g.Own.Deaths)),
+            games.Sum(g => g.Own.Cs) / minutes, games.Sum(g => g.Own.Damage) / minutes,
+            kp.Length == 0 ? null : kp.Average(g => g.KillParticipation!.Value), games.Sum(g => g.Own.Vision) / minutes);
+    }
+    public static ChampionPerformance[] Champions(IEnumerable<PerformanceMatch> games) => games.GroupBy(g => (g.Own.Champion, g.Own.Role))
+        .Select(group => { var t = Totals(group.ToArray()); return new ChampionPerformance(group.Key.Champion, group.Key.Role, t.Games, t.WinRate, t.Kda, t.Cs, t.Damage); })
+        .OrderByDescending(c => c.Games).ThenBy(c => c.Champion).ToArray();
+    public static double[] Rolling(IReadOnlyList<double> values, int window = 5) => values.Select((_, i) =>
+        values.Skip(Math.Max(0, i - window + 1)).Take(Math.Min(window, i + 1)).Average()).ToArray();
+}

@@ -263,6 +263,7 @@ internal static class Program
             if (!ReferenceEquals(alertsHost.Content, alerts))
                 throw new Exception("Reopening Settings recreated its alert controls.");
             Console.WriteLine("The main window reopened and Settings reused its controls.");
+            PerformanceUiChecks.Run(window, tabs);
             CheckAvatarThumbnail();
         }
         finally

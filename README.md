@@ -1,6 +1,6 @@
-# 🎮 RiotAutoLogin v1.3.25
+# 🎮 RiotAutoLogin v1.4.0
 
-[![Version](https://img.shields.io/badge/version-1.3.25-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
 [![.NET](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Windows](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -163,3 +163,12 @@ CI also checks the in-place EXE replacement, cleanup and failure recovery on Win
 ### v1.3.25 startup option
 
 Application Startup now offers Off, Windows sign-in and Riot Client. The Riot Client option uses the small native watcher described above, with update-path migration, separate developer registrations and duplicate-instance prevention.
+
+
+### Analytics development branch (1.4.0)
+
+The `codex/performance-dashboard` branch adds a dark navigation shell and lazy-loaded Analytics page. Stable releases remain independent. Analytics imports match history in explicit batches of 20, saves each match, and fetches timelines only on demand. Filters, rolling form, comparisons and champion tables read local data. Both teams, item/perk catalogs, objectives, timeline events, and same-role gold/CS/XP differences at 10 and 15 minutes are available in match details. Early-game checkpoints use actual frames in the first 15 seconds of the minute and show their recorded timestamp; missing roles, frames or short matches remain unavailable. Aggregate lane comparisons use only downloaded timelines.
+
+All public Riot lookups share successful-response caching, conservative 15/1.1-second and 90/121-second limits, server application/method headers, and Retry-After handling. A key-hash budget ledger coordinates running stable/dev builds with this implementation on the same PC. It does not contain the key. Other apps using your key cannot be coordinated, so server limits and cooldowns still apply. Existing older stable versions do not participate in this ledger. Run one version at a time when testing. Cached match documents are reused by annual CS and opponent statistics; raw response cache is bounded to 128 MiB / 2,000 files during maintenance.
+
+Analytics history, raw responses and Data Dragon catalogs are kept separately from the account file and loaded only when needed. Canceling keeps completed matches; malformed history is preserved and blocks overwriting until recovered. No API key is bundled in a preview. Use Settings to configure your key in the separate developer profile.

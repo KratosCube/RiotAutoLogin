@@ -1,4 +1,4 @@
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:conv="clr-namespace:RiotAutoLogin.Converters" xmlns:controls="clr-namespace:RiotAutoLogin.Controls" xmlns:models="clr-namespace:RiotAutoLogin.Models" x:Class="RiotAutoLogin.MainWindow" mc:Ignorable="d" Title="Riot Auto Login" Height="780" Width="1040" MinWidth="940" MinHeight="720" WindowStartupLocation="CenterScreen" Background="Transparent" FontFamily="Segoe UI Variable Text, Segoe UI" AllowsTransparency="True" WindowStyle="None" ResizeMode="CanResize" UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="Window_Loaded">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:conv="clr-namespace:RiotAutoLogin.Converters" xmlns:controls="clr-namespace:RiotAutoLogin.Controls" xmlns:models="clr-namespace:RiotAutoLogin.Models" x:Class="RiotAutoLogin.MainWindow" mc:Ignorable="d" Title="Riot Auto Login" Height="860" Width="1240" MinWidth="1120" MinHeight="760" WindowStartupLocation="CenterScreen" Background="Transparent" FontFamily="Segoe UI Variable Text, Segoe UI" AllowsTransparency="True" WindowStyle="None" ResizeMode="CanResize" UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="Window_Loaded">
 
     <Window.Resources>
         <conv:RankInfoConverter x:Key="RankInfoConverter"/>
@@ -164,8 +164,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Border" Margin="0,0,10,0" Padding="16,10" CornerRadius="12" Background="Transparent">
-                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="Border" Width="140" Margin="0,0,14,8" Padding="14,12" CornerRadius="12" Background="Transparent">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
@@ -302,7 +302,7 @@
 
                 <!-- Main Content -->
                 <Grid Grid.Row="1">
-                    <TabControl x:Name="mainTabs" Grid.Row="1" Margin="16,14,16,16" Background="Transparent" BorderThickness="0" SelectionChanged="TabControl_SelectionChanged">
+                    <TabControl x:Name="mainTabs" TabStripPlacement="Left" Grid.Row="1" Margin="16,14,16,16" Background="Transparent" BorderThickness="0" SelectionChanged="TabControl_SelectionChanged">
                         <TabControl.Resources>
                             <Style TargetType="TabPanel">
                                 <Setter Property="Background" Value="Transparent"/>
@@ -501,6 +501,8 @@
                         </TabItem>
 
                         <!-- ACCOUNTS -->
+                        <TabItem x:Name="PerformanceTab" Header="Analytics" Style="{StaticResource TabItemStyle}"><ContentControl x:Name="performanceHost"/></TabItem>
+
                         <TabItem x:Name="AccountsTab" Header="Accounts" Style="{StaticResource TabItemStyle}">
                         <Grid Margin="0,16,0,0">
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>

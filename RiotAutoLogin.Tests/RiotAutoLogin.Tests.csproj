@@ -6,6 +6,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../RiotAutoLogin/Models/PerformanceData.cs" Link="PerformanceData.cs" />
+    <Compile Include="../RiotAutoLogin/Services/PerformanceParser.cs" Link="PerformanceParser.cs" />
+    <Compile Include="../RiotAutoLogin/Services/PerformanceService.cs" Link="PerformanceService.cs" />
+    <Compile Include="../RiotAutoLogin/Services/RiotApiStorage.cs" Link="RiotApiStorage.cs" />
     <Compile Include="../RiotAutoLogin/Services/AccountStore.cs" Link="AccountStore.cs" />
     <Compile Include="../RiotAutoLogin/Services/ApiKeyManager.cs" Link="ApiKeyManager.cs" />
     <Compile Include="../RiotAutoLogin/Services/AutoPickService.cs" Link="AutoPickService.cs" />
