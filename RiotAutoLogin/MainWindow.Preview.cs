@@ -70,8 +70,18 @@ public partial class MainWindow
     {
         token.ThrowIfCancellationRequested();
         using var current = Process.GetCurrentProcess();
-        await PreviewHandoff.StartAsync(target, current.Id, current.StartTime.ToUniversalTime().Ticks,
-            Environment.ProcessPath ?? throw new IOException("The current app path is unavailable."), PreviewService.DirectoryPath, token);
+        try
+        {
+            await Task.Run(StartupManager.PauseWatcherForSwitch, token);
+            await PreviewHandoff.StartAsync(target, current.Id, current.StartTime.ToUniversalTime().Ticks,
+                Environment.ProcessPath ?? throw new IOException("The current app path is unavailable."), PreviewService.DirectoryPath, token);
+        }
+        catch
+        {
+            // A canceled/failed handoff must restore the current channel's opted-in watcher.
+            StartupManager.RefreshWatcherIfNeeded();
+            throw;
+        }
         // Once the helper is ready, complete the handoff even if cancellation arrives: it must not wait on a UI left running.
         ExitApplication();
     }
