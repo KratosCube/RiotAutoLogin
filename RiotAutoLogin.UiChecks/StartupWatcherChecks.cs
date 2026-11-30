@@ -38,7 +38,11 @@ internal static class StartupWatcherChecks
         var createdFiles = new List<string>();
         string? previousId = Environment.GetEnvironmentVariable(TestIdVariable), previousCounter = Environment.GetEnvironmentVariable(TestCounterVariable);
         void Check(bool value, string reason) { if (!value) throw new Exception(reason); }
-        int Launches() => File.Exists(counter) ? File.ReadAllLines(counter).Length : 0;
+        int Launches()
+        {
+            try { return File.Exists(counter) ? File.ReadAllLines(counter).Length : 0; }
+            catch (IOException) { return -1; } // The target may still be appending its first line.
+        }
         try
         {
             foreach (string path in new[] { target, moved, riotPath, servicePath })

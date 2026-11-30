@@ -13,4 +13,5 @@ $object = [IO.Path]::ChangeExtension($output, '.obj')
 # Only trusted build paths enter cmd. User application paths are never shell commands.
 $command = 'call "' + $environment + '" >nul && cl.exe /nologo /W4 /WX /O1 /MT /std:c17 /DUNICODE /D_UNICODE "' + $source + '" /Fo"' + $object + '" /Fe"' + $output + '" /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT /Brepro shell32.lib advapi32.lib'
 & $env:ComSpec /d /s /c $command
+if ($LASTEXITCODE -ne 0) { throw "Native startup watcher compilation failed ($LASTEXITCODE)." }
 if (!(Test-Path $output)) { throw 'The startup watcher was not built.' }

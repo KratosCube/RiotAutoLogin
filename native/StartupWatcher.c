@@ -8,6 +8,7 @@
 // A small, per-session helper. No .NET runtime, service, audit policy or elevation.
 // Only the selected user's session and the two root Riot Client processes matter.
 #define CAPACITY 128
+#define ARRAY_LENGTH(array) (sizeof(array) / sizeof((array)[0]))
 typedef struct { DWORD ids[CAPACITY]; DWORD count; BOOL hasUi; } RiotProcesses;
 
 static BOOL snapshot(DWORD session, RiotProcesses *result) {
@@ -55,8 +56,8 @@ static BOOL launch(const wchar_t *target, const wchar_t *appMutex) {
     PROCESS_INFORMATION process = { 0 };
     if (running) { CloseHandle(running); return TRUE; }
     if (wcschr(target, L'"') || wcslen(target) > 32000) return FALSE;
-    if (_snwprintf_s(command, _countof(command), _TRUNCATE, L"\"%s\"", target) < 0) return FALSE;
-    if (wcscpy_s(directory, _countof(directory), target) != 0) return FALSE;
+    if (_snwprintf_s(command, ARRAY_LENGTH(command), _TRUNCATE, L"\"%s\"", target) < 0) return FALSE;
+    if (wcscpy_s(directory, ARRAY_LENGTH(directory), target) != 0) return FALSE;
     wchar_t *separator = wcsrchr(directory, L'\\');
     if (!separator) return FALSE;
     *separator = 0;
@@ -80,20 +81,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR commandLine, i
     if (!argv || argc != 2 || wcslen(argv[1]) > 120 || wcslen(argv[1]) == 0) { exitCode = 2; goto done; }
     for (const wchar_t *c = argv[1]; *c; c++)
         if (!((*c >= L'a' && *c <= L'z') || (*c >= L'A' && *c <= L'Z') || (*c >= L'0' && *c <= L'9') || *c == L'-' || *c == L'_')) { exitCode = 2; goto done; }
-    swprintf_s(key, _countof(key), L"Software\\%s\\Startup", argv[1]);
-    swprintf_s(mutexName, _countof(mutexName), L"Local\\RiotAutoLogin.Watcher.%s", argv[1]);
-    swprintf_s(stopName, _countof(stopName), L"Local\\RiotAutoLogin.WatcherStop.%s", argv[1]);
-    swprintf_s(readyName, _countof(readyName), L"Local\\RiotAutoLogin.WatcherReady.%s", argv[1]);
-    swprintf_s(appMutex, _countof(appMutex), L"Local\\RiotAutoLogin.App.%s", argv[1]);
+    swprintf_s(key, ARRAY_LENGTH(key), L"Software\\%s\\Startup", argv[1]);
+    swprintf_s(mutexName, ARRAY_LENGTH(mutexName), L"Local\\RiotAutoLogin.Watcher.%s", argv[1]);
+    swprintf_s(stopName, ARRAY_LENGTH(stopName), L"Local\\RiotAutoLogin.WatcherStop.%s", argv[1]);
+    swprintf_s(readyName, ARRAY_LENGTH(readyName), L"Local\\RiotAutoLogin.WatcherReady.%s", argv[1]);
+    swprintf_s(appMutex, ARRAY_LENGTH(appMutex), L"Local\\RiotAutoLogin.App.%s", argv[1]);
     mutex = CreateMutexW(NULL, TRUE, mutexName);
     if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) goto done;
     stop = CreateEventW(NULL, TRUE, FALSE, stopName);
     ready = CreateEventW(NULL, TRUE, FALSE, readyName);
-    if (!stop || !ready || !ProcessIdToSessionId(GetCurrentProcessId(), &session) || !readSettings(key, target, _countof(target))) { exitCode = 3; goto done; }
+    if (!stop || !ready || !ProcessIdToSessionId(GetCurrentProcessId(), &session) || !readSettings(key, target, ARRAY_LENGTH(target))) { exitCode = 3; goto done; }
     SetPriorityClass(GetCurrentProcess(), IDLE_PRIORITY_CLASS);
     SetEvent(ready);
     do {
-        if (!readSettings(key, target, _countof(target))) break;
+        if (!readSettings(key, target, ARRAY_LENGTH(target))) break;
         if (snapshot(session, &now)) {
             // An already-running background Riot service at sign-in does not open the app.
             // An existing visible Riot Client, or a later root-process start, does.
