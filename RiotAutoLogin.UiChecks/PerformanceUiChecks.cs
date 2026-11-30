@@ -20,7 +20,7 @@ internal static class PerformanceUiChecks
         var history = new PerformanceHistory { Puuid = "fixture" };
         for (int i = 1; i <= 20; i++)
         {
-            var match = new PerformanceMatch { Id = "EUW1_" + i, Queue = 420, OwnId = 1, Seconds = 1800, Patch = "16.23", Started = DateTimeOffset.UtcNow.AddDays(-i).ToUnixTimeSeconds() };
+            var match = new PerformanceMatch { Id = "EUW1_" + i, Queue = 420, OwnId = 1, Seconds = i == 1 ? 3900 : 1800, Patch = "16.23", Started = DateTimeOffset.UtcNow.AddDays(-i).ToUnixTimeSeconds() };
             match.Players = Enumerable.Range(1, 10).Select(p => new PerformancePlayer { Id = p, Team = p <= 5 ? 100 : 200, Puuid = p == 1 ? "fixture" : "player-" + p,
                 Name = "Player#TEST", Champion = i % 2 == 0 ? "Ahri" : "Orianna", Role = "MIDDLE", Win = i % 3 != 0, Cs = 170 + i, Damage = 18000 + i * 100, Vision = 15, Kills = 4, Deaths = 2, Assists = 8, Items = new() { 3020, 6655 }, Runes = new() { 8112 } }).ToList();
             history.Games[match.Id] = match;
@@ -34,7 +34,7 @@ internal static class PerformanceUiChecks
         AccountGridChecks.Capture(window, "performance-overview-preview.png");
         matches.SelectedIndex = 0; window.UpdateLayout();
         if (((DataGrid)view.FindName("BlueTeam")).Items.Count != 5 || ((DataGrid)view.FindName("RedTeam")).Items.Count != 5 ||
-            !((TextBlock)view.FindName("Early10")).Text.Contains("500") || !((TextBlock)view.FindName("BuildDetails")).Text.Contains("3020"))
+            !((TextBlock)view.FindName("DetailStats")).Text.Contains("65:00") || !((TextBlock)view.FindName("Early10")).Text.Contains("500") || !((TextBlock)view.FindName("BuildDetails")).Text.Contains("3020"))
             throw new Exception("Match detail, builds or saved early game did not render.");
         ((ComboBox)view.FindName("LaneMetric")).SelectedIndex = 2; window.UpdateLayout();
         var scroll = FindScroll(view); scroll.ScrollToEnd(); window.UpdateLayout();

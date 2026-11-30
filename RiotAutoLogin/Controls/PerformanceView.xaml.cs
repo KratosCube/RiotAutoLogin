@@ -117,7 +117,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     {
         if (Matches.SelectedItem is not PerformanceMatch match) { Detail.Visibility = Visibility.Collapsed; return; }
         Detail.Visibility = Visibility.Visible; DetailTitle.Text = match.Label;
-        DetailStats.Text = $"Queue {match.Queue} · patch {match.Patch} · {TimeSpan.FromSeconds(match.Seconds):mm\\:ss} · {match.DamagePerMinute:F0} DMG/min · {match.VisionPerMinute:F2} vision/min";
+        DetailStats.Text = $"Queue {match.Queue} · patch {match.Patch} · {match.Seconds / 60}:{match.Seconds % 60:00} · {match.DamagePerMinute:F0} DMG/min · {match.VisionPerMinute:F2} vision/min";
         BlueTeam.ItemsSource = match.Players.Where(p => p.Team == 100).ToArray(); RedTeam.ItemsSource = match.Players.Where(p => p.Team == 200).ToArray();
         Objectives.Text = string.Join("\n", match.Objectives); ShowBuild(match.Own);
         _timeline = _history.Timelines.GetValueOrDefault(match.Id);

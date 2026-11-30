@@ -59,7 +59,7 @@ internal sealed class RiotApiClient(HttpClient http, Func<DateTimeOffset>? clock
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (cache?.Read(uri, _clock()) is { } cached) return cached;
+            if (cache != null && await Task.Run(() => cache.Read(uri, _clock()), token).ConfigureAwait(false) is { } cached) return cached;
             if (_rejectedKeys.TryGetValue(keyId, out var until) && until > _clock())
                 throw new RiotApiException(HttpStatusCode.Forbidden);
             if (!_budgets.TryGetValue((keyId, uri.Host), out var budget))

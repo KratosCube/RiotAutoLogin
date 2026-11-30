@@ -23,13 +23,13 @@ internal static class PerformanceChecks
             teams = new[] { new { teamId = 100, objectives = new { dragon = new { kills = 3 }, baron = new { kills = 1 } } } }
         }
     });
-    internal static JsonElement TimelineJson(string id) => JsonSerializer.SerializeToElement(new
+    internal static JsonElement TimelineJson(string id, int offset = 0) => JsonSerializer.SerializeToElement(new
     {
         metadata = new { matchId = id }, info = new
         {
             frames = new[] { 0, 10, 15, 20 }.Select(minute => new
             {
-                timestamp = minute * 60000,
+                timestamp = minute * 60000 + offset,
                 participantFrames = new Dictionary<string, object>
                 {
                     ["1"] = new { totalGold = 1000 + minute * 400, minionsKilled = minute * 8, jungleMinionsKilled = 0, xp = minute * 500 },
@@ -56,6 +56,7 @@ internal static class PerformanceChecks
             Check(timeline.Lane.Single(f => f.Minute == 10).Gold == 500 && timeline.Lane.Single(f => f.Minute == 15).Xp == 300, "Early game must compare the matching enemy role at the exact minute.");
             Check(timeline.Lane.Single(f => f.Minute == 10).Cs == 0, "Early CS must include jungle minions on both sides.");
             Check(timeline.Events.Any(e => e.Contains("purchased item 3020")) && timeline.Events.Any(e => e.Contains("killed Orianna")), "Timeline must include purchases and kills.");
+            Check(PerformanceParser.Timeline(TimelineJson(match.Id, 1000), match).Lane.Single(f => f.Minute == 10).Seconds == 601, "Real Riot frames a second after the minute must retain their timestamp without interpolation.");
             match.Seconds = 700;
             Check(!PerformanceParser.Timeline(TimelineJson(match.Id), match).Lane.Any(f => f.Minute == 15), "Short games cannot invent a 15-minute checkpoint.");
             match.Own.Role = "";
