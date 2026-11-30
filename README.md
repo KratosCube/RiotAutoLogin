@@ -1,6 +1,6 @@
-# 🎮 RiotAutoLogin v1.3.24
+# 🎮 RiotAutoLogin v1.3.25
 
-[![Version](https://img.shields.io/badge/version-1.3.24-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
+[![Version](https://img.shields.io/badge/version-1.3.25-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
 [![.NET](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Windows](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -120,7 +120,7 @@ After testing and refining the feature, merge the desired code and publish a nor
 
 1. Set the stable version in `Directory.Build.props` and update this README's title and badge to match. Merge the changes to `master`.
 2. Open **Actions → Build release packages → Run workflow**.
-3. Select `master`, enter a new stable tag such as `v1.3.24`, and set **Show an update notification to users**:
+3. Select `master`, enter a new stable tag such as `v1.3.25`, and set **Show an update notification to users**:
    - checked: show a startup prompt once for this version;
    - unchecked: publish a quiet maintenance release, available through **Check for Updates**.
 4. Run the workflow. It resolves the source to an exact commit and verifies the tag against `Directory.Build.props`. The complete reusable Windows CI must pass for that commit before release packaging and publication can start. This includes WPF compilation, behavioral regressions, desktop/mobile UI, developer isolation, real full/delta package checks and startup measurements. A failed check blocks publication. The workflow builds the exact existing tag, or creates the new tag from the selected branch after all packages are ready.
@@ -158,3 +158,8 @@ CI also checks the in-place EXE replacement, cleanup and failure recovery on Win
 - Account changes are committed in the UI only after a successful disk write. Read failures preserve the original file, create a recovery copy for malformed JSON when possible, block overwrites and expose reload/folder actions.
 - Source, README and release versions agree, and stable publication requires the full Windows CI for the selected commit.
 - This release is quiet (`notify=false`); users can install it through a manual update check.
+
+
+### v1.3.25 startup option
+
+Application Startup now offers Off, Windows sign-in and Riot Client. The Riot Client option uses the small native watcher described above, with update-path migration, separate developer registrations and duplicate-instance prevention.
