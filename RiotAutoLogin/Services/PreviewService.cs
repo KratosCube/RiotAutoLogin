@@ -13,6 +13,7 @@ namespace RiotAutoLogin.Services;
 
 internal sealed class PreviewState
 {
+    public PreviewState() { }
     public string StablePath { get; set; } = "";
     public string PreviewPath { get; set; } = "";
     public string Tag { get; set; } = "";

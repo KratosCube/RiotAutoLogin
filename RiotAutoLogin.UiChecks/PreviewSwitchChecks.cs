@@ -25,6 +25,10 @@ internal static class PreviewSwitchChecks
             var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false }; start.ArgumentList.Add("--client-stub"); start.ArgumentList.Add(ready);
             previous = Process.Start(start)!;
             for (int i = 0; !File.Exists(ready); i++) { if (i > 100) throw new Exception("Handoff previous-process fixture did not start."); await Task.Delay(50); }
+            string app = Path.Combine(Environment.GetEnvironmentVariable("GITHUB_WORKSPACE")!, "RiotAutoLogin", "bin", "Release", "net8.0-windows", "RiotAutoLogin.exe");
+            await PreviewService.ValidateChannelAsync(app, false, default);
+            try { await PreviewService.ValidateChannelAsync(app, true, default); throw new Exception("A stable app was accepted as an isolated developer build."); }
+            catch (InvalidDataException) { }
             Environment.SetEnvironmentVariable("RAL_SWITCH_TEST_MARKER", marker);
             await PreviewHandoff.StartAsync(target, previous.Id, previous.StartTime.ToUniversalTime().Ticks, target, directory, default);
             await Task.Delay(400);
