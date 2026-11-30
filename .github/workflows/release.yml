@@ -1,6 +1,15 @@
 name: Build release packages
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      notify_users:
+        required: false
+        default: false
+        type: boolean
   push:
     tags: ['v*.*.*']
   workflow_dispatch:
@@ -45,7 +54,7 @@ jobs:
               const result = await github.rest.git.getRef({...context.repo, ref: 'tags/' + tag});
               ref = result.data.object.sha;
             } catch (error) {
-              if (error.status !== 404 || context.eventName !== 'workflow_dispatch') throw error;
+              if (error.status !== 404 || !process.env.INPUT_TAG) throw error;
             }
             core.setOutput('tag', tag);
             core.setOutput('version', tag.substring(1));
@@ -99,7 +108,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.source.outputs.tag }}
           RELEASE_COMMIT: ${{ needs.source.outputs.commit }}
-          NOTIFY_USERS: ${{ github.event_name == 'workflow_dispatch' && inputs.notify_users && 'true' || github.event_name == 'workflow_dispatch' && 'false' || 'preserve' }}
+          NOTIFY_USERS: ${{ inputs.tag && (inputs.notify_users && 'true' || 'false') || 'preserve' }}
         run: |
           if ((git rev-parse HEAD) -ne $env:RELEASE_COMMIT) { throw 'Release source differs from the verified commit.' }
           ./scripts/Publish-Release.ps1 -Repository $env:GITHUB_REPOSITORY -Tag $env:RELEASE_TAG -Commit $env:RELEASE_COMMIT -NotifyUsers $env:NOTIFY_USERS

@@ -1,6 +1,6 @@
-# 🎮 RiotAutoLogin v1.3.25
+# 🎮 RiotAutoLogin v1.3.26
 
-[![Version](https://img.shields.io/badge/version-1.3.25-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
+[![Version](https://img.shields.io/badge/version-1.3.26-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
 [![.NET](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Windows](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -163,3 +163,10 @@ CI also checks the in-place EXE replacement, cleanup and failure recovery on Win
 ### v1.3.25 startup option
 
 Application Startup now offers Off, Windows sign-in and Riot Client. The Riot Client option uses the small native watcher described above, with update-path migration, separate developer registrations and duplicate-instance prevention.
+
+
+### v1.3.26 preview switch
+
+Settings → Updates → Analytics developer preview downloads the latest verified analytics prerelease, checks its SHA-256, source commit, archive paths and isolated build channel, and launches it after the current app exits. The stable installation stays available. First use can copy accounts and the API key into a new developer profile; existing developer data is never overwritten. Automation/startup settings are not copied. The developer app offers an update action and Return to stable. Downloads use GitHub, not the Riot API key.
+
+This stable maintenance release is quiet. Existing users first install v1.3.26 through Check for Updates to get the new switch.

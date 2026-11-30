@@ -854,6 +854,19 @@
                                                 </Grid>
                                             </StackPanel>
                                         </Border>
+                                        <Border Style="{StaticResource SettingsCardStyle}" Margin="0,14,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="Analytics developer preview" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource TextColorBrush}"/>
+                                                <TextBlock x:Name="txtPreviewHint" Margin="0,6,0,10" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedTextBrush}"/>
+                                                <CheckBox x:Name="chkCopyPreviewProfile" Content="Copy accounts and API key on first use" IsChecked="True" Margin="0,0,0,10" Foreground="{StaticResource TextColorBrush}"/>
+                                                <WrapPanel>
+                                                    <Button x:Name="btnSwitchPreview" Content="Download and switch to dev" Style="{StaticResource ModernButton}" Click="btnSwitchPreview_Click" Margin="0,0,8,6"/>
+                                                    <Button x:Name="btnReturnStable" Content="Return to stable" Style="{StaticResource SecondaryButton}" Click="btnReturnStable_Click" Visibility="Collapsed" Margin="0,0,8,6"/>
+                                                    <Button x:Name="btnCancelPreview" Content="Cancel" Style="{StaticResource SecondaryButton}" Click="btnCancelPreview_Click" Visibility="Collapsed" Margin="0,0,0,6"/>
+                                                </WrapPanel>
+                                                <TextBlock x:Name="txtPreviewStatus" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedTextBrush}"/>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </StackPanel>
                             </ScrollViewer>
