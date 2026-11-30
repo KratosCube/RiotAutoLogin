@@ -11,12 +11,16 @@ internal static class StartupWatcherChecks
 
     internal static bool RunTargetStub()
     {
-        if (!Path.GetFileName(Environment.ProcessPath).StartsWith("RiotAutoLogin Startup Target", StringComparison.Ordinal)) return false;
+        if (!Path.GetFileName(Environment.ProcessPath ?? "").StartsWith("RiotAutoLogin Startup Target", StringComparison.Ordinal)) return false;
         string? id = Environment.GetEnvironmentVariable(TestIdVariable), counter = Environment.GetEnvironmentVariable(TestCounterVariable);
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(counter)) throw new Exception("The startup target fixture has no isolated identity.");
         using var instance = new Mutex(true, @"Local\RiotAutoLogin.App." + id, out bool created);
         if (!created) return true;
-        File.AppendAllText(counter, Environment.ProcessId + Environment.NewLine);
+        for (int attempt = 0; ; attempt++)
+        {
+            try { File.AppendAllText(counter, Environment.ProcessId + Environment.NewLine); break; }
+            catch (IOException) when (attempt < 20) { Thread.Sleep(50); }
+        }
         Thread.Sleep(Timeout.Infinite);
         return true;
     }
@@ -114,11 +118,16 @@ internal static class StartupWatcherChecks
             Environment.SetEnvironmentVariable(TestIdVariable, previousId);
             Environment.SetEnvironmentVariable(TestCounterVariable, previousCounter);
             Registry.CurrentUser.DeleteSubKeyTree(@"Software\" + id, throwOnMissingSubKey: false);
-            foreach (string path in createdFiles) File.Delete(path);
+            foreach (string path in createdFiles)
+                for (int attempt = 0; ; attempt++)
+                {
+                    try { File.Delete(path); break; }
+                    catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 25) { await Task.Delay(200); }
+                }
             for (int attempt = 0; ; attempt++)
             {
                 try { Directory.Delete(directory, recursive: true); break; }
-                catch (IOException) when (attempt < 10) { await Task.Delay(200); }
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 25) { await Task.Delay(200); }
             }
         }
         Process Start(string path, params string[] arguments)
