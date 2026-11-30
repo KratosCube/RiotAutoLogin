@@ -45,7 +45,7 @@ internal static class PerformanceAssets
                 }
                 Catalogs[patch] = (DateTime.MaxValue, names);
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or JsonException or TaskCanceledException)
+            catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or JsonException or TaskCanceledException or InvalidOperationException or KeyNotFoundException)
             { Catalogs[patch] = (DateTime.UtcNow.AddMinutes(5), names); }
             return names;
         }

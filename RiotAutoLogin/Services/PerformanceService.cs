@@ -37,6 +37,7 @@ internal sealed class PerformanceService(Func<string, string, CancellationToken,
     internal async Task SyncAsync(Account account, PerformanceHistory history, string key, bool older,
         Action<string>? progress, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (PublicOpponentRankService.Route(account.Region) is not { } route) throw new InvalidOperationException("Unknown account region.");
         string host = $"https://{route.Cluster}.api.riotgames.com", identity = AnnualCsStore.Identity(account);
         if (history.Puuid.Length == 0)
@@ -67,14 +68,17 @@ internal sealed class PerformanceService(Func<string, string, CancellationToken,
             catch { history.Games.Remove(id); throw; }
         }
         // Offsets are hints only: Riot's moving list may shift when new games arrive. Immutable match IDs deduplicate overlap.
+        var previousOffset = history.OlderOffset; var previousEnd = history.EndReached; var previousSync = history.Synced;
         history.OlderOffset = offset + names.Length;
         history.EndReached = names.Length < 20;
         history.Synced = DateTimeOffset.UtcNow;
-        store.Save(identity, history);
+        try { store.Save(identity, history); }
+        catch { history.OlderOffset = previousOffset; history.EndReached = previousEnd; history.Synced = previousSync; throw; }
     }
 
     internal async Task<PerformanceTimeline> TimelineAsync(Account account, PerformanceHistory history, PerformanceMatch match, string key, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (history.Timelines.TryGetValue(match.Id, out var saved)) return saved;
         if (PublicOpponentRankService.Route(account.Region) is not { } route) throw new InvalidOperationException("Unknown account region.");
         var json = await get($"https://{route.Cluster}.api.riotgames.com/lol/match/v5/matches/{Uri.EscapeDataString(match.Id)}/timeline", key, token).ConfigureAwait(false);

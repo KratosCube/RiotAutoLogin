@@ -61,6 +61,7 @@ internal sealed class RiotProcessBudget(string directory)
 {
     private sealed class State
     {
+        public State() { }
         public List<DateTimeOffset> Calls { get; set; } = new();
         public DateTimeOffset Resume { get; set; }
     }

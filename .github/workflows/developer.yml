@@ -1,6 +1,8 @@
 name: Build developer preview
 
 on:
+  push:
+    branches: [codex/performance-dashboard]
   workflow_dispatch:
     inputs:
       source:
@@ -11,44 +13,63 @@ on:
         description: Features to test
         required: true
 
+concurrency:
+  group: developer-preview-${{ inputs.source || github.ref }}
+  cancel-in-progress: true
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  preview:
+  source:
     runs-on: windows-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source }}
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - name: Behavioral checks
-        run: dotnet run --project RiotAutoLogin.Tests/RiotAutoLogin.Tests.csproj -c Release
-      - name: Build isolated developer app
+          ref: ${{ inputs.source || github.sha }}
+      - id: source
         shell: pwsh
+        run: '"sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT'
+
+  verify:
+    needs: source
+    uses: ./.github/workflows/ci.yml
+    with:
+      source: ${{ needs.source.outputs.sha }}
+
+  preview:
+    needs: [source, verify]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the exact developer build verified by full CI
+        uses: actions/download-artifact@v4
+        with:
+          name: developer-preview
+          path: build
+      - name: Verify source provenance
+        shell: pwsh
+        env:
+          EXPECTED_SOURCE: ${{ needs.source.outputs.sha }}
         run: |
-          dotnet publish RiotAutoLogin/RiotAutoLogin.csproj -c Release -r win-x64 --self-contained true -o build/dev /p:DeveloperBuild=true /p:PublishSingleFile=false /p:PublishReadyToRun=true
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $p = Start-Process build/dev/RiotAutoLogin.exe -ArgumentList '--describe-build' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw 'Developer build check failed.' }
-          $channel = Get-Content build-channel.json -Raw | ConvertFrom-Json
-          if (!$channel.development -or $channel.dataDirectory -ne 'RiotClientAutoLogin-Dev' -or $channel.startupSuffix -ne '-Dev') { throw 'Developer isolation is missing.' }
+          Expand-Archive build/RiotAutoLogin-Developer.zip build/check
+          if ((Get-Content build/check/BUILD.txt -Raw).Trim() -ne $env:EXPECTED_SOURCE) { throw 'Preview source differs from verified source.' }
       - name: Publish test prerelease
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TEST_NOTES: ${{ inputs.notes }}
-          DEV_TAG: dev-${{ github.run_number }}-${{ github.run_attempt }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+          TEST_NOTES: ${{ inputs.notes || 'Personal analytics: form trends, champion pool, both teams, builds and runes, on-demand timelines and early game. Imports and API budgets are shared and cached. Set your Riot API key in developer Settings.' }}
+          DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $commit = git rev-parse HEAD
-          "Source commit: $commit" | Set-Content build/dev/BUILD.txt
           @('Developer preview. Extract the ZIP and run RiotAutoLogin.exe.', '',
-            "Source commit: $commit", '', $env:TEST_NOTES, '',
+            "Source commit: $env:SOURCE_SHA", '', $env:TEST_NOTES, '',
+            'Passed full Windows CI, behavioral and WPF checks, desktop/mobile Chrome, full/delta packaging and startup benchmarks.',
             'Uses separate RiotClientAutoLogin-Dev settings. Public updaters ignore this prerelease.',
-            'Exit the stable app before testing client automation or global shortcuts.') | Set-Content build/dev-notes.md
-          Compress-Archive build/dev/* build/RiotAutoLogin-Developer.zip
-          gh release create $env:DEV_TAG build/RiotAutoLogin-Developer.zip --repo $env:GITHUB_REPOSITORY --target $commit --title "Developer preview $env:DEV_TAG" --notes-file build/dev-notes.md --prerelease --latest=false
+            'Exit the stable app before testing client automation or global shortcuts. No API key is bundled.') | Set-Content build/dev-notes.md
+          gh release create $env:DEV_TAG build/RiotAutoLogin-Developer.zip --repo $env:GITHUB_REPOSITORY --target $env:SOURCE_SHA --title "Analytics developer preview $env:DEV_TAG" --notes-file build/dev-notes.md --prerelease --latest=false

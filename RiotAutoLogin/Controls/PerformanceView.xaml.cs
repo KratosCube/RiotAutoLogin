@@ -62,6 +62,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         if (_initializing || Accounts.SelectedItem is not Choice choice) return;
         _work?.Cancel(); int generation = ++_generation;
         Sync.IsEnabled = Older.IsEnabled = false; _loadFailed = false;
+        _history = new(); UpdateChoices(); Render(); Status.Text = "Loading saved history…";
         try
         {
             var history = await Task.Run(() => _store.Load(AnnualCsStore.Identity(choice.Account)), _lifetime);
@@ -94,7 +95,13 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         var current = PerformanceAnalysis.Totals(_filtered);
         var previous = PerformanceAnalysis.Totals(PerformanceAnalysis.Select(_history.Games.Values, filter, now, true));
         string kp = current.Kp is { } value ? $"{value:F1}% KP" : "KP unavailable";
-        Summary.Text = current.Games == 0 ? "No imported games match these filters" : $"{current.Games} games  ·  {current.WinRate:F1}% wins  ·  {current.Kda:F2} KDA\n{current.Cs:F1} CS/min  ·  {current.Damage:F0} DMG/min  ·  {kp}  ·  {current.Vision:F2} vision/min";
+        Summary.Text = current.Games == 0 ? "No imported games match these filters" : $"{current.Games} games · last {filter.Days} days · imported sample";
+        WinsValue.Text = current.Games > 0 ? $"{current.WinRate:F1}%" : "—";
+        KdaValue.Text = current.Games > 0 ? $"{current.Kda:F2}" : "—";
+        CsValue.Text = current.Games > 0 ? $"{current.Cs:F1}" : "—";
+        DamageValue.Text = current.Games > 0 ? $"{current.Damage:F0}" : "—";
+        KpValue.Text = current.Kp is { } participation ? $"{participation:F1}%" : "—";
+        VisionValue.Text = current.Games > 0 ? $"{current.Vision:F2}" : "—";
         Comparison.Text = current.Games > 0 && previous.Games > 0 ? $"Previous {filter.Days} days ({previous.Games} imported games): {previous.WinRate:F1}% wins · {previous.Kda:F2} KDA · {previous.Cs:F1} CS/min · {previous.Damage:F0} DMG/min · {previous.Vision:F2} vision/min · KP {(previous.Kp is { } p ? p.ToString("F1") + "%" : "unavailable")}\nWin rate change: {current.WinRate - previous.WinRate:+0.0;-0.0;0.0} percentage points. Imported samples only." : $"Last {filter.Days} days · imported sample only. Previous equal period has {previous.Games} imported games; import older games to compare.";
         ChampionGrid.ItemsSource = PerformanceAnalysis.Champions(_filtered);
         string? selected = (Matches.SelectedItem as PerformanceMatch)?.Id;
@@ -166,6 +173,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         if (timeline && selectedMatch == null) return;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _work = source; Accounts.IsEnabled = Sync.IsEnabled = Older.IsEnabled = LoadTimeline.IsEnabled = false; Cancel.Visibility = Visibility.Visible;
+        foreach (var control in new System.Windows.Controls.Control[] { Queue, Role, Champion, Patch, Period, Metric, Matches }) control.IsEnabled = false;
         try
         {
             string key = await Task.Run(ApiKeyManager.GetApiKey, source.Token);
@@ -180,7 +188,9 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         catch (Exception ex) { Status.Text = ex.Message; }
         finally
         {
-            _work = null; Accounts.IsEnabled = Sync.IsEnabled = true; Older.IsEnabled = !_history.EndReached; Cancel.Visibility = Visibility.Collapsed;
+            _work = null;
+            foreach (var control in new System.Windows.Controls.Control[] { Queue, Role, Champion, Patch, Period, Metric, Matches }) control.IsEnabled = true;
+            Accounts.IsEnabled = Sync.IsEnabled = true; Older.IsEnabled = !_history.EndReached; Cancel.Visibility = Visibility.Collapsed;
             UpdateChoices(); Render();
             if (selectedMatch != null) Matches.SelectedItem = _filtered.FirstOrDefault(g => g.Id == selectedMatch.Id);
             if (Matches.SelectedItem is PerformanceMatch m) { _timeline = _history.Timelines.GetValueOrDefault(m.Id); DisplayTimeline(); }

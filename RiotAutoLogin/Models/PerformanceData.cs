@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace RiotAutoLogin.Models;
 
@@ -22,9 +23,9 @@ public sealed class PerformancePlayer
     public int Vision { get; set; }
     public List<int> Items { get; set; } = new();
     public List<int> Runes { get; set; } = new();
-    public string KdaLabel => $"{Kills} / {Deaths} / {Assists}";
-    public string BuildLabel => Items.Count > 0 ? string.Join(" · ", Items) : "No items";
-    public string RunesLabel => Runes.Count > 0 ? string.Join(" · ", Runes) : "Unavailable";
+    [JsonIgnore] public string KdaLabel => $"{Kills} / {Deaths} / {Assists}";
+    [JsonIgnore] public string BuildLabel => Items.Count > 0 ? string.Join(" · ", Items) : "No items";
+    [JsonIgnore] public string RunesLabel => Runes.Count > 0 ? string.Join(" · ", Runes) : "Unavailable";
 }
 
 public sealed class PerformanceMatch
@@ -37,13 +38,13 @@ public sealed class PerformanceMatch
     public int OwnId { get; set; }
     public List<PerformancePlayer> Players { get; set; } = new();
     public List<string> Objectives { get; set; } = new();
-    public PerformancePlayer Own => Players.Single(p => p.Id == OwnId);
-    public double CsPerMinute => Own.Cs * 60.0 / Seconds;
-    public double DamagePerMinute => Own.Damage * 60.0 / Seconds;
-    public double VisionPerMinute => Own.Vision * 60.0 / Seconds;
-    public double? KillParticipation => Players.Where(p => p.Team == Own.Team).Sum(p => p.Kills) is var kills && kills > 0
+    [JsonIgnore] public PerformancePlayer Own => Players.Single(p => p.Id == OwnId);
+    [JsonIgnore] public double CsPerMinute => Own.Cs * 60.0 / Seconds;
+    [JsonIgnore] public double DamagePerMinute => Own.Damage * 60.0 / Seconds;
+    [JsonIgnore] public double VisionPerMinute => Own.Vision * 60.0 / Seconds;
+    [JsonIgnore] public double? KillParticipation => Players.Where(p => p.Team == Own.Team).Sum(p => p.Kills) is var kills && kills > 0
         ? (Own.Kills + Own.Assists) * 100.0 / kills : null;
-    public string Label => $"{DateTimeOffset.FromUnixTimeSeconds(Started).LocalDateTime:g}   {(Own.Win ? "WIN" : "LOSS")}   {Own.Champion} · {Own.Role}   {Own.KdaLabel}   {CsPerMinute:F1} CS/min";
+    [JsonIgnore] public string Label => $"{DateTimeOffset.FromUnixTimeSeconds(Started).LocalDateTime:g}   {(Own.Win ? "WIN" : "LOSS")}   {Own.Champion} · {Own.Role}   {Own.KdaLabel}   {CsPerMinute:F1} CS/min";
 }
 
 public sealed class LaneFrame
