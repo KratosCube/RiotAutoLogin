@@ -1,6 +1,6 @@
-# 🎮 RiotAutoLogin v1.4.0
+# 🎮 RiotAutoLogin v1.3.24
 
-[![Version](https://img.shields.io/badge/version-1.5.0-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
+[![Version](https://img.shields.io/badge/version-1.3.24-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
 [![.NET](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Windows](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -106,17 +106,21 @@ After testing and refining the feature, merge the desired code and publish a nor
 
 ### Publishing an announced or quiet release
 
-1. Merge the changes to `master`.
+1. Set the stable version in `Directory.Build.props` and update this README's title and badge to match. Merge the changes to `master`.
 2. Open **Actions → Build release packages → Run workflow**.
-3. Select `master`, enter a new stable tag such as `v1.5.0`, and set **Show an update notification to users**:
+3. Select `master`, enter a new stable tag such as `v1.3.24`, and set **Show an update notification to users**:
    - checked: show a startup prompt once for this version;
    - unchecked: publish a quiet maintenance release, available through **Check for Updates**.
-4. Run the workflow. It builds the exact existing tag, or creates the new tag from the selected branch after all packages are ready.
+4. Run the workflow. It resolves the source to an exact commit and verifies the tag against `Directory.Build.props`. The complete reusable Windows CI must pass for that commit before release packaging and publication can start. This includes WPF compilation, behavioral regressions, desktop/mobile UI, developer isolation, real full/delta package checks and startup measurements. A failed check blocks publication. The workflow builds the exact existing tag, or creates the new tag from the selected branch after all packages are ready.
+
+`Directory.Build.props` is the single source of application, assembly and file versions. CI rejects a mismatched README title/badge, and release tags must match it. The CI delta test synthesizes a following patch version for test packages only; it never publishes that version. Version literals in updater test fixtures are independent examples.
+
+Publish stable releases through this workflow or by pushing a matching tag. Do not publish an empty stable release first in GitHub's release editor: publication is now the final workflow step, after all checks and uploads. Notification defaults come from `release-policy.json`; this maintenance release defaults to quiet.
 
 Quiet means **no automatic prompt**, not automatic installation. Downloads and installation still require the user's actions. Disabling release notifications in Settings suppresses all startup prompts; manual checks always work.
 Startup checks run at most once per day by default. Manual checks bypass that interval.
 
-For tag pushes, `release-policy.json` supplies the default. For releases created through GitHub's release editor, this marker in the release description overrides that default:
+For tag pushes, `release-policy.json` supplies the default. For an existing release, this marker in its description overrides that default when rerunning the workflow:
 
 ```html
 <!-- riotautologin:notify=false -->
@@ -133,3 +137,12 @@ Setup is deliberately wrapped in a ZIP: old versions select the first `.exe` rel
 CI builds two real Windows packages, verifies that the delta reconstructs the full payload without downloading the full package, and checks damaged-delta fallback, missing-base fallback, cached-download reuse and cancellation. It also exercises notification selection, version ordering, same-version migration, checksums and safe installer extraction.
 
 CI also checks the in-place EXE replacement, cleanup and failure recovery on Windows. Before shipping, smoke-test the one-time migration, Windows startup and **Update & Restart** in the app. CI does not exercise an interactive installation or a running Riot Client.
+
+
+### v1.3.24 maintenance fixes
+
+- API key replacement starts with an empty input; a saved key is described separately and a displayed mask cannot overwrite it.
+- Auto-pick locks the champion whose hover succeeded, including the secondary choice, and never locks after both hovers fail.
+- Account changes are committed in the UI only after a successful disk write. Read failures preserve the original file, create a recovery copy for malformed JSON when possible, block overwrites and expose reload/folder actions.
+- Source, README and release versions agree, and stable publication requires the full Windows CI for the selected commit.
+- This release is quiet (`notify=false`); users can install it through a manual update check.

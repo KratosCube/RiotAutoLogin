@@ -503,12 +503,22 @@
                         <!-- ACCOUNTS -->
                         <TabItem x:Name="AccountsTab" Header="Accounts" Style="{StaticResource TabItemStyle}">
                         <Grid Margin="0,16,0,0">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="1.15*"/>
                                 <ColumnDefinition Width="0.85*"/>
                             </Grid.ColumnDefinitions>
+                            <Border x:Name="accountStorageNotice" Grid.ColumnSpan="2" Visibility="Collapsed" Background="#38262B" CornerRadius="10" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock x:Name="txtAccountStorageStatus" TextWrapping="Wrap" Foreground="#FFB0B8"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button x:Name="btnReloadAccounts" Content="Reload accounts" Click="ReloadAccounts_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+                                        <Button Content="Open data folder" Click="OpenAccountDataFolder_Click" Style="{StaticResource SecondaryButton}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                             <!-- Left side -->
-                            <Border Grid.Column="0" Background="{StaticResource CardBackgroundBrush}" CornerRadius="18" Padding="16" Margin="0,0,14,0">
+                            <Border Grid.Row="1" Grid.Column="0" Background="{StaticResource CardBackgroundBrush}" CornerRadius="18" Padding="16" Margin="0,0,14,0">
                                 <DockPanel LastChildFill="True">
                                     <!-- Header -->
                                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
@@ -554,7 +564,7 @@
                                 </DockPanel>
                             </Border>
                             <ListBox x:Name="lbAccounts" Visibility="Collapsed" SelectionChanged="lbAccounts_SelectionChanged"/>
-                            <Border Grid.Column="1" Background="{StaticResource CardBackgroundBrush}" CornerRadius="18" Padding="16">
+                            <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource CardBackgroundBrush}" CornerRadius="18" Padding="16">
                                 <ScrollViewer x:Name="accountFormScroll" Style="{StaticResource DarkScrollViewerStyle}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel>
                                         <DockPanel Margin="0,0,0,12">
@@ -782,9 +792,10 @@
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBox x:Name="txtApiKey" Grid.Column="0" Margin="0,0,10,0" Style="{StaticResource ModernTextBox}"/>
-                                                    <Button x:Name="btnSaveApiKey" Grid.Column="1" Content="Save" Style="{StaticResource ModernButton}" Click="btnSaveApiKey_Click"/>
+                                                    <TextBox x:Name="txtApiKey" TextChanged="ApiKey_TextChanged" Grid.Column="0" Margin="0,0,10,0" Style="{StaticResource ModernTextBox}"/>
+                                                    <Button x:Name="btnSaveApiKey" IsEnabled="False" Grid.Column="1" Content="Save" Style="{StaticResource ModernButton}" Click="btnSaveApiKey_Click"/>
                                                 </Grid>
+                                                <TextBlock x:Name="txtApiKeyStatus" Text="Enter a new API key to save it." Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{StaticResource MutedTextBrush}"/>
                                             </StackPanel>
                                         </Border>
                                     </StackPanel>
