@@ -7,7 +7,8 @@ namespace RiotAutoLogin.Models
         public uint Modifier { get; set; } = GlobalHotkeyService.MOD_CONTROL | GlobalHotkeyService.MOD_ALT;
         public uint VirtualKey { get; set; } = GlobalHotkeyService.VK_L;
         public string DisplayName { get; set; } = "Ctrl + Alt + L";
-        public bool RunOnStartup { get; set; } = false;
+        public bool RunOnStartup { get; set; } = false; // Compatibility with older settings files.
+        public StartupMode StartupMode { get; set; } = StartupMode.Disabled;
         public RankedQueue SelectedStatsQueue { get; set; } = RankedQueue.SoloDuo;
 
         // New: persisted auto-accept preference

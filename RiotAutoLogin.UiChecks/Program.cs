@@ -70,7 +70,9 @@ internal static class Program
             System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
             return;
         }
+        if (StartupWatcherChecks.RunTargetStub()) return;
         ProcessSwitchChecks.RunAsync().GetAwaiter().GetResult();
+        StartupWatcherChecks.RunAsync().GetAwaiter().GetResult();
         RemoteServerChecks.RunAsync().GetAwaiter().GetResult();
         VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -214,7 +216,7 @@ internal static class Program
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
                 window.UpdateLayout();
                 string[][] requiredControls = [
-                    ["tglRunOnStartup", "txtHotkeyKey", "btnSaveHotkey", "txtExecutablePath"],
+                    ["startupModeSelector", "txtHotkeyKey", "btnSaveHotkey", "txtExecutablePath"],
                     ["tglAutoAccept", "tglPersistentSettings", "txtLeagueConfigPath"],
                     ["tglRemotePick", "btnCopyRemotePickLink"], [], ["txtApiKey", "btnSaveApiKey"],
                     ["btnCheckUpdates", "tglUpdateNotifications"] ];
@@ -230,6 +232,10 @@ internal static class Program
                         throw new Exception("Settings categories overlap or hide the selected page.");
                 if (page == 0)
                 {
+                    var startup = (System.Windows.Controls.ListBox)window.FindName("startupModeSelector");
+                    if (startup.Items.Count != 3 || startup.SelectedValue is not StartupMode ||
+                        ((TextBlock)window.FindName("txtStartupHint")).Text.Length == 0)
+                        throw new Exception("The three startup modes or their explanation are missing.");
                     foreach (string glyph in new[] { "Q", "W", "M" })
                     {
                         keyBox.Text = glyph; keyBox.CaretIndex = 1; window.UpdateLayout();

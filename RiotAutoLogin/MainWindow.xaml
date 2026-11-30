@@ -1,4 +1,4 @@
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:conv="clr-namespace:RiotAutoLogin.Converters" xmlns:controls="clr-namespace:RiotAutoLogin.Controls" x:Class="RiotAutoLogin.MainWindow" mc:Ignorable="d" Title="Riot Auto Login" Height="780" Width="1040" MinWidth="940" MinHeight="720" WindowStartupLocation="CenterScreen" Background="Transparent" FontFamily="Segoe UI Variable Text, Segoe UI" AllowsTransparency="True" WindowStyle="None" ResizeMode="CanResize" UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="Window_Loaded">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:conv="clr-namespace:RiotAutoLogin.Converters" xmlns:controls="clr-namespace:RiotAutoLogin.Controls" xmlns:models="clr-namespace:RiotAutoLogin.Models" x:Class="RiotAutoLogin.MainWindow" mc:Ignorable="d" Title="Riot Auto Login" Height="780" Width="1040" MinWidth="940" MinHeight="720" WindowStartupLocation="CenterScreen" Background="Transparent" FontFamily="Segoe UI Variable Text, Segoe UI" AllowsTransparency="True" WindowStyle="None" ResizeMode="CanResize" UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="Window_Loaded">
 
     <Window.Resources>
         <conv:RankInfoConverter x:Key="RankInfoConverter"/>
@@ -645,15 +645,35 @@
                                         <Border Style="{StaticResource SettingsCardStyle}">
                                             <StackPanel>
                                                 <TextBlock Text="Application Startup" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource TextColorBrush}"/>
-                                                <TextBlock Text="Start the app automatically with Windows." Margin="0,6,0,14" FontSize="13" Foreground="{StaticResource TextColorBrush}" Opacity="0.68"/>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="Run application when Windows starts" FontSize="14" VerticalAlignment="Center" Foreground="{StaticResource TextColorBrush}"/>
-                                                    <ToggleButton x:Name="tglRunOnStartup" Grid.Column="1" Width="100" Content="OFF" Style="{StaticResource ModernToggleButton}" Checked="tglRunOnStartup_Checked" Unchecked="tglRunOnStartup_Unchecked"/>
-                                                </Grid>
+                                                <TextBlock x:Name="txtStartupHint" Text="Open the app yourself." Margin="0,6,0,12" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedTextBrush}"/>
+                                                <Border Background="#111720" BorderBrush="#263241" BorderThickness="1" CornerRadius="10" Padding="3">
+                                                    <ListBox x:Name="startupModeSelector" ItemsSource="{x:Static models:StartupModes.Options}" SelectedValuePath="Key"
+                                                             SelectionChanged="StartupMode_SelectionChanged" Background="Transparent" BorderThickness="0"
+                                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                                                        <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                                        <ListBox.ItemContainerStyle>
+                                                            <Style TargetType="ListBoxItem">
+                                                                <Setter Property="Foreground" Value="#98A4B3"/>
+                                                                <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                                                <Setter Property="Padding" Value="6,8"/>
+                                                                <Setter Property="Cursor" Value="Hand"/>
+                                                                <Setter Property="Template"><Setter.Value>
+                                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                                        <Border x:Name="Selection" CornerRadius="7" Padding="{TemplateBinding Padding}" Background="Transparent">
+                                                                            <ContentPresenter HorizontalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Selection" Property="Background" Value="#352027"/><Setter Property="Foreground" Value="#F5F7FA"/></Trigger>
+                                                                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#F5F7FA"/></Trigger>
+                                                                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Selection" Property="BorderBrush" Value="#D83C45"/><Setter TargetName="Selection" Property="BorderThickness" Value="1"/></Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value></Setter>
+                                                            </Style>
+                                                        </ListBox.ItemContainerStyle>
+                                                        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold"/></DataTemplate></ListBox.ItemTemplate>
+                                                    </ListBox>
+                                                </Border>
                                             </StackPanel>
                                         </Border>
                                         <Border Style="{StaticResource SettingsCardStyle}">

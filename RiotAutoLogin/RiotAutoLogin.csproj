@@ -40,6 +40,12 @@
     <Resource Include="resources\logoAcc.ico" />
     <Resource Include="resources\ranks\*.png" />
     <EmbeddedResource Include="Services\RemotePickPage.html" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)\obj\startup-watcher\RiotAutoLogin.Watcher.exe" LogicalName="RiotAutoLogin.StartupWatcher.exe" />
   </ItemGroup>
 
+  <Target Name="BuildStartupWatcher" BeforeTargets="PrepareForBuild"
+          Inputs="$(MSBuildProjectDirectory)\..\native\StartupWatcher.c;$(MSBuildProjectDirectory)\..\scripts\Build-StartupWatcher.ps1"
+          Outputs="$(MSBuildProjectDirectory)\obj\startup-watcher\RiotAutoLogin.Watcher.exe">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\scripts\Build-StartupWatcher.ps1&quot; -OutputPath &quot;$(MSBuildProjectDirectory)\obj\startup-watcher\RiotAutoLogin.Watcher.exe&quot;" />
+  </Target>
 </Project>

@@ -85,7 +85,7 @@ namespace RiotAutoLogin
             RefreshAccountLists();
             UpdateTotalGameStats();
             UpdateHotkeyDisplay();
-            UpdateRunOnStartupToggleUI();
+            UpdateStartupModeUI();
             SetAutoAcceptUiPendingClientCheck();
         }
 
@@ -788,7 +788,7 @@ namespace RiotAutoLogin
 
             LoadHotkeySettings();
             UpdateHotkeyDisplay();
-            UpdateRunOnStartupToggleUI();
+            UpdateStartupModeUI();
             InitializeSettingsExtras();
             UpdateSettingsCategory();
             EnsureUpdateService();
@@ -1786,7 +1786,8 @@ namespace RiotAutoLogin
             if (_hotkeySettings.PreferredFlashSlot is not (1 or 2))
                 _hotkeySettings.PreferredFlashSlot = 2;
             _hotkeySettings.GameStartAlertRepeatCount = ClampGameStartAlertRepeatCount(_hotkeySettings.GameStartAlertRepeatCount);
-            _hotkeySettings.RunOnStartup = StartupManager.IsRegisteredForStartup();
+            _hotkeySettings.StartupMode = StartupManager.CurrentMode;
+            _hotkeySettings.RunOnStartup = _hotkeySettings.StartupMode == StartupMode.WindowsSignIn;
             // UI updates are now handled by the caller (e.g., constructor or TabControl_SelectionChanged)
         }
 
@@ -1842,24 +1843,20 @@ namespace RiotAutoLogin
             Console.WriteLine($"Hotkey display updated: {_hotkeySettings.DisplayName}");
         }
 
-        private void UpdateRunOnStartupToggleUI()
+        private void UpdateStartupModeUI()
         {
-            if (tglRunOnStartup == null)
-            {
-                Console.WriteLine("UpdateRunOnStartupToggleUI: Toggle button not ready yet.");
-                return;
-            }
+            if (startupModeSelector == null) return;
+            _hotkeySettings.StartupMode = StartupManager.CurrentMode;
+            _hotkeySettings.RunOnStartup = _hotkeySettings.StartupMode == StartupMode.WindowsSignIn;
             _suppressStartupToggleEvents = true;
-            try
+            try { startupModeSelector.SelectedValue = _hotkeySettings.StartupMode; }
+            finally { _suppressStartupToggleEvents = false; }
+            txtStartupHint.Text = StartupManager.LastError ?? (_hotkeySettings.StartupMode switch
             {
-                tglRunOnStartup.IsChecked = _hotkeySettings.RunOnStartup;
-                tglRunOnStartup.Content = _hotkeySettings.RunOnStartup ? "ON" : "OFF";
-            }
-            finally
-            {
-                _suppressStartupToggleEvents = false;
-            }
-            Console.WriteLine($"Run on startup toggle UI updated: {_hotkeySettings.RunOnStartup}");
+                StartupMode.WindowsSignIn => "Open Riot Auto Login when you sign in to Windows.",
+                StartupMode.RiotClient => "A small background watcher starts at Windows sign-in and opens the app with Riot Client.",
+                _ => "Open the app yourself. No startup watcher runs."
+            });
         }
 
         private void btnSaveHotkey_Click(object sender, RoutedEventArgs e)
@@ -1906,48 +1903,15 @@ namespace RiotAutoLogin
             }
         }
 
-        private void tglRunOnStartup_Checked(object sender, RoutedEventArgs e)
+        private void StartupMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_suppressStartupToggleEvents)
-                return;
-
-            _hotkeySettings.RunOnStartup = true;
-            if (StartupManager.AddToStartup())
-            {
-                Console.WriteLine("Successfully added to startup.");
-            }
-            else
-            {
-                Console.WriteLine("Failed to add to startup.");
-                // Optionally revert UI or show error to user
-                _hotkeySettings.RunOnStartup = false; // Revert setting
-                System.Windows.MessageBox.Show("Failed to add the application to Windows startup. Please check permissions.", "Startup Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            SaveHotkeySettings(); // Save all settings
-            UpdateRunOnStartupToggleUI(); // Reflect current state
+            if (_suppressStartupToggleEvents || !IsLoaded || startupModeSelector.SelectedValue is not StartupMode mode) return;
+            bool saved = StartupManager.TrySetMode(mode);
+            string? error = StartupManager.LastError;
+            UpdateStartupModeUI();
+            if (saved) SaveHotkeySettings();
+            else txtStartupHint.Text = "Could not change automatic startup: " + error;
         }
-
-        private void tglRunOnStartup_Unchecked(object sender, RoutedEventArgs e)
-        {
-            if (_suppressStartupToggleEvents)
-                return;
-
-            _hotkeySettings.RunOnStartup = false;
-            if (StartupManager.RemoveFromStartup())
-            {
-                Console.WriteLine("Successfully removed from startup.");
-            }
-            else
-            {
-                Console.WriteLine("Failed to remove from startup.");
-                // Optionally revert UI or show error to user
-                 _hotkeySettings.RunOnStartup = true; // Revert setting if removal failed critically
-                System.Windows.MessageBox.Show("Failed to remove the application from Windows startup. Please check permissions or if it was registered.", "Startup Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            SaveHotkeySettings(); // Save all settings
-            UpdateRunOnStartupToggleUI(); // Reflect current state
-        }
-
 
         private void txtHotkeyKey_PreviewTextInput(object sender, TextCompositionEventArgs e)
         {

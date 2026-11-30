@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using RiotAutoLogin.Services;
 using Velopack;
@@ -30,13 +30,24 @@ namespace RiotAutoLogin
                 .OnRestarted(_ => StartupManager.RebindExistingStartup())
                 .OnBeforeUninstallFastCallback(_ =>
                 {
-                    if (StartupManager.IsRegisteredForStartup()) StartupManager.RemoveFromStartup();
+                    StartupManager.RemoveFromStartup();
                 })
                 .Run();
 
-            var app = new App();
-            app.InitializeComponent();
-            app.Run();
+            // The helper and a manual launch can race. Keep one UI per user session/channel.
+            using var instance = new System.Threading.Mutex(false, StartupManager.InstanceMutexName);
+            bool acquired;
+            try { acquired = instance.WaitOne(0); }
+            catch (System.Threading.AbandonedMutexException) { acquired = true; }
+            if (!acquired) return;
+            try
+            {
+                StartupManager.RefreshWatcherIfNeeded();
+                var app = new App();
+                app.InitializeComponent();
+                app.Run();
+            }
+            finally { instance.ReleaseMutex(); }
         }
     }
 
