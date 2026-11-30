@@ -9,6 +9,7 @@ if (args.Length == 2 && args[0] == "--packages")
 }
 
 int checks = 0;
+await MaintenanceChecks.Run();
 await OpponentRankChecks.Run();
 await PublicOpponentRankChecks.Run();
 await AnnualCsChecks.Run();

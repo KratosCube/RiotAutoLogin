@@ -3,31 +3,32 @@ name: Build release packages
 on:
   push:
     tags: ['v*.*.*']
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag, for example v1.5.0 (new tags use the selected branch)'
+        description: 'Stable tag matching Directory.Build.props, for example v1.3.24'
         required: true
         type: string
       notify_users:
         description: Show an update notification to users
         required: true
-        default: true
+        default: false
         type: boolean
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  build-and-upload:
-    if: github.event_name != 'release' || !github.event.release.prerelease
+  source:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.release_info.outputs.tag }}
+      version: ${{ steps.release_info.outputs.version }}
+      commit: ${{ steps.source.outputs.commit }}
     steps:
       - name: Resolve release tag and source
         id: release_info
@@ -36,9 +37,9 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         with:
           script: |
-            const raw = context.payload.release?.tag_name || process.env.INPUT_TAG || context.ref.split('/').pop();
+            const raw = process.env.INPUT_TAG || context.ref.split('/').pop();
             const tag = raw.startsWith('v') ? raw : 'v' + raw;
-            if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error('Use a stable tag such as v1.5.0.');
+            if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error('Use a stable tag such as v1.3.24.');
             let ref = context.sha;
             try {
               const result = await github.rest.git.getRef({...context.repo, ref: 'tags/' + tag});
@@ -49,40 +50,56 @@ jobs:
             core.setOutput('tag', tag);
             core.setOutput('version', tag.substring(1));
             core.setOutput('ref', ref);
-
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.release_info.outputs.ref }}
+      - name: Verify version and freeze source commit
+        id: source
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release_info.outputs.version }}
+        run: |
+          ./scripts/Verify-Version.ps1 -ExpectedVersion $env:RELEASE_VERSION
+          "commit=$(git rev-parse HEAD)" | Add-Content $env:GITHUB_OUTPUT
 
+  full-ci:
+    needs: source
+    uses: ./.github/workflows/ci.yml
+    with:
+      source: ${{ needs.source.outputs.commit }}
+    permissions:
+      contents: read
+
+  build-and-upload:
+    needs: [source, full-ci]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.commit }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-
       - name: Restore packaging tool
         run: dotnet tool restore
-
-      - name: Run behavioral checks
-        run: dotnet run --project RiotAutoLogin.Tests/RiotAutoLogin.Tests.csproj -c Release
-
       - name: Download previous package for delta generation
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ steps.release_info.outputs.version }}
+          RELEASE_VERSION: ${{ needs.source.outputs.version }}
         run: ./scripts/Get-PreviousPackage.ps1 -Repository $env:GITHUB_REPOSITORY -Version $env:RELEASE_VERSION
-
       - name: Build compressed packages and compatibility executable
         shell: pwsh
         env:
-          RELEASE_VERSION: ${{ steps.release_info.outputs.version }}
+          RELEASE_VERSION: ${{ needs.source.outputs.version }}
         run: ./scripts/Build-Release.ps1 -Version $env:RELEASE_VERSION
-
       - name: Publish assets and notification policy
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release_info.outputs.tag }}
+          RELEASE_TAG: ${{ needs.source.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.source.outputs.commit }}
           NOTIFY_USERS: ${{ github.event_name == 'workflow_dispatch' && inputs.notify_users && 'true' || github.event_name == 'workflow_dispatch' && 'false' || 'preserve' }}
         run: |
-          $commit = git rev-parse HEAD
-          ./scripts/Publish-Release.ps1 -Repository $env:GITHUB_REPOSITORY -Tag $env:RELEASE_TAG -Commit $commit -NotifyUsers $env:NOTIFY_USERS
+          if ((git rev-parse HEAD) -ne $env:RELEASE_COMMIT) { throw 'Release source differs from the verified commit.' }
+          ./scripts/Publish-Release.ps1 -Repository $env:GITHUB_REPOSITORY -Tag $env:RELEASE_TAG -Commit $env:RELEASE_COMMIT -NotifyUsers $env:NOTIFY_USERS

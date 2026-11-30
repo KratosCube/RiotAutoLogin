@@ -14,47 +14,15 @@ namespace RiotAutoLogin.Services
     {
         private static readonly string ConfigFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), BuildChannel.DataDirectoryName, "accounts.json");
         private static readonly SemaphoreSlim RefreshGate = new(1, 1);
-        private static readonly object SaveGate = new();
-        private static bool _csMigrationReady = true;
+        private static readonly AccountStore Store = new(ConfigFilePath, StartupJson.Default.ListAccount,
+            json => File.Exists(AnnualCsStore.DefaultPath) || AnnualCsStore.PreserveLegacy(json, AnnualCsStore.DefaultLegacyPath));
+        public static bool CanSave => Store.CanSave;
+        public static string? StorageError => Store.Error;
+        public static string? RecoveryPath => Store.RecoveryPath;
+        public static string DataDirectory => Store.DirectoryPath;
 
-        public static List<Account> LoadAccounts()
-        {
-            try
-            {
-                if (!File.Exists(ConfigFilePath)) return new();
-                string json = File.ReadAllText(ConfigFilePath);
-                _csMigrationReady = File.Exists(AnnualCsStore.DefaultPath) || AnnualCsStore.PreserveLegacy(json, AnnualCsStore.DefaultLegacyPath);
-                var accounts = JsonSerializer.Deserialize(json, StartupJson.Default.ListAccount) ?? new();
-                foreach (Account account in accounts) account.MigrateLegacyRank();
-                return accounts;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Error loading accounts: {ex.Message}");
-                return new();
-            }
-        }
-
-        public static bool SaveAccounts(List<Account> accounts)
-        {
-            if (!_csMigrationReady) return false; // Preserve the previous history if its migration snapshot could not be saved.
-            lock (SaveGate)
-            {
-                try
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(ConfigFilePath)!);
-                    string temporary = ConfigFilePath + ".tmp";
-                    File.WriteAllText(temporary, JsonSerializer.Serialize(accounts, StartupJson.Default.ListAccount));
-                    File.Move(temporary, ConfigFilePath, true);
-                    return true;
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"Error saving accounts: {ex.Message}");
-                    return false;
-                }
-            }
-        }
+        public static List<Account> LoadAccounts() => Store.Load();
+        public static bool SaveAccounts(List<Account> accounts) => Store.Save(accounts);
 
         public static async Task<bool> UpdateAccountRankAsync(Account account, string region)
         {

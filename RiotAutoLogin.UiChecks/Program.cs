@@ -75,6 +75,7 @@ internal static class Program
         VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.InitializeComponent();
+        MaintenanceUiChecks.Run();
         var window = new MainWindow();
         try
         {

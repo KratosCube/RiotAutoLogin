@@ -1,6 +1,12 @@
 name: Build
 
 on:
+  workflow_call:
+    inputs:
+      source:
+        description: Exact source commit to verify
+        required: true
+        type: string
   push:
     branches:
       - master
@@ -17,7 +23,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.source || github.sha }}
           fetch-depth: 2
+
+      - name: Verify source and version metadata
+        shell: pwsh
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source || github.sha }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_SOURCE) { throw 'Checkout differs from the requested commit.' }
+          ./scripts/Verify-Version.ps1
+          $version = [version]([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          "CI_BASE_VERSION=$version" | Add-Content $env:GITHUB_ENV
+          "CI_TARGET_VERSION=$($version.Major).$($version.Minor).$($version.Build + 1)" | Add-Content $env:GITHUB_ENV
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -63,10 +81,10 @@ jobs:
       - name: Build two versions and verify incremental updates
         shell: pwsh
         run: |
-          ./scripts/Build-Release.ps1 -Version 1.5.0 -AssetDir build/assets-base -SkipCompatibilityExe
-          ./scripts/Build-Release.ps1 -Version 1.5.1 -AssetDir build/assets-new
+          ./scripts/Build-Release.ps1 -Version $env:CI_BASE_VERSION -AssetDir build/assets-base -SkipCompatibilityExe
+          ./scripts/Build-Release.ps1 -Version $env:CI_TARGET_VERSION -AssetDir build/assets-new
           dotnet run --project RiotAutoLogin.Tests/RiotAutoLogin.Tests.csproj -c Release -- --packages build/packages
-          $stable = Start-Process build/publish-1.5.1/RiotAutoLogin.exe -ArgumentList '--describe-build' -Wait -PassThru
+          $stable = Start-Process build/publish-${env:CI_TARGET_VERSION}/RiotAutoLogin.exe -ArgumentList '--describe-build' -Wait -PassThru
           if ($stable.ExitCode -ne 0) { throw 'Stable build check failed.' }
           $channel = Get-Content build-channel.json -Raw | ConvertFrom-Json
           if ($channel.development -or $channel.dataDirectory -ne 'RiotClientAutoLogin') { throw 'Stable package has developer settings.' }
@@ -76,8 +94,8 @@ jobs:
         shell: pwsh
         run: |
           $paths = @(
-            'build/publish-1.5.1/RiotAutoLogin.exe',
-            'build/assets-new/RiotAutoLogin-v1.5.1-win-x64.exe'
+            "build/publish-${env:CI_TARGET_VERSION}/RiotAutoLogin.exe",
+            "build/assets-new/RiotAutoLogin-v${env:CI_TARGET_VERSION}-win-x64.exe"
           )
           if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
             $base = git rev-parse HEAD^1
@@ -88,10 +106,10 @@ jobs:
               Push-Location $baseline
               try {
                 dotnet tool restore
-                ./scripts/Build-Release.ps1 -Version 1.5.1
+                ./scripts/Build-Release.ps1 -Version $env:CI_TARGET_VERSION
               } finally { Pop-Location }
-              $paths += Join-Path $baseline 'build/publish-1.5.1/RiotAutoLogin.exe'
-              $paths += Join-Path $baseline 'build/assets/RiotAutoLogin-v1.5.1-win-x64.exe'
+              $paths += Join-Path $baseline "build/publish-${env:CI_TARGET_VERSION}/RiotAutoLogin.exe"
+              $paths += Join-Path $baseline "build/assets/RiotAutoLogin-v${env:CI_TARGET_VERSION}-win-x64.exe"
             }
           }
           ./RiotAutoLogin.UiChecks/Measure-Startup.ps1 -Executable $paths -SampleAccounts

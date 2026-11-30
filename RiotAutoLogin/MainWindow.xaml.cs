@@ -435,6 +435,7 @@ namespace RiotAutoLogin
 
         private void btnAddAccount_Click(object sender, RoutedEventArgs e)
         {
+            if (!AccountService.CanSave) { ShowAccountStorageStatus(); return; }
             if (string.IsNullOrWhiteSpace(txtAccountLogin.Text) ||
                 string.IsNullOrWhiteSpace(txtGameName.Text) ||
                 string.IsNullOrWhiteSpace(txtTagLine.Text) ||
@@ -456,8 +457,9 @@ namespace RiotAutoLogin
                 AvatarPath = _selectedAvatarPath
             };
 
-            _accounts.Add(newAccount);
-            SaveAccounts();
+            var updated = _accounts.Append(newAccount).ToList();
+            if (!SaveAccounts(updated, notifyUser: true)) return;
+            _accounts = updated;
             RefreshAccountLists();
             UpdateTotalGameStats();
 
@@ -469,19 +471,26 @@ namespace RiotAutoLogin
         {
             if (lbAccounts.SelectedItem is Account selected)
             {
+                if (!AccountService.CanSave) { ShowAccountStorageStatus(); return; }
+                var edited = JsonSerializer.Deserialize(JsonSerializer.Serialize(selected, StartupJson.Default.Account), StartupJson.Default.Account)!;
+                edited.AnnualCs = selected.AnnualCs;
+                edited.SelectedQueue = selected.SelectedQueue;
                 string region = _selectedRegion;
-                selected.AccountName = txtAccountLogin.Text;
-                selected.UpdateRiotId(txtGameName.Text, txtTagLine.Text, region);
+                edited.AccountName = txtAccountLogin.Text;
+                edited.UpdateRiotId(txtGameName.Text, txtTagLine.Text, region);
                 if (!string.IsNullOrWhiteSpace(txtAccountPassword.Password))
                 {
-                    selected.EncryptedPassword = EncryptionService.EncryptString(txtAccountPassword.Password);
+                    edited.EncryptedPassword = EncryptionService.EncryptString(txtAccountPassword.Password);
                 }
                 if (!string.IsNullOrWhiteSpace(_selectedAvatarPath))
                 {
-                    selected.AvatarPath = _selectedAvatarPath;
+                    edited.AvatarPath = _selectedAvatarPath;
                 }
-                SaveAccounts();
+                var updated = _accounts.Select(account => ReferenceEquals(account, selected) ? edited : account).ToList();
+                if (!SaveAccounts(updated, notifyUser: true)) return;
+                _accounts = updated;
                 RefreshAccountLists();
+                lbAccounts.SelectedItem = edited;
                 UpdateTotalGameStats();
                 StartOpponentRankRefresh(force: true);
             }
@@ -495,8 +504,9 @@ namespace RiotAutoLogin
         {
             if (lbAccounts.SelectedItem is Account selected)
             {
-                _accounts.Remove(selected);
-                SaveAccounts();
+                var updated = _accounts.Where(account => !ReferenceEquals(account, selected)).ToList();
+                if (!SaveAccounts(updated, notifyUser: true)) return;
+                _accounts = updated;
                 RefreshAccountLists();
                 UpdateTotalGameStats();
             }
@@ -571,11 +581,55 @@ namespace RiotAutoLogin
         private void LoadAccounts()
         {
             _accounts = AccountService.LoadAccounts();
+            ShowAccountStorageStatus();
         }
 
-        private void SaveAccounts()
+        private bool SaveAccounts(List<Account>? accounts = null, bool notifyUser = false)
         {
-            AccountService.SaveAccounts(_accounts);
+            bool saved = AccountService.SaveAccounts(accounts ?? _accounts);
+            ShowAccountStorageStatus();
+            if (!saved && notifyUser)
+                System.Windows.MessageBox.Show(this, AccountService.StorageError ?? "Accounts could not be saved. Reload the account file first.",
+                    "Account storage", MessageBoxButton.OK, MessageBoxImage.Error);
+            return saved;
+        }
+
+        private void ShowAccountStorageStatus()
+        {
+            string? error = AccountService.StorageError;
+            accountStorageNotice.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+            txtAccountStorageStatus.Text = error == null ? "" : error +
+                (AccountService.RecoveryPath is { } recovery ? $"\nRecovery copy: {recovery}" : "") +
+                (AccountService.CanSave ? "\nCheck the data folder's permissions and free space, then retry saving." :
+                    "\nOpen the data folder, repair or restore accounts.json, then choose Reload accounts.");
+            btnReloadAccounts.Content = AccountService.CanSave ? "Retry save" : "Reload accounts";
+            btnAddAccount.IsEnabled = btnUpdateAccount.IsEnabled = btnDeleteAccount.IsEnabled = AccountService.CanSave;
+        }
+
+        private void ReloadAccounts_Click(object sender, RoutedEventArgs e)
+        {
+            if (AccountService.CanSave && AccountService.StorageError != null)
+            {
+                // A write failure leaves the in-memory data intact. Retry it before discarding newer statistics.
+                SaveAccounts(notifyUser: true);
+                return;
+            }
+            LoadAccounts();
+            RefreshAccountLists();
+            UpdateTotalGameStats();
+        }
+
+        private void OpenAccountDataFolder_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Directory.CreateDirectory(AccountService.DataDirectory);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AccountService.DataDirectory) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(this, ex.Message, "Account data folder", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         #endregion
@@ -745,41 +799,38 @@ namespace RiotAutoLogin
             UpdateSettingsCategory();
             EnsureUpdateService();
 
-            string apiKey = ApiKeyManager.GetApiKey();
-            if (!string.IsNullOrEmpty(apiKey))
-            {
-                txtApiKey.Text = "••••••••••••••••••••" + apiKey.Substring(Math.Max(0, apiKey.Length - 4));
-                txtApiKey.ToolTip = "API key is saved. Enter a new key to update.";
-            }
-
+            ShowSavedApiKeyStatus();
             _ = RefreshPersistentSettingsAsync();
+        }
+
+        private void ShowSavedApiKeyStatus()
+        {
+            string saved = ApiKeyManager.GetApiKey();
+            txtApiKey.Clear();
+            txtApiKeyStatus.Text = saved.Length > 0
+                ? $"API key saved (ending {saved.Substring(Math.Max(0, saved.Length - 4))}). Enter a new key to replace it."
+                : "No API key saved. Enter a key to enable API statistics.";
+            btnSaveApiKey.IsEnabled = false;
+        }
+
+        private void ApiKey_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (btnSaveApiKey != null) btnSaveApiKey.IsEnabled = ApiKeyManager.IsReplacement(txtApiKey.Text);
         }
 
         private void btnSaveApiKey_Click(object sender, RoutedEventArgs e)
         {
-            var apiKeyTextBox = VisualTreeHelperExtensions.FindVisualChildren<System.Windows.Controls.TextBox>(this)
-                .FirstOrDefault(tb => tb.Name == "txtApiKey");
-            if (apiKeyTextBox == null)
+            string apiKey = txtApiKey.Text.Trim();
+            if (!ApiKeyManager.IsReplacement(apiKey)) return;
+            if (ApiKeyManager.SaveApiKey(apiKey))
             {
-                System.Windows.MessageBox.Show("Cannot find API key text box.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            string apiKey = apiKeyTextBox.Text.Trim();
-            if (string.IsNullOrWhiteSpace(apiKey))
-            {
-                System.Windows.MessageBox.Show("Please enter a valid API key.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            bool success = ApiKeyManager.SaveApiKey(apiKey);
-            if (success)
-            {
-                apiKeyTextBox.Text = "••••••••••••••••••••" + apiKey.Substring(Math.Max(0, apiKey.Length - 4));
+                ShowSavedApiKeyStatus();
                 StartOpponentRankRefresh(force: true);
-                System.Windows.MessageBox.Show("API key saved successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+                txtApiKeyStatus.Text = "API key saved successfully. " + txtApiKeyStatus.Text;
             }
             else
             {
-                System.Windows.MessageBox.Show("Failed to save API key. Please try again.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                txtApiKeyStatus.Text = "Failed to save the API key. Your previously saved key is unchanged. Try again.";
             }
         }
 
@@ -1208,13 +1259,14 @@ namespace RiotAutoLogin
                             pickSelectedInCurrentSession,
                             banSelectedInCurrentSession,
                             spellsSelectedInCurrentSession,
-                            currentChatRoom);
+                            currentChatRoom, cancellationToken);
 
                         // Update local variables with the returned values
                         pickSelectedInCurrentSession = result.pickSelected;
                         banSelectedInCurrentSession = result.banSelected;
                         spellsSelectedInCurrentSession = result.spellsSelected;
                         currentChatRoom = result.chatRoom;
+                        await Task.Delay(500, cancellationToken);
                     }
                     else
                     {
@@ -1244,7 +1296,7 @@ namespace RiotAutoLogin
     bool pickSelectedInCurrentSession,
     bool banSelectedInCurrentSession,
     bool spellsSelectedInCurrentSession,
-    string currentChatRoom)
+    string currentChatRoom, CancellationToken cancellationToken)
         {
             try
             {
@@ -1300,8 +1352,7 @@ namespace RiotAutoLogin
                 {
                     if (actionType == "pick" && _autoPickSettings.AutoPickEnabled && !pickSelectedInCurrentSession)
                     {
-                        await HandlePickAsync(actId);
-                        pickSelectedInCurrentSession = true;
+                        pickSelectedInCurrentSession = await HandlePickAsync(actId, cancellationToken);
                     }
                     else if (actionType == "ban" && _autoPickSettings.AutoBanEnabled && !banSelectedInCurrentSession)
                     {
@@ -1319,43 +1370,18 @@ namespace RiotAutoLogin
             }
         }
 
-        private async Task HandlePickAsync(string actId)
+        private async Task<bool> HandlePickAsync(string actId, CancellationToken cancellationToken)
         {
             try
             {
-                // Hover champion after delay
-                if (_autoPickSettings.PickHoverDelayMs > 0)
-                    await Task.Delay(_autoPickSettings.PickHoverDelayMs);
-
-                // Try primary champion first
-                if (_autoPickSettings.PickChampionId > 0)
-                {
-                    bool hoverSuccess = LCUService.SelectChampion(_autoPickSettings.PickChampionId, actId);
-
-                    // If hover fails, try secondary champion
-                    if (!hoverSuccess && _autoPickSettings.SecondaryChampionId > 0)
-                    {
-                        hoverSuccess = LCUService.SelectChampion(_autoPickSettings.SecondaryChampionId, actId);
-                        Console.WriteLine($"Hovering secondary champion: {hoverSuccess}");
-                    }
-
-                    // Lock in champion
-                    if (_autoPickSettings.InstantLock)
-                    {
-                        bool lockSuccess = LCUService.SelectChampion(_autoPickSettings.PickChampionId, actId, true);
-                        Console.WriteLine($"Locking in champion: {lockSuccess}");
-                    }
-                    else if (_autoPickSettings.PickLockDelayMs > 0)
-                    {
-                        await Task.Delay(_autoPickSettings.PickLockDelayMs);
-                        bool lockSuccess = LCUService.SelectChampion(_autoPickSettings.PickChampionId, actId, true);
-                        Console.WriteLine($"Locking in champion after delay: {lockSuccess}");
-                    }
-                }
+                return await AutoPickService.PickAsync(_autoPickSettings, actId,
+                    (championId, actionId, complete) => LCUService.SelectChampion(championId, actionId, complete), cancellationToken);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error handling pick: {ex.Message}");
+                return false;
             }
         }
 
