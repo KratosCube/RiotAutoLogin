@@ -600,20 +600,14 @@ namespace RiotAutoLogin
             accountStorageNotice.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
             txtAccountStorageStatus.Text = error == null ? "" : error +
                 (AccountService.RecoveryPath is { } recovery ? $"\nRecovery copy: {recovery}" : "") +
-                (AccountService.CanSave ? "\nCheck the data folder's permissions and free space, then retry saving." :
+                (AccountService.CanSave ? "\nCheck the data folder's permissions and free space, then use Add, Save or Delete again. The failed change was not applied." :
                     "\nOpen the data folder, repair or restore accounts.json, then choose Reload accounts.");
-            btnReloadAccounts.Content = AccountService.CanSave ? "Retry save" : "Reload accounts";
+            btnReloadAccounts.Visibility = AccountService.CanSave ? Visibility.Collapsed : Visibility.Visible;
             btnAddAccount.IsEnabled = btnUpdateAccount.IsEnabled = btnDeleteAccount.IsEnabled = AccountService.CanSave;
         }
 
         private void ReloadAccounts_Click(object sender, RoutedEventArgs e)
         {
-            if (AccountService.CanSave && AccountService.StorageError != null)
-            {
-                // A write failure leaves the in-memory data intact. Retry it before discarding newer statistics.
-                SaveAccounts(notifyUser: true);
-                return;
-            }
             LoadAccounts();
             RefreshAccountLists();
             UpdateTotalGameStats();

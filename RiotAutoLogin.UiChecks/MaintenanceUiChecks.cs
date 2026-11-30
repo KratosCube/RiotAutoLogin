@@ -35,11 +35,11 @@ internal static class MaintenanceUiChecks
             using (var locked = File.Open(accounts, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 var save = typeof(MainWindow).GetMethod("SaveAccounts", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                if ((bool)save.Invoke(window, new object?[] { null, false })! || notice.Visibility != Visibility.Visible || retry.Content?.ToString() != "Retry save")
+                if ((bool)save.Invoke(window, new object?[] { null, false })! || notice.Visibility != Visibility.Visible || retry.Visibility != Visibility.Collapsed)
                     throw new Exception("A failed write was not reported in the account UI.");
             }
             if (File.ReadAllText(accounts) != original) throw new Exception("A failed UI save damaged the account file.");
-            retry.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            typeof(MainWindow).GetMethod("SaveAccounts", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object?[] { null, false });
             if (notice.Visibility != Visibility.Collapsed) throw new Exception("Successful retry did not clear the storage error.");
 
             var tabs = (TabControl)window.FindName("mainTabs");
