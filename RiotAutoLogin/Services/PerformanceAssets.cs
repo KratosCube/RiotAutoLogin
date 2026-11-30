@@ -15,31 +15,31 @@ internal static class PerformanceAssets
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
     private static readonly SemaphoreSlim Gate = new(1, 1);
-    private static readonly Dictionary<string, (DateTime Retry, Dictionary<int, string> Names)> Catalogs = new();
-    internal static async Task<Dictionary<int, string>> NamesAsync(string patch)
+    private static readonly Dictionary<string, (DateTime Retry, Dictionary<string, string> Names)> Catalogs = new();
+    internal static async Task<Dictionary<string, string>> NamesAsync(string patch)
     {
         await Gate.WaitAsync().ConfigureAwait(false);
         try
         {
             if (Catalogs.TryGetValue(patch, out var saved) && saved.Retry > DateTime.UtcNow) return saved.Names;
-            var names = new Dictionary<int, string>();
+            var names = new Dictionary<string, string>();
             string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), BuildChannel.DataDirectoryName, "PerformanceAssets");
             string safePatch = string.Join("-", patch.Split('.').Where(p => p.All(char.IsDigit)));
             string path = Path.Combine(directory, safePatch + ".json");
             try
             {
-                if (File.Exists(path)) names = JsonSerializer.Deserialize<Dictionary<int, string>>(await File.ReadAllTextAsync(path).ConfigureAwait(false)) ?? new();
+                if (File.Exists(path)) names = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(path).ConfigureAwait(false)) ?? new();
                 else
                 {
                     using var versions = JsonDocument.Parse(await Http.GetStringAsync("https://ddragon.leagueoflegends.com/api/versions.json").ConfigureAwait(false));
                     string? version = versions.RootElement.EnumerateArray().Select(v => v.GetString()).FirstOrDefault(v => v?.StartsWith(patch + ".", StringComparison.Ordinal) == true);
                     if (version == null) throw new IOException("No catalog for this patch.");
                     using var items = JsonDocument.Parse(await Http.GetStringAsync($"https://ddragon.leagueoflegends.com/cdn/{version}/data/en_US/item.json").ConfigureAwait(false));
-                    foreach (var item in items.RootElement.GetProperty("data").EnumerateObject()) if (int.TryParse(item.Name, out int id)) names[id] = PerformanceParser.Text(item.Value, "name");
+                    foreach (var item in items.RootElement.GetProperty("data").EnumerateObject()) if (int.TryParse(item.Name, out int id)) names["item:" + id] = PerformanceParser.Text(item.Value, "name");
                     using var runes = JsonDocument.Parse(await Http.GetStringAsync($"https://ddragon.leagueoflegends.com/cdn/{version}/data/en_US/runesReforged.json").ConfigureAwait(false));
                     foreach (var style in runes.RootElement.EnumerateArray())
                         foreach (var slot in style.GetProperty("slots").EnumerateArray())
-                            foreach (var rune in slot.GetProperty("runes").EnumerateArray()) names[PerformanceParser.Number(rune, "id")] = PerformanceParser.Text(rune, "name");
+                            foreach (var rune in slot.GetProperty("runes").EnumerateArray()) names["rune:" + PerformanceParser.Number(rune, "id")] = PerformanceParser.Text(rune, "name");
                     Directory.CreateDirectory(directory);
                     string temp = path + ".tmp"; await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(names)).ConfigureAwait(false); File.Move(temp, path, true);
                 }

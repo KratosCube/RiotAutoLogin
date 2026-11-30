@@ -132,8 +132,8 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         if (Matches.SelectedItem is not PerformanceMatch match || Status.Text.StartsWith("UI fixture")) return;
         var names = await PerformanceAssets.NamesAsync(match.Patch);
         if (!ReferenceEquals(_buildPlayer, player) || _lifetime.IsCancellationRequested) return;
-        string Names(IEnumerable<int> ids) => string.Join(" · ", ids.Select(id => names.TryGetValue(id, out var name) ? $"{name} ({id})" : id.ToString()));
-        BuildDetails.Text = $"{player.Champion} · {player.Name}\nBuild: {Names(player.Items)}\nRunes: {Names(player.Runes)}\nSelect a player in either team to inspect their build and runes.";
+        string Names(IEnumerable<int> ids, string kind) => string.Join(" · ", ids.Select(id => names.TryGetValue(kind + id, out var name) ? $"{name} ({id})" : id.ToString()));
+        BuildDetails.Text = $"{player.Champion} · {player.Name}\nBuild: {Names(player.Items, "item:")}\nRunes: {Names(player.Runes, "rune:")}\nSelect a player in either team to inspect their build and runes.";
     }
     private void DisplayTimeline()
     {

@@ -125,6 +125,15 @@ internal static class PerformanceChecks
         await first.PauseAsync(keyId, now.AddSeconds(30), default);
         Check(await second.ReserveAsync(keyId, now, default) >= TimeSpan.FromSeconds(30), "429 cooldown must survive another client instance.");
         Check(!string.Join("", Directory.GetFiles(Path.Combine(directory, "budget")).Select(File.ReadAllText)).Contains("test-secret"), "Budget ledger must never persist the API key.");
+        now = now.AddSeconds(31);
+        for (int batch = 0; batch < 5; batch++)
+        {
+            for (int i = 0; i < 15; i++) Check(await first.ReserveAsync(keyId, now, default) == TimeSpan.Zero, "Shared long window should admit only its remaining quota.");
+            now = now.AddSeconds(2);
+        }
+        Check(await second.ReserveAsync(keyId, now, default) > TimeSpan.FromSeconds(60), "The two-minute quota must span multiple client instances.");
+        File.WriteAllText(Directory.GetFiles(Path.Combine(directory, "budget")).Single(), "broken");
+        Check(await first.ReserveAsync(keyId, now, default) >= TimeSpan.FromSeconds(120), "Corrupt budget state must fail closed with a cooldown.");
         int count = 0;
         using var limited = new HttpClient(new Handler(_ =>
         {

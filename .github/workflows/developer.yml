@@ -62,7 +62,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
-          TEST_NOTES: ${{ inputs.notes || 'Personal analytics: form trends, champion pool, both teams, builds and runes, on-demand timelines and early game. Imports and API budgets are shared and cached. Set your Riot API key in developer Settings.' }}
+          TEST_NOTES: >-
+            ${{ inputs.notes || 'Personal analytics: form trends, champion pool, both teams, builds and runes, on-demand timelines and early game. Imports and API budgets are shared and cached. Set your Riot API key in developer Settings.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
