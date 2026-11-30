@@ -30,6 +30,17 @@ internal static class PerformanceUiChecks
         var summary = (TextBlock)view.FindName("Summary"); var matches = (ListBox)view.FindName("Matches");
         var metric = (ComboBox)view.FindName("Metric"); var champions = (DataGrid)view.FindName("ChampionGrid");
         if (!summary.Text.Contains("20 games") || matches.Items.Count != 20 || champions.Items.Count != 2) throw new Exception("Analytics did not render the saved sample.");
+        foreach (string field in new[] { "Accounts", "Queue", "Role", "Champion", "Patch", "Period", "Metric", "LaneMetric" })
+        {
+            var combo = (ComboBox)view.FindName(field); combo.ApplyTemplate();
+            if (combo.Template.FindName("FieldChrome", combo) is not Border { Background: System.Windows.Media.SolidColorBrush brush } ||
+                brush.Color != ((System.Windows.Media.SolidColorBrush)window.FindResource("SecondaryBackgroundBrush")).Color)
+                throw new Exception("Analytics filter lost its dark readable surface: " + field);
+        }
+        var queue = (ComboBox)view.FindName("Queue"); queue.IsDropDownOpen = true; window.UpdateLayout();
+        queue.SelectedIndex = 1; queue.IsDropDownOpen = false; window.UpdateLayout();
+        if (matches.Items.Count != 20) throw new Exception("Queue popup selection did not preserve the correct games.");
+        queue.SelectedIndex = 0;
         metric.SelectedIndex = 1; window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-overview-preview.png");
         matches.SelectedIndex = 0; window.UpdateLayout();
