@@ -90,8 +90,15 @@ internal sealed class StartupRegistration(string appId, string valueName, string
         string installed = ExtractExecutablePath(key?.GetValue(valueName)?.ToString() ?? "");
         if (configuration?.GetValue("Mode") is not int savedMode || savedMode != (int)StartupMode.RiotClient ||
             !string.Equals(configuration?.GetValue("ApplicationPath")?.ToString(), applicationPath, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(installed, WatcherPath(), StringComparison.OrdinalIgnoreCase) || !File.Exists(installed))
+            !string.Equals(installed, WatcherPath(), StringComparison.OrdinalIgnoreCase) || !File.Exists(installed) || !WatcherIsRunning())
             SetMode(StartupMode.RiotClient);
+    }
+
+    private bool WatcherIsRunning()
+    {
+        if (!Mutex.TryOpenExisting(WatcherMutex, out var watcher)) return false;
+        watcher.Dispose();
+        return true;
     }
 
     private static byte[] WatcherBytes()
