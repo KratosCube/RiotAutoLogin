@@ -5,6 +5,17 @@ using RiotAutoLogin.Services;
 
 internal static class PreviewChecks
 {
+    internal static void CheckBuiltArchive(string archive, string source)
+    {
+        string destination = Path.Combine(Path.GetTempPath(), "preview-real-package-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            PreviewPackage.Extract(archive, destination, source, default);
+            Console.WriteLine("Actual developer ZIP passed the preview launcher's extraction and source checks.");
+        }
+        finally { if (Directory.Exists(destination)) Directory.Delete(destination, true); }
+    }
+
     internal static void Run(string directory)
     {
         void Check(bool value, string reason) { if (!value) throw new Exception(reason); }
