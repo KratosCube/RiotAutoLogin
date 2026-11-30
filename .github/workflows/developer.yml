@@ -57,7 +57,8 @@ jobs:
         run: |
           Expand-Archive build/RiotAutoLogin-Developer.zip build/check
           if ((Get-Content build/check/BUILD.txt -Raw).Trim() -ne $env:EXPECTED_SOURCE) { throw 'Preview source differs from verified source.' }
-          $app = Start-Process build/check/RiotAutoLogin.exe -ArgumentList '--describe-build' -WorkingDirectory build/check -Wait -PassThru
+          $validatedDir = (Resolve-Path build/check).Path
+          $app = Start-Process -FilePath (Join-Path $validatedDir 'RiotAutoLogin.exe') -ArgumentList '--describe-build' -WorkingDirectory $validatedDir -Wait -PassThru
           if ($app.ExitCode -ne 0) { throw 'The verified app could not describe its channel.' }
           $channel = Get-Content build/check/build-channel.json -Raw | ConvertFrom-Json
           "PREVIEW_ANALYTICS=$($channel.analytics -eq $true)" | Add-Content $env:GITHUB_ENV
