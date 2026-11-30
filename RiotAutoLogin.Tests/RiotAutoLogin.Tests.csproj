@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../RiotAutoLogin/Services/PreviewPackage.cs" Link="PreviewPackage.cs" />
+    <Compile Include="../RiotAutoLogin/Services/PreviewHandoff.cs" Link="PreviewHandoff.cs" />
     <Compile Include="../RiotAutoLogin/Models/PerformanceData.cs" Link="PerformanceData.cs" />
     <Compile Include="../RiotAutoLogin/Services/PerformanceParser.cs" Link="PerformanceParser.cs" />
     <Compile Include="../RiotAutoLogin/Services/PerformanceService.cs" Link="PerformanceService.cs" />

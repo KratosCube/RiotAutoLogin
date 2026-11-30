@@ -70,8 +70,10 @@ internal static class Program
             System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
             return;
         }
+        if (PreviewSwitchChecks.RunTarget()) return;
         if (StartupWatcherChecks.RunTargetStub()) return;
         ProcessSwitchChecks.RunAsync().GetAwaiter().GetResult();
+        PreviewSwitchChecks.RunAsync().GetAwaiter().GetResult();
         StartupWatcherChecks.RunAsync().GetAwaiter().GetResult();
         RemoteServerChecks.RunAsync().GetAwaiter().GetResult();
         VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
@@ -264,6 +266,15 @@ internal static class Program
                 throw new Exception("Reopening Settings recreated its alert controls.");
             Console.WriteLine("The main window reopened and Settings reused its controls.");
             PerformanceUiChecks.Run(window, tabs);
+            tabs.SelectedItem = window.FindName("SettingsTab");
+            ((System.Windows.Controls.ListBox)window.FindName("settingsNav")).SelectedIndex = 5;
+            window.UpdateLayout();
+            var previewButton = (System.Windows.Controls.Button)window.FindName("btnSwitchPreview");
+            previewButton.BringIntoView(); window.UpdateLayout();
+            if (!previewButton.IsVisible || !previewButton.IsEnabled || ((TextBlock)window.FindName("txtPreviewHint")).Text.Length == 0 ||
+                ((System.Windows.Controls.CheckBox)window.FindName("chkCopyPreviewProfile")).IsChecked != true)
+                throw new Exception("The opt-in developer preview controls are missing.");
+            AccountGridChecks.Capture(window, "preview-switch-settings-preview.png");
             CheckAvatarThumbnail();
         }
         finally

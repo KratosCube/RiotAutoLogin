@@ -134,6 +134,7 @@ jobs:
             build/accounts-editor-preview.png
             build/update-dialog-preview.png
             build/settings-*-preview.png
+            build/preview-switch-*-preview.png
             build/performance-*-preview.png
             build/remote-*-preview.png
           if-no-files-found: ignore
