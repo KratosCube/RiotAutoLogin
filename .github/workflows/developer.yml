@@ -57,6 +57,10 @@ jobs:
         run: |
           Expand-Archive build/RiotAutoLogin-Developer.zip build/check
           if ((Get-Content build/check/BUILD.txt -Raw).Trim() -ne $env:EXPECTED_SOURCE) { throw 'Preview source differs from verified source.' }
+          $app = Start-Process build/check/RiotAutoLogin.exe -ArgumentList '--describe-build' -WorkingDirectory build/check -Wait -PassThru
+          if ($app.ExitCode -ne 0) { throw 'The verified app could not describe its channel.' }
+          $channel = Get-Content build/check/build-channel.json -Raw | ConvertFrom-Json
+          "PREVIEW_ANALYTICS=$($channel.analytics -eq $true)" | Add-Content $env:GITHUB_ENV
       - name: Publish test prerelease
         shell: pwsh
         env:
@@ -68,7 +72,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          @('Developer preview. Extract the ZIP and run RiotAutoLogin.exe.', '',
+          $marker = if ($env:PREVIEW_ANALYTICS -eq 'True') { '<!-- riotautologin:preview=analytics -->' } else { '' }
+          @($marker, '', 'Developer preview. Extract the ZIP and run RiotAutoLogin.exe.', '',
             "Source commit: $env:SOURCE_SHA", '', $env:TEST_NOTES, '',
             'Passed full Windows CI, behavioral and WPF checks, desktop/mobile Chrome, full/delta packaging and startup benchmarks.',
             'Uses separate RiotClientAutoLogin-Dev settings. Public updaters ignore this prerelease.',

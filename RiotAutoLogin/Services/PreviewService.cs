@@ -111,7 +111,8 @@ internal static class PreviewService
             using var json = JsonDocument.Parse(await File.ReadAllTextAsync(description, token).ConfigureAwait(false));
             var channel = json.RootElement;
             if (channel.GetProperty("development").GetBoolean() != development || channel.GetProperty("dataDirectory").GetString() != (development ? "RiotClientAutoLogin-Dev" : "RiotClientAutoLogin") ||
-                channel.GetProperty("startupSuffix").GetString() != (development ? "-Dev" : "")) throw new InvalidDataException("The selected app uses the wrong profile or build channel.");
+                channel.GetProperty("startupSuffix").GetString() != (development ? "-Dev" : "") ||
+                development && (!channel.TryGetProperty("analytics", out var analytics) || analytics.ValueKind != JsonValueKind.True)) throw new InvalidDataException("The selected app uses the wrong profile or build channel.");
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }

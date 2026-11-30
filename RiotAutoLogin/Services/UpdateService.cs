@@ -53,7 +53,7 @@ namespace RiotAutoLogin.Services
             var info = new UpdateInfo { CurrentVersion = GetCurrentVersion(), LastChecked = DateTime.Now };
             if (BuildChannel.IsDevelopment)
             {
-                info.ErrorMessage = "Development build. Download newer test builds from GitHub prereleases; public updates use the stable app.";
+                info.ErrorMessage = "Development build. Use Update developer preview below, or Return to stable for public updates.";
                 return info;
             }
             if (!manual && !ShouldCheckForUpdates()) return info;
