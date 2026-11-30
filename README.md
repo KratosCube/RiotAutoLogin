@@ -1,6 +1,6 @@
-# 🎮 RiotAutoLogin v1.3.24
+# 🎮 RiotAutoLogin v1.3.25
 
-[![Version](https://img.shields.io/badge/version-1.3.24-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
+[![Version](https://img.shields.io/badge/version-1.3.25-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
 [![.NET](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Windows](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -96,6 +96,18 @@ The installed version keeps the previous package and applies binary deltas. Unch
 
 **RiotAutoLogin-Portable.zip** also supports the updater. Its first update may need a full package to seed the local cache. Keep the entire extracted directory. The versioned standalone `.exe` for older updaters stores its assemblies uncompressed to reduce launch time. This makes that download larger. Delta updates are available after migration.
 
+### Automatic startup
+
+Settings → General → Application Startup has three mutually exclusive choices:
+
+- **Off:** start Riot Auto Login yourself. No watcher runs.
+- **Windows sign-in:** open the app when you sign in to Windows, preserving the existing startup behavior.
+- **Riot Client:** a small native watcher starts at Windows sign-in and checks for Riot Client root processes every two seconds. It opens the app when Riot Client starts, including when the Riot Client UI opens again while its background service remains running. An existing background service alone at sign-in does not open the app. An already-running Riot Client UI does. Closing Riot Auto Login leaves it closed until another Riot Client start; an existing app instance is reused without a second window.
+
+The watcher starts immediately when you select Riot Client, works only in your Windows session and needs no administrator rights, process auditing or Riot modifications. Switching to Off or Windows sign-in stops it immediately. Only the selected startup mode is registered under your current Windows user. Managed updates rebind the selected mode to the new application path, and uninstall removes the startup registration and stops the watcher. Developer builds use a separate watcher, registration and instance lock.
+
+The native helper is built from `native/StartupWatcher.c` and embedded in both the packaged and standalone app. Building on Windows now also requires the **Desktop development with C++** workload / x64 MSVC Build Tools; the GitHub Windows runner includes it. `scripts/Build-StartupWatcher.ps1` builds it incrementally during normal .NET builds. No native binary is checked into source control.
+
 ### Developer previews from a feature branch
 
 After this workflow setup is merged once, open **Actions → Build developer preview → Run workflow**. Enter the feature branch or commit in **source** and write the features to test. The workflow runs checks, builds a self-contained portable app and publishes a `dev-…` GitHub prerelease with `RiotAutoLogin-Developer.zip`. Future feature branches do not need to be merged to produce a test build. Before the initial setup is merged, PR Build checks also retain a developer-preview artifact with the same portable ZIP for testing. The ZIP includes the exact source commit in BUILD.txt.
@@ -108,7 +120,7 @@ After testing and refining the feature, merge the desired code and publish a nor
 
 1. Set the stable version in `Directory.Build.props` and update this README's title and badge to match. Merge the changes to `master`.
 2. Open **Actions → Build release packages → Run workflow**.
-3. Select `master`, enter a new stable tag such as `v1.3.24`, and set **Show an update notification to users**:
+3. Select `master`, enter a new stable tag such as `v1.3.25`, and set **Show an update notification to users**:
    - checked: show a startup prompt once for this version;
    - unchecked: publish a quiet maintenance release, available through **Check for Updates**.
 4. Run the workflow. It resolves the source to an exact commit and verifies the tag against `Directory.Build.props`. The complete reusable Windows CI must pass for that commit before release packaging and publication can start. This includes WPF compilation, behavioral regressions, desktop/mobile UI, developer isolation, real full/delta package checks and startup measurements. A failed check blocks publication. The workflow builds the exact existing tag, or creates the new tag from the selected branch after all packages are ready.
@@ -146,3 +158,8 @@ CI also checks the in-place EXE replacement, cleanup and failure recovery on Win
 - Account changes are committed in the UI only after a successful disk write. Read failures preserve the original file, create a recovery copy for malformed JSON when possible, block overwrites and expose reload/folder actions.
 - Source, README and release versions agree, and stable publication requires the full Windows CI for the selected commit.
 - This release is quiet (`notify=false`); users can install it through a manual update check.
+
+
+### v1.3.25 startup option
+
+Application Startup now offers Off, Windows sign-in and Riot Client. The Riot Client option uses the small native watcher described above, with update-path migration, separate developer registrations and duplicate-instance prevention.
