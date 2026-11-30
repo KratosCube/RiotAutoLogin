@@ -4,6 +4,9 @@ using System.Windows;
 using System.Windows.Controls;
 using RiotAutoLogin;
 using RiotAutoLogin.Services;
+using Button = System.Windows.Controls.Button;
+using TextBox = System.Windows.Controls.TextBox;
+using TabControl = System.Windows.Controls.TabControl;
 
 internal static class MaintenanceUiChecks
 {
