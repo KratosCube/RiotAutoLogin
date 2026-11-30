@@ -36,6 +36,8 @@ internal static class PerformanceUiChecks
             if (combo.Template.FindName("FieldChrome", combo) is not Border { Background: System.Windows.Media.SolidColorBrush brush } ||
                 brush.Color != ((System.Windows.Media.SolidColorBrush)window.FindResource("SecondaryBackgroundBrush")).Color)
                 throw new Exception("Analytics filter lost its dark readable surface: " + field);
+            if (combo.IsVisible && (combo.ActualHeight > 40 || Descendants(combo).OfType<TextBlock>().Any(t => t.Text.Contains("Choice {") || t.Text.Contains("Option {"))))
+                throw new Exception("Analytics selected value must show its label on a single line: " + field);
         }
         var queue = (ComboBox)view.FindName("Queue"); queue.IsDropDownOpen = true; window.UpdateLayout();
         queue.SelectedIndex = 1; queue.IsDropDownOpen = false; window.UpdateLayout();
@@ -55,6 +57,14 @@ internal static class PerformanceUiChecks
         ((ComboBox)view.FindName("Queue")).SelectedIndex = 0;
         if (view.ActualWidth > window.ActualWidth || scroll.ScrollableWidth > 1) throw new Exception("Analytics clips at minimum window size.");
         Console.WriteLine("Analytics UI checks passed: lazy page, cached sample, local filters, champion table, both teams, builds, saved timeline and empty state.");
+    }
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i); yield return child;
+            foreach (var nested in Descendants(child)) yield return nested;
+        }
     }
     private static ScrollViewer FindScroll(DependencyObject parent)
     {

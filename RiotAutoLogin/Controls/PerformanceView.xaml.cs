@@ -13,8 +13,8 @@ namespace RiotAutoLogin.Controls;
 
 public partial class PerformanceView : System.Windows.Controls.UserControl
 {
-    private sealed record Choice(Account Account, string Label);
-    private sealed record Option(string Label, int Value);
+    private sealed record Choice(Account Account, string Label) { public override string ToString() => Label; }
+    private sealed record Option(string Label, int Value) { public override string ToString() => Label; }
     private readonly Func<IReadOnlyList<Account>> _accounts;
     private readonly CancellationToken _lifetime;
     private readonly PerformanceStore _store = new(PerformanceStore.DefaultDirectory);
