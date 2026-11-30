@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Velopack;
 using Velopack.Locators;
 using Velopack.Logging;
+using Velopack.Logging;
 using Velopack.NuGet;
 using Velopack.Sources;
 
@@ -36,7 +37,7 @@ internal static class UpdatePackageChecks
                 var updater = Path.Combine(root, "Update.exe");
                 File.WriteAllBytes(updater, new ZipPackage(oldPath, loadUpdateExe: true).UpdateExeBytes
                     ?? throw new Exception("Missing updater in the package."));
-                var locator = new TestVelopackLocator("RiotAutoLogin", old.Version.ToString(), cache, root, root, updater, "win");
+                var locator = new TestVelopackLocator("RiotAutoLogin", old.Version.ToString(), cache, root, root, updater, "win", new PackageLogger());
                 var source = new CountingSource(packageDirectory, corrupt);
                 return (new UpdateManager(source, locator: locator), source, cache);
             }
@@ -45,7 +46,7 @@ internal static class UpdatePackageChecks
             var plan = await normal.Manager.CheckForUpdatesAsync() ?? throw new Exception("No update detected.");
             Check(plan.DeltasToTarget.Length == 1, "The installed package must enable a delta update.");
             await normal.Manager.DownloadUpdatesAsync(plan);
-            Check(normal.Source.Downloads.SequenceEqual(new[] { delta.FileName }), "A successful delta must not download the full runtime again.");
+            Check(normal.Source.Downloads.SequenceEqual(new[] { delta.FileName }), "A successful delta must not download the full runtime again. Downloads: " + string.Join(", ", normal.Source.Downloads));
             Check(PayloadsEqual(Path.Combine(packageDirectory, latest.FileName), Path.Combine(normal.Cache, latest.FileName)),
                 "Every reconstructed file must match the new full package.");
             int requests = normal.Source.Downloads.Count;
@@ -93,6 +94,12 @@ internal static class UpdatePackageChecks
         }
         var first = Hashes(expected); var second = Hashes(actual);
         return first.Count == second.Count && first.All(pair => second.TryGetValue(pair.Key, out var hash) && hash == pair.Value);
+    }
+
+    private sealed class PackageLogger : IVelopackLogger
+    {
+        public void Log(VelopackLogLevel level, string? message, Exception? exception)
+            => Console.WriteLine($"[package {level}] {message}" + (exception == null ? "" : Environment.NewLine + exception));
     }
 
     private sealed class CountingSource : SimpleFileSource
