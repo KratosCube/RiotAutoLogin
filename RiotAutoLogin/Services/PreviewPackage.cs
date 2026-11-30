@@ -14,10 +14,11 @@ internal sealed record PreviewOffer(string Tag, string Source, GitHubAsset Asset
 
 internal static class PreviewPackage
 {
+    internal const string AnalyticsMarker = "<!-- riotautologin:preview=analytics -->";
     internal const string AssetName = "RiotAutoLogin-Developer.zip";
     private static readonly Regex TagPattern = new(@"^dev-performance-\d+-\d+$", RegexOptions.CultureInvariant);
     private static readonly Regex SourcePattern = new(@"^Source commit: ([a-f0-9]{40})\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    internal static PreviewOffer? Select(IEnumerable<GitHubRelease> releases) => releases.Where(r => !r.Draft && r.Prerelease && TagPattern.IsMatch(r.TagName))
+    internal static PreviewOffer? Select(IEnumerable<GitHubRelease> releases) => releases.Where(r => !r.Draft && r.Prerelease && TagPattern.IsMatch(r.TagName) && (r.Body ?? "").Contains(AnalyticsMarker, StringComparison.Ordinal))
         .OrderByDescending(r => r.PublishedAt).Select(r =>
         {
             var source = SourcePattern.Match(r.Body ?? "");

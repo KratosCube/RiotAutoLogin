@@ -9,10 +9,13 @@ internal static class PreviewChecks
     {
         void Check(bool value, string reason) { if (!value) throw new Exception(reason); }
         const string sha = "1234567890123456789012345678901234567890";
-        GitHubRelease Release(string tag, DateTime published) => new() { TagName = tag, PublishedAt = published, Prerelease = true, Body = "Source commit: " + sha,
+        GitHubRelease Release(string tag, DateTime published) => new() { TagName = tag, PublishedAt = published, Prerelease = true, Body = PreviewPackage.AnalyticsMarker + "\nSource commit: " + sha,
             Assets = new() { new() { Name = PreviewPackage.AssetName, Size = 100, Digest = "sha256:" + new string('a', 64), BrowserDownloadUrl = $"https://github.com/KratosCube/RiotAutoLogin/releases/download/{tag}/{PreviewPackage.AssetName}" } } };
         var old = Release("dev-performance-5-1", DateTime.UtcNow.AddDays(-1)); var latest = Release("dev-performance-6-1", DateTime.UtcNow);
         Check(PreviewPackage.Select(new[] { old, latest })?.Tag == latest.TagName, "Preview selector must choose the latest compatible analytics prerelease.");
+        latest.Body = "Source commit: " + sha;
+        Check(PreviewPackage.Select(new[] { latest }) == null, "Unrelated developer builds must never be offered as analytics previews.");
+        latest.Body = PreviewPackage.AnalyticsMarker + "\nSource commit: " + sha;
         latest.Prerelease = false;
         Check(PreviewPackage.Select(new[] { latest }) == null, "Stable releases must never be treated as developer previews."); latest.Prerelease = true;
         latest.Draft = true; Check(PreviewPackage.Select(new[] { latest }) == null, "Draft previews must not be offered."); latest.Draft = false;
