@@ -20,6 +20,7 @@ await OpponentRankChecks.Run();
 await PublicOpponentRankChecks.Run();
 await AnnualCsChecks.Run();
 await PerformanceChecks.Run();
+GameplayReviewChecks.Run();
 await RiotSwitchChecks.Run();
 await MatchRefreshChecks.Run();
 await RemoteLobbyChecks.Run();

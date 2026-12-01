@@ -206,3 +206,16 @@ Analytics now has one navigation level: **Overview**, **Matches** and **Picks**.
 Matches uses a searchable game picker above a single scrolling page, with no inner tabs. Team gold and team gold lead sit side by side; player-minus-opponent gold, CS and XP share a three-chart row. All five timeline charts share recorded game time and the frame cursor. Damage, gold and vision bars show every player in adjacent panels, followed by parallel team tables, detailed player metrics, build/runes and event filters. No metric is hidden behind a chart selector.
 
 Pick uncertainty and the evidence table sit side by side. Overview-only queue/role/champion filters are hidden on Picks, which has its own explicit queue and role. All of these views still use the same local history and request budget. Opening a chart, linking cursors or switching workspaces makes no Riot request.
+
+
+### Gameplay review preview
+
+The Matches workspace opens a searchable table of saved games (result, champion/role, date, mode, KDA and duration). Use Review or Enter to open a game and Match history to return. The selected participant is reflected in the title, charts and analysis; Return to my champion restores your account.
+
+Complete match analysis is one explicit action for missing match detail and timeline data. It reuses saved data and the shared raw-response cache, and needs at most one request per missing resource (two for an old match missing both, one for a current match without its timeline, zero on revisits). No background scan of other players is performed.
+
+Role-focused summaries prioritize vision/protection for support, epic monster involvement for jungle, lane resources/XP for solo lanes, and farm/damage/survival for ADC. Gameplay phases and timestamped review moments describe recorded kills/deaths/assists, wards, objective involvement and observed resource changes. They do not infer mechanics, positioning, smite accuracy or the cause of deaths. Non-lane modes do not receive lane advice; unavailable fields remain unknown.
+
+Paired level and total-XP curves compare the selected player with an opponent on the same recorded time axis. Levels use a step curve. Linked gold/CS/XP differences, team economy and a compact game-time control share the same cursor. Hover and keyboard values occupy reserved footers outside the plot. Checkpoints use the nearest saved sample within 15 seconds and show its actual timestamp; distant samples are not relabelled as 10:00/15:00.
+
+The main window supports native edge/corner resizing, a maximize/restore button and title-bar double-click. Dense scoreboards and detailed metrics reflow when the window is narrower.

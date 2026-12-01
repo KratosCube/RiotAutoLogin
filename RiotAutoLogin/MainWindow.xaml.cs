@@ -1936,12 +1936,25 @@ namespace RiotAutoLogin
                 e.Handled = true; // Disallow input
             }
         }
+        private void btnMaximize_Click(object sender, RoutedEventArgs e) => ToggleWindowSize();
+        private void ToggleWindowSize() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
         private void DragHeader_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             try
             {
-                if (e.ButtonState == MouseButtonState.Pressed)
+                if (e.ClickCount == 2) { ToggleWindowSize(); e.Handled = true; }
+                else if (e.ButtonState == MouseButtonState.Pressed)
                 {
+                    if (WindowState == WindowState.Maximized)
+                    {
+                        double fraction = e.GetPosition(this).X / ActualWidth;
+                        var screen = PointToScreen(e.GetPosition(this));
+                        var transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+                        var point = transform.Transform(screen);
+                        WindowState = WindowState.Normal;
+                        Left = point.X - RestoreBounds.Width * fraction; Top = point.Y - 36;
+                    }
                     DragMove();
                 }
             }

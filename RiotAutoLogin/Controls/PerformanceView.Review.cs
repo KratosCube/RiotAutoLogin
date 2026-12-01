@@ -31,45 +31,62 @@ public partial class PerformanceView
             (search.Length == 0 || g.Id.Contains(search, StringComparison.OrdinalIgnoreCase) ||
             g.Players.Any(p => p.Champion.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase))))
             .Reverse().ToArray();
-        _rendering = true; Matches.ItemsSource = library; Matches.SelectedItem = library.FirstOrDefault(g => g.Id == selected) ?? (Workspace.SelectedItem == ReviewTab ? library.FirstOrDefault() : null); _rendering = false;
-        if (Matches.SelectedItem is PerformanceMatch match) RenderMatch(match);
-        else { Detail.Visibility = Visibility.Collapsed; ReviewEmpty.Visibility = Visibility.Visible; _timeline = null; _buildPlayer = null; }
+        _rendering = true; Matches.ItemsSource = library; Matches.SelectedItem = library.FirstOrDefault(g => g.Id == selected); _rendering = false;
+        LibraryCount.Text = $"{library.Length} saved games · newest first";
+        ReviewEmpty.Visibility = library.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_reviewOpen && Matches.SelectedItem is PerformanceMatch match) RenderMatch(match);
+        else if (_reviewOpen) BackToHistory();
+    }
+    private void BackToHistory_Click(object sender, RoutedEventArgs e) => BackToHistory();
+    private void BackToHistory()
+    {
+        _reviewOpen = false; HistoryPanel.Visibility = Visibility.Visible; ReviewPanel.Visibility = Visibility.Collapsed;
+        UpdateWorkspace();
+        if (Matches.SelectedItem is { } selected) { Matches.ScrollIntoView(selected); Matches.Focus(); }
+    }
+    private void HistoryReview_Click(object sender, RoutedEventArgs e)
+    {
+        if (((System.Windows.Controls.Button)sender).Tag is PerformanceMatch match) OpenMatch(match);
+    }
+    private void History_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(Matches, e.OriginalSource as DependencyObject) is DataGridRow && Matches.SelectedItem is PerformanceMatch match) OpenMatch(match);
+    }
+    private void History_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Enter && Matches.SelectedItem is PerformanceMatch match) { OpenMatch(match); e.Handled = true; }
     }
     private void Recent_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_rendering && RecentMatches.SelectedItem is PerformanceMatch match) OpenMatch(match); }
     private void OpenMatch(PerformanceMatch match)
     {
+        // A chart/recent-game shortcut keeps filters where possible and opens
+        // the exact ID. Only local search/outcome are reset to reveal that game.
         MatchSearch.Text = ""; MatchOutcome.SelectedIndex = 0;
         Matches.SelectedItem = Matches.Items.Cast<PerformanceMatch>().FirstOrDefault(g => g.Id == match.Id);
+        _reviewOpen = true; HistoryPanel.Visibility = Visibility.Collapsed; ReviewPanel.Visibility = Visibility.Visible;
         Workspace.SelectedItem = ReviewTab;
+        RenderMatch(match); UpdateWorkspace(); ReviewScroll.ScrollToTop();
     }
     private void Newer_Click(object sender, RoutedEventArgs e) { if (Matches.SelectedIndex > 0) Matches.SelectedIndex--; }
     private void OlderMatch_Click(object sender, RoutedEventArgs e) { if (Matches.SelectedIndex < Matches.Items.Count - 1) Matches.SelectedIndex++; }
     private void Match_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_initializing || _rendering) return;
-        if (Matches.SelectedItem is PerformanceMatch match) { RenderMatch(match); ReviewScroll.ScrollToTop(); }
-        else { Detail.Visibility = Visibility.Collapsed; ReviewEmpty.Visibility = Visibility.Visible; _timeline = null; _buildPlayer = null; }
+        if (_reviewOpen && Matches.SelectedItem is PerformanceMatch match) { RenderMatch(match); ReviewScroll.ScrollToTop(); }
     }
     private void RenderMatch(PerformanceMatch match)
     {
-        Detail.Visibility = Visibility.Visible; ReviewEmpty.Visibility = Visibility.Collapsed;
-        DetailTitle.Text = match.Own.Champion + " · " + match.Own.Role;
-        MatchResult.Text = (match.Own.Win ? "VICTORY" : "DEFEAT") + " · " + DateTimeOffset.FromUnixTimeSeconds(match.Started).LocalDateTime.ToString("g");
-        MatchResult.Foreground = new SolidColorBrush(match.Own.Win ? Color.FromRgb(90, 193, 244) : Color.FromRgb(242, 165, 133));
-        DetailStats.Text = $"{match.Own.KdaLabel} · {match.Seconds / 60}:{match.Seconds % 60:00} · queue {match.Queue} · patch {match.Patch}";
-        DetailStats.ToolTip = $"{match.Id}\n{match.CsPerMinute:F1} CS/min · {match.DamagePerMinute:F0} DMG/min · {match.VisionPerMinute:F2} vision/min";
+        Detail.Visibility = Visibility.Visible;
         _changingPlayer = true;
         int playerId = _catalogMatch == match.Id ? Inspected?.Id ?? match.OwnId : match.OwnId;
-        ReviewPlayer.ItemsSource = match.Players.Select(p => new PlayerChoice(p, $"{p.Champion} · {p.Role}" )).ToArray();
+        ReviewPlayer.ItemsSource = match.Players.Select(p => new PlayerChoice(p, $"{(p.Id == match.OwnId ? "You · " : "")}{p.Champion} · {GameplayReview.RoleName(p.Role)}")).ToArray();
         ReviewPlayer.SelectedItem = ReviewPlayer.Items.Cast<PlayerChoice>().FirstOrDefault(p => p.Player?.Id == playerId) ?? ReviewPlayer.Items.Cast<PlayerChoice>().First();
         BlueTeam.ItemsSource = match.Players.Where(p => p.Team == 100).ToArray(); RedTeam.ItemsSource = match.Players.Where(p => p.Team == 200).ToArray();
         _changingPlayer = false;
         if (_catalogMatch != match.Id) { _catalog = new(); _catalogMatch = match.Id; Replay.Value = 0; }
         Objectives.Text = string.Join("\n", match.Objectives);
-        EnrichMatch.Visibility = match.DetailVersion >= 2 ? Visibility.Collapsed : Visibility.Visible;
         NewerMatch.IsEnabled = Matches.SelectedIndex > 0; OlderMatch.IsEnabled = Matches.SelectedIndex < Matches.Items.Count - 1;
         _timeline = _history.Timelines.GetValueOrDefault(match.Id);
-        ReviewNotes.ItemsSource = MatchReview.Insights(match, _filtered);
         UpdateOpponent(); DisplayTimeline(); RenderPlayers();
     }
     private void ReviewPlayer_Changed(object sender, SelectionChangedEventArgs e)
@@ -81,9 +98,9 @@ public partial class PerformanceView
     {
         if (Matches.SelectedItem is not PerformanceMatch match || Inspected is not { } player) return;
         _changingPlayer = true;
-        var choices = new[] { new PlayerChoice(null, "No role opponent") }.Concat(match.Players.Where(p => p.Team != player.Team).Select(p => new PlayerChoice(p, $"{p.Champion} · {p.Role}"))).ToArray();
+        var choices = new[] { new PlayerChoice(null, "No role opponent") }.Concat(match.Players.Where(p => p.Team != player.Team).Select(p => new PlayerChoice(p, $"{p.Champion} · {GameplayReview.RoleName(p.Role)}"))).ToArray();
         ReviewOpponent.ItemsSource = choices;
-        int? opponent = MatchReview.RoleOpponent(match, player)?.Id;
+        int? opponent = GameplayReview.HasLane(match) ? MatchReview.RoleOpponent(match, player)?.Id : null;
         ReviewOpponent.SelectedItem = choices.FirstOrDefault(c => c.Player?.Id == opponent) ?? choices[0];
         _changingPlayer = false;
     }
@@ -91,6 +108,18 @@ public partial class PerformanceView
     {
         if (_initializing || _changingPlayer) return;
         RenderPlayers(); DrawLane(); RenderFrame();
+    }
+    private void ResetPlayer_Click(object sender, RoutedEventArgs e)
+    {
+        if (Matches.SelectedItem is PerformanceMatch match) ReviewPlayer.SelectedItem = ReviewPlayer.Items.Cast<PlayerChoice>().FirstOrDefault(p => p.Player?.Id == match.OwnId);
+    }
+    private void Moment_Click(object sender, RoutedEventArgs e)
+    {
+        if (((System.Windows.Controls.Button)sender).Tag is int seconds)
+        {
+            Replay.Value = seconds; TimelineSection.BringIntoView();
+            EventWindow.SelectedIndex = 4; OnlyPlayer.IsChecked = true;
+        }
     }
     private void Team_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -117,7 +146,19 @@ public partial class PerformanceView
     private void RenderPlayers()
     {
         if (Matches.SelectedItem is not PerformanceMatch match || Inspected is not { } player) return;
-        PlayerContext.Text = $"{player.Name} · {player.Champion} · {player.KdaLabel}" + (Opponent is { } enemy ? $" · vs {enemy.Champion} ({enemy.Role})" : "\nNo unique role opponent. Choose an enemy explicitly to compare.");
+        DetailTitle.Text = (player.Id == match.OwnId ? "You · " : "") + player.Champion + " · " + GameplayReview.RoleName(player.Role);
+        MatchResult.Text = (player.Win ? "VICTORY" : "DEFEAT") + " · " + DateTimeOffset.FromUnixTimeSeconds(match.Started).LocalDateTime.ToString("g");
+        MatchResult.Foreground = new SolidColorBrush(player.Win ? Color.FromRgb(90, 193, 244) : Color.FromRgb(242, 165, 133));
+        DetailStats.Text = $"{player.KdaLabel} · {match.DurationLabel} · {match.QueueLabel} · patch {match.Patch}";
+        DetailStats.ToolTip = match.Id;
+        PlayerContext.Text = player.Name + (Opponent is { } enemy ? $" · compared with {enemy.Name} · {enemy.Champion} ({GameplayReview.RoleName(enemy.Role)})" : " · No unique role opponent. Choose an enemy to compare.");
+        ResetPlayer.Visibility = player.Id == match.OwnId ? Visibility.Collapsed : Visibility.Visible;
+        RoleFocus.Text = GameplayReview.Focus(match, player);
+        GameplayCards.ItemsSource = GameplayReview.Cards(match, player, Opponent, _timeline);
+        ReviewMoments.ItemsSource = GameplayReview.Moments(match, player, Opponent, _timeline);
+        MomentsPanel.Visibility = ReviewMoments.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PhaseGrid.ItemsSource = GameplayReview.Phases(match, player, _timeline);
+        ReviewNotes.ItemsSource = player.Id == match.OwnId ? MatchReview.Insights(match, _filtered) : Array.Empty<ReviewInsight>();
         ReviewStats.ItemsSource = MatchReview.Stats(match, player, Opponent);
         RenderBars(); ShowBuild(match, player);
     }
@@ -141,25 +182,28 @@ public partial class PerformanceView
     private void DisplayTimeline()
     {
         bool enriched = _timeline?.DetailVersion >= 2;
-        EarlyStatus.Text = _timeline == null ? "Timeline not downloaded. Open once; later visits use the saved copy." : !enriched ? "Legacy timeline saved. Enrich it once to unlock team gold, the frame explorer and event filters; raw cache is checked first." : _timeline.Status;
-        LoadTimeline.Content = _timeline == null ? "Load timeline · at most 1 API call" : !enriched ? "Enrich timeline · cache first" : "Timeline saved locally";
-        LoadTimeline.IsEnabled = !enriched && _work == null;
-        LoadTimeline.Visibility = enriched ? Visibility.Collapsed : Visibility.Visible;
-        DetailActions.Visibility = enriched && EnrichMatch.Visibility == Visibility.Collapsed ? Visibility.Collapsed : Visibility.Visible;
+        var match = Matches.SelectedItem as PerformanceMatch;
+        bool complete = enriched && match?.DetailVersion >= 2;
+        EarlyStatus.Text = complete ? "Analysis saved · works offline" : _timeline == null ? "Basic match stats are available. Complete the analysis to see progress over time and key events." : "This game has an older saved summary. Complete the analysis to add missing charts and events.";
+        LoadTimeline.IsEnabled = !complete && _work == null;
+        DetailActions.Visibility = complete ? Visibility.Collapsed : Visibility.Visible;
+        TimelineSection.Visibility = _timeline == null ? Visibility.Collapsed : Visibility.Visible;
+        ProgressionGrid.Visibility = enriched ? Visibility.Visible : Visibility.Collapsed;
+        LaneHelp.Text = Inspected?.Role == "JUNGLE" ? "Comparison with the opposing jungler. This describes resources, not a lane matchup." : !GameplayReview.HasLane(match!) ? "Manual player comparison; this mode has no standard lane matchup." : "Selected player and opponent on the same time axis. Values appear below each chart; positive differences mean a player lead.";
         Replay.IsEnabled = _timeline?.Frames.Count > 0;
         Replay.Maximum = (Matches.SelectedItem as PerformanceMatch)?.Seconds ?? 1; Replay.SmallChange = 60; Replay.LargeChange = 300;
         var frames = _timeline?.Frames ?? new();
         _teamGold.Values = frames.Select(f => f.BlueGold.HasValue ? (double)f.BlueGold.Value : double.NaN).ToArray();
         _teamGold.Average = frames.Select(f => f.RedGold.HasValue ? (double)f.RedGold.Value : double.NaN).ToArray();
-        _teamGold.XValues = frames.Select(f => f.Seconds / 60.0).ToArray(); _teamGold.Labels = frames.Select(f => "Recorded frame " + Clock(f.Seconds)).ToArray();
+        _teamGold.XValues = frames.Select(f => f.Seconds / 60.0).ToArray(); _teamGold.Labels = frames.Select(f => "At " + Clock(f.Seconds)).ToArray();
         _teamGold.SeriesName = "Blue"; _teamGold.AverageName = "Red"; _teamGold.Unit = "Team gold (total)"; _teamGold.XLabel = "Game time (minutes)";
-        _teamGold.Markers = (_timeline?.Plays ?? new()).Where(p => p.Category == "Objectives").Select(p => new ChartMarker(p.Seconds / 60.0, Clock(p.Seconds) + " " + p.Detail)).ToArray();
+        _teamGold.Markers = (_timeline?.Plays ?? new()).Where(p => p.Kind is "ELITE_MONSTER_KILL" or "BUILDING_KILL").Select(p => new ChartMarker(p.Seconds / 60.0, Clock(p.Seconds) + " " + p.Detail)).ToArray();
         _teamGold.InvalidateVisual();
         _teamLead.Values = frames.Select(f => f.BlueGold.HasValue && f.RedGold.HasValue ? (double)(f.BlueGold.Value - f.RedGold.Value) : double.NaN).ToArray();
         _teamLead.Average = Array.Empty<double>(); _teamLead.XValues = _teamGold.XValues; _teamLead.Labels = _teamGold.Labels;
         _teamLead.SeriesName = "Blue − red"; _teamLead.Unit = "Team gold lead"; _teamLead.XLabel = "Game time (minutes)";
         _teamLead.Markers = _teamGold.Markers; _teamLead.InvalidateVisual();
-        DrawLane(); UpdateEarlyComparison(); RenderEvents(); RenderFrame();
+        DrawLane(); RenderEvents(); RenderFrame();
     }
     private static string Clock(int seconds) => $"{seconds / 60:00}:{seconds % 60:00}";
     private (int Seconds, double Value)[] LaneValues(int metric)
@@ -179,23 +223,35 @@ public partial class PerformanceView
     }
     private void DrawLane()
     {
+        LaneHelp.Text = Inspected?.Role == "JUNGLE" ? "Comparison with the opposing jungler. This describes resources, not a lane matchup." : Matches.SelectedItem is PerformanceMatch game && !GameplayReview.HasLane(game) ? "Manual player comparison; this mode has no standard lane matchup." : "Selected player and opponent on the same time axis. Values appear below each chart; positive differences mean a player lead.";
         var charts = new[] { _lane, _csLane, _xpLane };
         var units = new[] { "Gold lead", "CS lead", "XP lead" };
         for (int metric = 0; metric < charts.Length; metric++)
         {
             var chart = charts[metric]; var values = LaneValues(metric);
             chart.Values = values.Select(f => f.Value).ToArray(); chart.Average = Array.Empty<double>();
-            chart.XValues = values.Select(f => f.Seconds / 60.0).ToArray(); chart.Labels = values.Select(f => "Frame " + Clock(f.Seconds)).ToArray();
+            chart.XValues = values.Select(f => f.Seconds / 60.0).ToArray(); chart.Labels = values.Select(f => "At " + Clock(f.Seconds)).ToArray();
             chart.SeriesName = "Player − enemy"; chart.XLabel = "Game time (minutes)"; chart.Unit = units[metric]; chart.InvalidateVisual();
         }
-        string At(int minute)
+        if (Matches.SelectedItem is PerformanceMatch match && Inspected is { } player)
         {
-            var samples = Enumerable.Range(0, 3).Select(metric => LaneValues(metric).FirstOrDefault(f => f.Seconds / 60 == minute && f.Seconds % 60 <= 15)).ToArray();
-            if (samples.All(s => s.Seconds == 0)) return $"@{minute}: unavailable for this comparison";
-            string Value(int metric) => samples[metric].Seconds > 0 && double.IsFinite(samples[metric].Value) ? samples[metric].Value.ToString("+0;-0;0") : "—";
-            return $"@{minute} · frame {Clock(samples.First(s => s.Seconds > 0).Seconds)}: {Value(0)} gold · {Value(1)} CS · {Value(2)} XP";
+            Early10.Content = GameplayReview.Checkpoint(match, player, Opponent, _timeline, 10);
+            Early15.Content = GameplayReview.Checkpoint(match, player, Opponent, _timeline, 15);
         }
-        Early10.Text = At(10); Early15.Text = At(15);
+        var frames = _timeline?.Frames ?? new();
+        foreach (var pair in new[] { (Chart: _level, Level: true), (Chart: _experience, Level: false) })
+        {
+            double Value(ReviewFrame frame, PerformancePlayer? player)
+            {
+                var f = frame.Players.FirstOrDefault(p => p.Id == player?.Id);
+                return (pair.Level ? f?.Level : f?.Xp) is { } value ? value : double.NaN;
+            }
+            var chart = pair.Chart;
+            chart.Values = frames.Select(f => Value(f, Inspected)).ToArray(); chart.Average = frames.Select(f => Value(f, Opponent)).ToArray();
+            chart.XValues = frames.Select(f => f.Seconds / 60.0).ToArray(); chart.Labels = frames.Select(f => "At " + Clock(f.Seconds)).ToArray();
+            chart.SeriesName = Inspected?.Champion ?? "Player"; chart.AverageName = Opponent?.Champion ?? "Opponent";
+            chart.Unit = pair.Level ? "Level" : "Total experience (XP)"; chart.XLabel = "Game time (minutes)"; chart.InvalidateVisual();
+        }
     }
     private void Replay_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) { if (!_initializing) { RenderFrame(); if (EventWindow.SelectedIndex == 4) RenderEvents(); } }
     private void RenderFrame()
@@ -204,25 +260,17 @@ public partial class PerformanceView
         foreach (var chart in TimeCharts)
             chart.SelectPoint(Array.FindLastIndex(chart.XValues, minute => minute * 60 <= Replay.Value + .001), false);
         var frame = frames.LastOrDefault(f => f.Seconds <= Replay.Value + .001);
-        if (frame == null) { FrameStatus.Text = "No recorded frame before this cursor. Load an enriched timeline to explore the game."; return; }
+        GameTime.Text = Clock((int)Replay.Value);
+        if (frame == null) { FrameStatus.Text = "No saved sample at this time."; return; }
         string Stats(PerformancePlayer? player)
         {
             var f = frame.Players.FirstOrDefault(p => p.Id == player?.Id);
             string Number(int? value) => value.HasValue ? value.Value.ToString("N0") : "—";
             return player == null ? "No opponent selected" : $"{player.Champion}: {Number(f?.Gold)} gold · {Number(f?.Cs)} CS · {Number(f?.Xp)} XP · level {Number(f?.Level)}";
         }
-        FrameStatus.Text = $"Cursor {Clock((int)Replay.Value)} → recorded {Clock(frame.Seconds)} (no interpolation)\n{Stats(Inspected)}\n{Stats(Opponent)}";
+        FrameStatus.Text = $"{Stats(Inspected)}\n{Stats(Opponent)}";
+        if (Math.Abs(frame.Seconds - Replay.Value) >= 1) FrameStatus.Text += $" · sampled at {Clock(frame.Seconds)}";
 
-    }
-    private void UpdateEarlyComparison()
-    {
-        var histories = _filtered.Where(g => _history.Timelines.ContainsKey(g.Id)).Select(g => _history.Timelines[g.Id]).ToArray();
-        string At(int minute)
-        {
-            var frames = histories.SelectMany(t => t.Lane).Where(f => f.Minute == minute).ToArray();
-            return frames.Length == 0 ? $"@{minute}: no saved samples" : $"@{minute} · {frames.Length} games: {frames.Average(f => f.Gold):+0;-0;0} gold · {frames.Average(f => f.Cs):+0.0;-0.0;0.0} CS · {frames.Average(f => f.Xp):+0;-0;0} XP";
-        }
-        EarlyComparison.Text = "Your account vs its same-role opponent · filtered games with saved timelines only\n" + At(10) + "\n" + At(15);
     }
     private void EventFilter_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing) RenderEvents(); }
     private void EventToggle_Changed(object sender, RoutedEventArgs e) { if (!_initializing) RenderEvents(); }
@@ -231,8 +279,8 @@ public partial class PerformanceView
         if (Matches.SelectedItem is not PerformanceMatch match) return;
         if (_timeline?.DetailVersion < 2 || _timeline == null)
         {
-            Events.ItemsSource = (_timeline?.Events ?? new()).Select(e => new EventRow("", e, "Legacy saved event"));
-            EventSummary.Text = "Load or enrich the timeline to filter purchases, combat, objectives, vision and skill events."; return;
+            Events.ItemsSource = (_timeline?.Events ?? new()).Select(e => new EventRow("", e, "Saved event"));
+            EventSummary.Text = "Complete match analysis to explore purchases, fights, objectives and wards."; return;
         }
         bool InWindow(ReviewEvent p) => EventWindow.SelectedIndex switch { 1 => p.Seconds < 900, 2 => p.Seconds >= 900 && p.Seconds < 1500, 3 => p.Seconds >= 1500, 4 => Math.Abs(p.Seconds - Replay.Value) <= 120, _ => true };
         var plays = _timeline.Plays.Where(p => (EventKind.SelectedIndex <= 0 || p.Category == EventKind.SelectedItem?.ToString()) &&

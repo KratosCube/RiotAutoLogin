@@ -131,6 +131,12 @@ internal static class MatchReviewChecks
         var cachedHistory = new PerformanceHistory { Puuid = "self", Games = new() { [legacy.Id] = legacy } };
         await cachedService.EnrichMatchAsync(account, cachedHistory, legacy, "key", default);
         Check(networkCalls == 0 && cachedHistory.Games[legacy.Id].DetailVersion == 2, "An available raw response must enrich the old match entirely offline, before using request budget.");
+        var combinedHistory = new PerformanceHistory { Puuid = "self", Games = new() { [legacy.Id] = legacy } };
+        int beforeDetail = detailCalls, beforeTimeline = timelineCalls;
+        await service.CompleteAnalysisAsync(account, combinedHistory, legacy, "key", default);
+        await service.CompleteAnalysisAsync(account, combinedHistory, combinedHistory.Games[legacy.Id], "key", default);
+        Check(detailCalls == beforeDetail + 1 && timelineCalls == beforeTimeline + 1 && combinedHistory.Timelines[legacy.Id].DetailVersion == 2,
+            "The single complete-analysis action must fetch each missing selected-game resource once and make no requests when revisited.");
         Console.WriteLine("Match review checks passed: optional fields, team economy, real frames, events, legacy enrichment, sample-aware recommendations, Wilson intervals and chart scales.");
     }
 

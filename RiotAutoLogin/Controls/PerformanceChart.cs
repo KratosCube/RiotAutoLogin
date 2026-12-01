@@ -25,6 +25,10 @@ internal sealed class PerformanceChart : FrameworkElement
     internal string[] Labels { get; set; } = Array.Empty<string>();
     internal ChartMarker[] Markers { get; set; } = Array.Empty<ChartMarker>();
     internal bool IncludeZero { get; set; } = true;
+    internal bool Stepped { get; set; }
+    internal double[] TickValues { get; set; } = Array.Empty<double>();
+    internal Rect ReadoutBounds { get; private set; }
+    internal string ReadoutText { get; private set; } = "";
     internal double? FixedMinimum { get; set; }
     internal double? FixedMaximum { get; set; }
     internal event Action<int>? PointSelected;
@@ -85,6 +89,7 @@ internal sealed class PerformanceChart : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
+        ReadoutText = ""; AutomationProperties.SetItemStatus(this, "");
         if (ActualWidth < 150 || ActualHeight < 120) return;
         Brush foreground = (Brush)FindResource("TextColorBrush"), muted = (Brush)FindResource("MutedTextBrush");
         FormattedText Text(string text, Brush? brush = null, double size = 11) => new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
@@ -92,15 +97,17 @@ internal sealed class PerformanceChart : FrameworkElement
         void Write(string text, double x, double y, Brush? brush = null, double size = 11) => dc.DrawText(Text(text, brush, size), new Point(x, y));
         Scale = ChartScale.Create(Values.Concat(Average), IncludeZero, FixedMinimum, FixedMaximum);
         double left = Math.Max(58, Scale.Ticks().Max(v => Text(Scale.Label(v)).Width) + 14);
-        _plot = new Rect(left, 48, Math.Max(10, ActualWidth - left - 18), ActualHeight - 100);
+        _plot = new Rect(left, 48, Math.Max(10, ActualWidth - left - 18), ActualHeight - 140);
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(12, 20, 29)), null, _plot, 5, 5);
         Write(Unit, 0, 0, foreground, 12);
-        double legendX = left;
+        double legendX = 0;
+        double legendWidth = Math.Max(35, (ActualWidth - 66) / 2);
         void Legend(string label, Brush brush, bool dash)
         {
             dc.DrawLine(new Pen(brush, 2) { DashStyle = dash ? DashStyles.Dash : DashStyles.Solid }, new Point(legendX, 29), new Point(legendX + 21, 29));
-            Write(label, legendX + 27, 21, foreground); legendX += Text(label).Width + 46;
+            var name = Text(label, foreground); name.MaxTextWidth = legendWidth; name.Trimming = TextTrimming.CharacterEllipsis;
+            dc.DrawText(name, new Point(legendX + 27, 21)); legendX += legendWidth + 34;
         }
         Legend(SeriesName, _primary, false);
         if (Average.Length == Values.Length && Average.Length > 0) Legend(AverageName, _secondary, true);
@@ -114,13 +121,13 @@ internal sealed class PerformanceChart : FrameworkElement
         if (_xMax <= _xMin) { _xMin -= .5; _xMax += .5; }
         double X(double value) => _plot.Left + (value - _xMin) / (_xMax - _xMin) * _plot.Width;
         double Y(double value) => _plot.Bottom - (value - Scale.Minimum) / (Scale.Maximum - Scale.Minimum) * _plot.Height;
-        foreach (double value in Scale.Ticks())
+        foreach (double value in TickValues.Length > 0 ? TickValues : Scale.Ticks())
         {
             double y = Y(value);
             dc.DrawLine(new Pen(_grid, 1), new Point(_plot.Left, y), new Point(_plot.Right, y));
             var label = Text(Scale.Label(value)); dc.DrawText(label, new Point(_plot.Left - label.Width - 9, y - label.Height / 2));
             double half = value + Scale.Step / 2;
-            if (half < Scale.Maximum) dc.DrawLine(new Pen(_minor, 1) { DashStyle = DashStyles.Dot }, new Point(_plot.Left, Y(half)), new Point(_plot.Right, Y(half)));
+            if (TickValues.Length == 0 && half < Scale.Maximum) dc.DrawLine(new Pen(_minor, 1) { DashStyle = DashStyles.Dot }, new Point(_plot.Left, Y(half)), new Point(_plot.Right, Y(half)));
         }
         int tickCount = Math.Max(3, Math.Min(7, (int)_plot.Width / 55 + 1));
         var ticks = XValues.Length == Values.Length ? ChartScale.Create(new[] { _xMin, _xMax }, false).Ticks().Where(t => t >= _xMin && t <= _xMax)
@@ -136,13 +143,15 @@ internal sealed class PerformanceChart : FrameworkElement
         dc.PushClip(new RectangleGeometry(_plot));
         void Series(double[] values, Brush color, bool dash)
         {
-            var geometry = new StreamGeometry(); bool started = false;
+            var geometry = new StreamGeometry(); bool started = false; Point previous = new();
             using (var context = geometry.Open())
                 for (int i = 0; i < values.Length; i++)
                 {
                     if (!double.IsFinite(values[i])) { started = false; continue; }
                     var point = new Point(X(At(i)), Y(values[i]));
-                    if (!started) { context.BeginFigure(point, false, false); started = true; } else context.LineTo(point, true, false);
+                    if (!started) { context.BeginFigure(point, false, false); started = true; }
+                    else { if (Stepped) context.LineTo(new Point(point.X, previous.Y), true, false); context.LineTo(point, true, false); }
+                    previous = point;
                 }
             geometry.Freeze(); dc.DrawGeometry(null, new Pen(color, 2) { DashStyle = dash ? DashStyles.Dash : DashStyles.Solid }, geometry);
             if (values.Length <= Math.Min(160, _plot.Width / 7)) for (int i = 0; i < values.Length; i++)
@@ -151,7 +160,7 @@ internal sealed class PerformanceChart : FrameworkElement
         Series(Values, _primary, false);
         if (Average.Length == Values.Length) Series(Average, _secondary, true);
         foreach (var marker in Markers.Where(m => m.X >= _xMin && m.X <= _xMax).Take(100))
-            dc.DrawLine(new Pen(_secondary, 1) { DashStyle = DashStyles.Dot }, new Point(X(marker.X), _plot.Top), new Point(X(marker.X), _plot.Bottom));
+            dc.DrawLine(new Pen(_secondary, 1) { DashStyle = DashStyles.Dot }, new Point(X(marker.X), _plot.Top), new Point(X(marker.X), _plot.Top + 7));
         int selected = _hover >= 0 ? _hover : SelectedIndex;
         if (selected >= 0 && selected < Values.Length)
         {
@@ -159,28 +168,24 @@ internal sealed class PerformanceChart : FrameworkElement
             if (double.IsFinite(Values[selected])) dc.DrawEllipse(_primary, new Pen(foreground, 1), new Point(x, Y(Values[selected])), 5, 5);
         }
         dc.Pop();
+        // A dedicated footer is outside the axes: inspecting never obscures data.
+        ReadoutBounds = new Rect(0, ActualHeight - 42, ActualWidth, 40);
+        ReadoutText = "";
         if (selected >= 0 && selected < Values.Length)
         {
-            string Value(double value) => double.IsFinite(value) ? value.ToString("N2") : "unavailable";
-            string line = (Labels.Length > selected ? Labels[selected] : "Game " + (selected + 1)) + "\n" + SeriesName + ": " + Value(Values[selected]) + " " + Unit;
-            if (Average.Length == Values.Length) line += " · " + AverageName + ": " + Value(Average[selected]);
-            var nearby = Markers.Where(m => Math.Abs(m.X - At(selected)) <= .6).Take(3).Select(m => m.Label).ToArray();
-            if (nearby.Length > 0) line += "\n" + string.Join(" · ", nearby);
-            var text = Text(line, foreground); text.MaxTextWidth = Math.Max(50, _plot.Width - 22); text.Trimming = TextTrimming.CharacterEllipsis;
-            if (_hover >= 0 || IsKeyboardFocusWithin)
-            {
-                var box = new Rect(_plot.Left + 6, _plot.Top + 6, Math.Min(text.Width + 16, _plot.Width - 12), text.Height + 12);
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(245, 24, 37, 51)), new Pen(_grid, 1), box, 5, 5);
-                dc.DrawText(text, new Point(box.Left + 8, box.Top + 6));
-            }
-            else
-            {
-                // Linked panels show the exact value without covering their curves.
-                var value = Text(Value(Values[selected]), _primary);
-                dc.DrawText(value, new Point(ActualWidth - value.Width - 8, 1));
-            }
-            AutomationProperties.SetItemStatus(this, line);
+            string Value(double value) => double.IsFinite(value) ? value.ToString(Math.Abs(value) >= 100 ? "N0" : "0.##") : "—";
+            string label = Labels.Length > selected ? Labels[selected] : "Game " + (selected + 1);
+            string values = SeriesName + ": " + Value(Values[selected]);
+            if (Average.Length == Values.Length) values += " · " + AverageName + ": " + Value(Average[selected]);
+            ReadoutText = label + "\n" + values;
+            var caption = Text(label, muted, 10); caption.MaxTextWidth = Math.Max(30, ActualWidth - 4); caption.MaxTextHeight = 14; caption.Trimming = TextTrimming.CharacterEllipsis;
+            var exact = Text(values, foreground, 11); exact.MaxTextWidth = Math.Max(30, ActualWidth - 4); exact.MaxTextHeight = 18; exact.Trimming = TextTrimming.CharacterEllipsis;
+            dc.DrawText(caption, new Point(2, ReadoutBounds.Top));
+            dc.DrawText(exact, new Point(2, ReadoutBounds.Top + 15));
+            AutomationProperties.SetItemStatus(this, ReadoutText);
         }
-        var title = Text(XLabel, foreground); dc.DrawText(title, new Point(_plot.Left + Math.Max(0, (_plot.Width - title.Width) / 2), ActualHeight - 19));
+        else AutomationProperties.SetItemStatus(this, "");
+        var title = Text(XLabel, muted, 10); title.MaxTextWidth = Math.Max(40, _plot.Width); title.Trimming = TextTrimming.CharacterEllipsis;
+        dc.DrawText(title, new Point(_plot.Left + Math.Max(0, (_plot.Width - title.Width) / 2), _plot.Bottom + 28));
     }
 }

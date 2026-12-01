@@ -80,6 +80,14 @@ internal sealed class PerformanceService(Func<string, string, CancellationToken,
         catch { history.OlderOffset = previousOffset; history.EndReached = previousEnd; history.Synced = previousSync; throw; }
     }
 
+    // One explicit action for the selected game. Each missing resource is fetched
+    // once through the shared cache/budget; revisits are entirely local.
+    internal async Task CompleteAnalysisAsync(Account account, PerformanceHistory history, PerformanceMatch match, string key, CancellationToken token)
+    {
+        var complete = await EnrichMatchAsync(account, history, match, key, token).ConfigureAwait(false);
+        await TimelineAsync(account, history, complete, key, token).ConfigureAwait(false);
+    }
+
     internal async Task<PerformanceTimeline> TimelineAsync(Account account, PerformanceHistory history, PerformanceMatch match, string key, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Flat analytics: six linked overview charts, a single-page match dashboard without nested tabs, side-by-side team economy and gold/CS/XP comparisons, shared frame cursor, parallel team metrics, and personal pick evidence. Uses saved history; legacy enrichment stays explicit and cache-first. Set your Riot API key in developer Settings.' }}
+            ${{ inputs.notes || 'Match history with clear Review/Back navigation, one Complete match analysis action, role-aware gameplay summaries and linked review moments, paired level/XP progress, chart readouts outside the plot, and native window resize/maximize. Saved analyses are reused; API requests remain explicit and cache-first.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'

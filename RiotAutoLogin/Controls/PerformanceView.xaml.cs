@@ -18,10 +18,11 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     private readonly Func<IReadOnlyList<Account>> _accounts;
     private readonly CancellationToken _lifetime;
     private readonly PerformanceStore _store = new(PerformanceStore.DefaultDirectory);
-    private readonly PerformanceChart[] _overviewCharts = Enumerable.Range(0, 6).Select(_ => new PerformanceChart { Height = 190 }).ToArray();
-    private readonly PerformanceChart _lane = new() { Height = 190 }, _csLane = new() { Height = 190 }, _xpLane = new() { Height = 190 },
-        _teamGold = new() { Height = 190 }, _teamLead = new() { Height = 190 };
-    private PerformanceChart[] TimeCharts => new[] { _teamGold, _teamLead, _lane, _csLane, _xpLane };
+    private readonly PerformanceChart[] _overviewCharts = Enumerable.Range(0, 6).Select(_ => new PerformanceChart { Height = 210 }).ToArray();
+    private readonly PerformanceChart _lane = new() { Height = 250 }, _csLane = new() { Height = 250 }, _xpLane = new() { Height = 250 },
+        _teamGold = new() { Height = 250 }, _teamLead = new() { Height = 250 },
+        _level = new() { Height = 250, Stepped = true, TickValues = new double[] { 1, 3, 6, 9, 12, 15, 18 }, IncludeZero = false, FixedMinimum = 1, FixedMaximum = 18 }, _experience = new() { Height = 250 };
+    private PerformanceChart[] TimeCharts => new[] { _teamGold, _teamLead, _lane, _csLane, _xpLane, _level, _experience };
     private readonly RecommendationChart _intervals = new();
     private PerformanceHistory _history = new();
     private PerformanceMatch[] _filtered = Array.Empty<PerformanceMatch>(), _trendGames = Array.Empty<PerformanceMatch>();
@@ -29,6 +30,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     private CancellationTokenSource? _work;
     private bool _initializing = true, _loadFailed, _rendering, _fixture;
     private int _generation;
+    private bool _reviewOpen;
 
     internal PerformanceView(Func<IReadOnlyList<Account>> accounts, CancellationToken lifetime)
     {
@@ -36,6 +38,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         var hosts = new[] { TrendHost, DamageTrendHost, VisionTrendHost, KpTrendHost, KdaTrendHost, WinTrendHost };
         for (int i = 0; i < hosts.Length; i++) hosts[i].Content = _overviewCharts[i];
         LaneHost.Content = _lane; CsLaneHost.Content = _csLane; XpLaneHost.Content = _xpLane;
+        LevelHost.Content = _level; ExperienceHost.Content = _experience;
         TeamGoldHost.Content = _teamGold; TeamLeadHost.Content = _teamLead; PickIntervalHost.Content = _intervals;
         Queue.ItemsSource = new[] { new Option("All queues", 0), new Option("Solo / Duo", 420), new Option("Flex", 440), new Option("Ranked 5s", 710), new Option("ARAM", 450), new Option("Normal Draft", 400), new Option("Quickplay", 490) };
         Queue.DisplayMemberPath = "Label"; Queue.SelectedIndex = 0;
@@ -72,9 +75,20 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
             chart.PointSelected += Inspect; chart.CursorChanged += Inspect;
         }
         _intervals.Selected += recommendation => { PickGrid.SelectedItem = recommendation; PickGrid.ScrollIntoView(recommendation); };
+        SizeChanged += (_, _) => UpdateChartLayout();
         _initializing = false; RefreshAccounts();
         UpdateWorkspace();
         Unloaded += (_, _) => _work?.Cancel();
+    }
+
+    private void UpdateChartLayout()
+    {
+        double chartHeight = Math.Clamp(210 + (ActualHeight - 580) * .25, 210, 280);
+        foreach (var chart in _overviewCharts) chart.Height = chartHeight;
+        foreach (var chart in TimeCharts) chart.Height = Math.Clamp(250 + (ActualWidth - 900) * .12, 250, 330);
+        // Scoreboards contain six columns: stack them when each half would clip.
+        TeamGrid.Columns = ActualWidth >= 1080 ? 2 : 1;
+        DetailedGrid.Columns = ActualWidth >= 900 ? 2 : 1;
     }
 
     internal void RefreshAccounts()
@@ -147,29 +161,30 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
             chart.Labels = _trendGames.Select(g => $"{g.Own.Champion} · {DateTimeOffset.FromUnixTimeSeconds(g.Started).LocalDateTime:dd MMM} · {g.ResultLabel}").ToArray();
             chart.SelectPoint(-1, false); chart.InvalidateVisual();
         }
-        UpdateEarlyComparison(); RenderPicks(true);
+        RenderPicks(true);
     }
     private void Workspace_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_initializing || !ReferenceEquals(e.Source, Workspace)) return;
         UpdateWorkspace();
-        if (Workspace.SelectedItem == ReviewTab && Matches.SelectedItem == null && Matches.Items.Count > 0) Matches.SelectedIndex = 0;
+
     }
     private void UpdateWorkspace()
     {
-        var visibility = Workspace.SelectedItem == PicksTab ? Visibility.Collapsed : Visibility.Visible;
+        bool detail = Workspace.SelectedItem == ReviewTab && _reviewOpen;
+        var visibility = Workspace.SelectedItem == PicksTab || detail ? Visibility.Collapsed : Visibility.Visible;
+        PatchFilter.Visibility = PeriodFilter.Visibility = detail ? Visibility.Collapsed : Visibility.Visible;
         QueueFilter.Visibility = RoleFilter.Visibility = ChampionFilter.Visibility = visibility;
     }
     private async void Sync_Click(object sender, RoutedEventArgs e) => await RunAsync(false, false);
     private async void Older_Click(object sender, RoutedEventArgs e) => await RunAsync(true, false);
     private async void Timeline_Click(object sender, RoutedEventArgs e) => await RunAsync(false, true);
-    private async void Enrich_Click(object sender, RoutedEventArgs e) => await RunAsync(false, false, true);
     private void Cancel_Click(object sender, RoutedEventArgs e) => _work?.Cancel();
-    private async Task RunAsync(bool older, bool timeline, bool enrich = false)
+    private async Task RunAsync(bool older, bool timeline)
     {
         if (_work != null || _loadFailed || Accounts.SelectedItem is not Choice choice) return;
         var selectedMatch = Matches.SelectedItem as PerformanceMatch;
-        if ((timeline || enrich) && selectedMatch == null) return;
+        if (timeline && selectedMatch == null) return;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _work = source; Accounts.IsEnabled = Sync.IsEnabled = Older.IsEnabled = Workspace.IsEnabled = false; Cancel.Visibility = Visibility.Visible;
         foreach (var control in new System.Windows.Controls.Control[] { Queue, Role, Champion, Patch, Period }) control.IsEnabled = false;
@@ -178,9 +193,8 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
             string key = await Task.Run(ApiKeyManager.GetApiKey, source.Token);
             if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("Save a Riot API key in Settings first. Cached statistics remain available.");
             var service = new PerformanceService(RiotApiClient.Shared.GetAsync, _store);
-            Status.Text = timeline || enrich ? "Reading cached detail first; an uncached request uses the shared API budget…" : "Syncing up to 20 games. Each completed game is saved…";
-            if (timeline) await service.TimelineAsync(choice.Account, _history, selectedMatch!, key, source.Token);
-            else if (enrich) await service.EnrichMatchAsync(choice.Account, _history, selectedMatch!, key, source.Token);
+            Status.Text = timeline ? "Completing this match analysis. Saved data is checked first…" : "Syncing up to 20 games. Each completed game is saved…";
+            if (timeline) await service.CompleteAnalysisAsync(choice.Account, _history, selectedMatch!, key, source.Token);
             else await service.SyncAsync(choice.Account, _history, key, older, message => Dispatcher.BeginInvoke(() => Status.Text = message), source.Token);
             Status.Text = $"{_history.Games.Count} games · {_history.Timelines.Count} timelines · analysis and recommendations use saved data";
         }

@@ -21,9 +21,14 @@ internal static class PerformanceUiChecks
         T Field<T>(string name) => (T)view.FindName(name);
         PerformanceChart Chart(string name) => (PerformanceChart)Field<ContentControl>(name).Content;
         view.ShowFixture(new Account { GameName = "Fixture", TagLine = "TEST", Region = "euw1" }, Fixture()); window.UpdateLayout();
-        var workspace = Field<TabControl>("Workspace"); var matches = Field<ComboBox>("Matches");
+        var workspace = Field<TabControl>("Workspace"); var matches = Field<DataGrid>("Matches");
         var summary = Field<TextBlock>("Summary"); var champions = Field<DataGrid>("ChampionGrid");
         Check(summary.Text.Contains("20 games") && matches.Items.Count == 20 && champions.Items.Count == 2, "Saved history must populate all flat workspaces.");
+        workspace.SelectedItem = view.FindName("ReviewTab"); window.UpdateLayout();
+        Check(Field<FrameworkElement>("HistoryPanel").IsVisible && !Field<FrameworkElement>("ReviewPanel").IsVisible, "Matches must first show the browsable history rather than silently choose a game.");
+        Check(VisualChildren(matches).OfType<DataGridRow>().Count(row => row.ActualHeight >= 50) >= 4, "Several match rows must be visible together with result, mode, time, champion and KDA.");
+        AccountGridChecks.Capture(window, "performance-history-preview.png");
+        workspace.SelectedItem = view.FindName("OverviewTab"); window.UpdateLayout();
         Check(Field<TextBlock>("Comparison").Visibility == Visibility.Visible, "Period comparison must be visible without opening another control.");
         string[] trends = { "TrendHost", "DamageTrendHost", "VisionTrendHost", "KpTrendHost", "KdaTrendHost", "WinTrendHost" };
         var trendCharts = trends.Select(Chart).ToArray();
@@ -38,6 +43,8 @@ internal static class PerformanceUiChecks
         Check(bounds.Take(3).All(b => b.Bottom <= overview.ActualHeight + 1), "The first chart row must retain bottom axes at minimum window size.");
         Check(bounds[3].Top > bounds[0].Bottom && Math.Abs(bounds[3].Top - bounds[5].Top) < 1, "The remaining metrics must form a second aligned row.");
         trendCharts[1].InspectPoint(7); window.UpdateLayout();
+        Check(trendCharts.All(c => c.ReadoutBounds.Top > c.PlotBounds.Bottom && c.ReadoutText.Length > 0), "Inspected values must occupy a reserved footer outside every chart's plotted data.");
+        AccountGridChecks.Capture(window, "performance-hover-preview.png");
         Check(trendCharts.All(c => c.SelectedIndex == 7), "Hovering a metric must inspect the same game across all six charts.");
         void ChartKey(System.Windows.Input.Key key) => trendCharts[0].RaiseEvent(new System.Windows.Input.KeyEventArgs(
             System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, key)
@@ -48,7 +55,13 @@ internal static class PerformanceUiChecks
         Check(workspace.SelectedItem == view.FindName("ReviewTab") && ((PerformanceMatch)matches.SelectedItem).Id == "EUW1_19", "Enter must open the keyboard-selected game.");
         workspace.SelectedItem = view.FindName("OverviewTab"); trendCharts[0].SelectPoint(2, true); window.UpdateLayout();
         Check(((PerformanceMatch)matches.SelectedItem).Id == "EUW1_18", "Clicking a chart must open the exact selected game.");
-        matches.SelectedIndex = 0; window.UpdateLayout();
+        Field<System.Windows.Controls.Button>("BackToHistory").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
+        Check(Field<FrameworkElement>("HistoryPanel").IsVisible, "Back must restore the visible history without losing its selected game.");
+        matches.SelectedIndex = 0; matches.ScrollIntoView(matches.SelectedItem); window.UpdateLayout();
+        var selectedRow = (DataGridRow)matches.ItemContainerGenerator.ContainerFromItem(matches.SelectedItem);
+        VisualChildren(selectedRow).OfType<System.Windows.Controls.Button>().First(b => b.Content?.ToString() == "Review →").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
+        Check(Field<FrameworkElement>("ReviewPanel").IsVisible && Field<TextBlock>("DetailTitle").Text.Contains("Orianna"), "The explicit Review action must open the selected row.");
+        AccountGridChecks.Capture(window, "performance-review-preview.png");
         Check(VisualChildren(view).OfType<TabControl>().Count() == 1, "Match review must have no nested tab navigation.");
         Check(Field<DataGrid>("BlueTeam").Items.Count == 5 && Field<DataGrid>("RedTeam").Items.Count == 5 && Field<TextBlock>("DetailStats").Text.Contains("65:00"), "Both teams and the selected match must remain available on the same page.");
         Check(Field<TextBlock>("BuildDetails").Text.Contains("3020") && Field<DataGrid>("ReviewStats").Items.Count >= 15, "Loadout and detailed metrics must be present without opening a subtab.");
@@ -60,18 +73,25 @@ internal static class PerformanceUiChecks
         var economyLeft = Field<ContentControl>("TeamGoldHost").TranslatePoint(new Point(), view);
         var economyRight = Field<ContentControl>("TeamLeadHost").TranslatePoint(new Point(), view);
         Check(economyRight.X > economyLeft.X && Math.Abs(economyRight.Y - economyLeft.Y) < 1, "Both economy graphs must be visible side by side.");
+        Field<ContentControl>("LevelHost").BringIntoView(); window.UpdateLayout();
+        var levels = Chart("LevelHost"); var experience = Chart("ExperienceHost");
+        Check(levels.Stepped && levels.Scale?.Minimum == 1 && levels.Scale?.Maximum == 18 && levels.Values[2] == 6 && levels.Average[2] == 5, "Level curves must compare the selected player and opponent as steps on the real 1–18 scale.");
+        Check(double.IsNaN(experience.Average[1]) && experience.Values[2] == 5000 && experience.Average[2] == 4800, "XP curves must retain both players' actual values and gaps for unavailable observations.");
+        levels.InspectPoint(2); window.UpdateLayout();
+        Check(levels.ReadoutBounds.Top > levels.PlotBounds.Bottom && levels.ReadoutText.Contains("Orianna"), "Timeline hover must remain outside the plot, with champion-specific values.");
+        AccountGridChecks.Capture(window, "performance-progression-preview.png");
         string[] lanes = { "LaneHost", "CsLaneHost", "XpLaneHost" };
         Field<ContentControl>("LaneHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-lane-preview.png");
         Check(lanes.All(n => Chart(n).Values.Length == gold.Values.Length), "Gold, CS and XP must retain the same saved frame domain.");
         var lanePositions = lanes.Select(n => Field<ContentControl>(n).TranslatePoint(new Point(), view)).ToArray();
         Check(lanePositions[0].X < lanePositions[1].X && lanePositions[1].X < lanePositions[2].X && Math.Abs(lanePositions[0].Y - lanePositions[2].Y) < 1, "Lane gold, CS and XP must be directly comparable on one row.");
-        var timeCharts = new[] { gold, lead, Chart("LaneHost"), Chart("CsLaneHost"), Chart("XpLaneHost") };
+        var timeCharts = new[] { gold, lead, Chart("LaneHost"), Chart("CsLaneHost"), Chart("XpLaneHost"), levels, experience };
         Chart("XpLaneHost").InspectPoint(2); window.UpdateLayout();
-        Check(timeCharts.All(c => c.SelectedIndex == 2) && Field<TextBlock>("FrameStatus").Text.Contains("10:01"), "A chart cursor must synchronize every timeline metric to the actual recorded frame.");
+        Check(timeCharts.All(c => c.SelectedIndex == 2) && Field<TextBlock>("GameTime").Text == "10:01", "A chart cursor must synchronize every timeline metric to the actual recorded frame.");
         Field<System.Windows.Controls.Slider>("Replay").Value = 605; window.UpdateLayout();
-        Check(timeCharts.All(c => c.SelectedIndex == 2) && Field<TextBlock>("FrameStatus").Text.Contains("no interpolation"), "The common slider must select the preceding recorded frame across all charts.");
-        Check(Field<TextBlock>("Early10").Text.Contains("500") && Field<TextBlock>("Early10").Text.Contains("XP"), "Early checkpoints must show all three comparisons together.");
+        Check(timeCharts.All(c => c.SelectedIndex == 2) && Field<TextBlock>("FrameStatus").Text.Contains("sampled at 10:01"), "The common slider must select the preceding recorded frame across all charts.");
+        Check(((GameplayCard)Field<ContentControl>("Early10").Content).Value.Contains("500") && ((GameplayCard)Field<ContentControl>("Early10").Content).Detail.Contains("XP"), "Early checkpoints must show all three comparisons together.");
         foreach (string field in new[] { "PlayerBars", "GoldBars", "VisionBars" })
         {
             var bars = Field<ItemsControl>(field); bars.BringIntoView(); window.UpdateLayout();
@@ -82,7 +102,20 @@ internal static class PerformanceUiChecks
         Field<ItemsControl>("PlayerBars").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-players-preview.png");
         Field<ComboBox>("ReviewPlayer").SelectedIndex = 1; window.UpdateLayout();
-        Check(Field<TextBlock>("PlayerContext").Text.Contains("TOP"), "All graphs and tables must follow the chosen player/opponent context.");
+        Check(Field<TextBlock>("PlayerContext").Text.Contains("Top") && Field<TextBlock>("DetailTitle").Text.Contains("Gnar") && !Field<TextBlock>("DetailTitle").Text.Contains("Orianna"), "The title, context, analysis and charts must follow the inspected player, not keep the account owner's champion in the header.");
+        Field<ComboBox>("ReviewPlayer").SelectedIndex = 4; window.UpdateLayout();
+        var roleCards = Field<ItemsControl>("GameplayCards").Items.Cast<GameplayCard>().ToArray();
+        Check(Field<TextBlock>("RoleFocus").Text.Contains("Vision") && roleCards[0].Title == "Vision / min" && roleCards.All(c => c.Title != "Farm / min"), "Support review must prioritize vision, participation and protection.");
+        AccountGridChecks.Capture(window, "performance-support-preview.png");
+        Field<System.Windows.Controls.Button>("ResetPlayer").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(Field<ComboBox>("ReviewPlayer").SelectedIndex == 0 && Field<TextBlock>("DetailTitle").Text.Contains("Orianna"), "Return to my champion must restore the account's context.");
+        Check(Field<DataGrid>("PhaseGrid").Items.Count == 3 && Field<ItemsControl>("ReviewMoments").Items.Count > 0, "Gameplay analysis must expose phases and timestamped review links from saved events.");
+        var moments = Field<ItemsControl>("ReviewMoments"); moments.BringIntoView(); window.UpdateLayout();
+        var momentButton = VisualChildren(moments).OfType<System.Windows.Controls.Button>().First();
+        int target = (int)momentButton.Tag;
+        momentButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(Field<System.Windows.Controls.Slider>("Replay").Value == target && Field<ComboBox>("EventWindow").SelectedIndex == 4, "A review moment must jump the charts and event window to its real timestamp.");
+        Field<ComboBox>("EventWindow").SelectedIndex = 0;
         Field<ComboBox>("ReviewPlayer").SelectedIndex = 0;
         Field<ComboBox>("EventKind").SelectedItem = "Combat"; Field<System.Windows.Controls.CheckBox>("OnlyPlayer").IsChecked = true;
         Check(Field<ListBox>("Events").Items.Count == 2, "Player combat filters must include deaths and assists.");
@@ -97,7 +130,7 @@ internal static class PerformanceUiChecks
         Field<System.Windows.Controls.TextBox>("MatchSearch").Text = ""; Field<ComboBox>("MatchOutcome").SelectedIndex = 1;
         Check(matches.Items.Count == 14, "Result filters must use the account's win/loss result.");
         Field<ComboBox>("MatchOutcome").SelectedIndex = 0; matches.SelectedIndex = 19;
-        Check(Field<System.Windows.Controls.Button>("EnrichMatch").Visibility == Visibility.Visible && Field<System.Windows.Controls.Button>("LoadTimeline").IsEnabled, "Legacy data must retain explicit single-game enrichment.");
+        Check(Field<System.Windows.Controls.Button>("LoadTimeline").IsEnabled && Field<System.Windows.Controls.Button>("LoadTimeline").Content.ToString() == "Complete match analysis" && view.FindName("EnrichMatch") == null, "Missing/legacy analysis must use one understandable selected-game action.");
         workspace.SelectedItem = view.FindName("PicksTab"); window.UpdateLayout();
         Check(Field<FrameworkElement>("QueueFilter").Visibility == Visibility.Collapsed && Field<FrameworkElement>("RoleFilter").Visibility == Visibility.Collapsed && Field<FrameworkElement>("ChampionFilter").Visibility == Visibility.Collapsed, "The advisor must hide unrelated overview filters.");
         var picks = Field<DataGrid>("PickGrid");
@@ -121,7 +154,26 @@ internal static class PerformanceUiChecks
         Field<ComboBox>("Queue").SelectedIndex = 0;
         foreach (string name in new[] { "OverviewScroll", "ReviewScroll", "PicksScroll" }) Check(Field<ScrollViewer>(name).ScrollableWidth <= 1, "Flat analytics must not overflow horizontally: " + name);
         Check(view.ActualWidth <= window.ActualWidth, "Analytics must fit at the minimum window size.");
-        Console.WriteLine("Flat analytics UI passed: six simultaneous linked trends, one navigation level, side-by-side economy and lane graphs, synchronized frame cursor, visible metric bars, compact game picker and local filters.");
+        double oldWidth = window.Width, oldHeight = window.Height;
+        Check(System.Windows.Shell.WindowChrome.GetWindowChrome(window)?.ResizeBorderThickness.Left >= 7 && window.ResizeMode == ResizeMode.CanResize,
+            "The borderless app must expose native resize hit regions.");
+        window.Width = 1500; window.Height = 950; window.UpdateLayout();
+        workspace.SelectedItem = view.FindName("ReviewTab"); matches.SelectedIndex = 0;
+        // Re-open from the library if the prior empty filter returned to browsing.
+        Field<System.Windows.Controls.Button>("BackToHistory").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
+        matches.SelectedIndex = 0; matches.ScrollIntoView(matches.SelectedItem); window.UpdateLayout();
+        var resizedRow = (DataGridRow)matches.ItemContainerGenerator.ContainerFromItem(matches.SelectedItem);
+        VisualChildren(resizedRow).OfType<System.Windows.Controls.Button>().First(b => b.Content?.ToString() == "Review →").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Field<ContentControl>("LevelHost").BringIntoView(); window.UpdateLayout();
+        Check(Field<ScrollViewer>("ReviewScroll").ScrollableWidth <= 1 && Chart("LevelHost").PlotBounds.Width > 400, "Enlarging the app must increase usable chart space without horizontal overflow.");
+        AccountGridChecks.Capture(window, "performance-resized-preview.png");
+        var maximize = (System.Windows.Controls.Button)window.FindName("btnMaximize");
+        maximize.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
+        Check(window.WindowState == WindowState.Maximized, "Maximize must work in the custom title bar.");
+        maximize.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
+        Check(window.WindowState == WindowState.Normal, "Maximize must restore the normal window.");
+        window.Width = oldWidth; window.Height = oldHeight; window.UpdateLayout();
+        Console.WriteLine("Analytics review UI passed: browsable match history, one analysis download, clear selected-player context, role priorities, linked gameplay moments, level/XP comparisons and non-obscuring chart readouts.");
     }
     private static IEnumerable<DependencyObject> VisualChildren(DependencyObject parent)
     {
@@ -155,7 +207,7 @@ internal static class PerformanceUiChecks
                 for (int minute = 0; minute <= match.Seconds / 60; minute += 5)
                 {
                     var frame = new ReviewFrame { Seconds = minute == 10 ? 601 : minute * 60, BlueGold = 5 * (1000 + minute * 400), RedGold = 5 * (1000 + minute * 350),
-                        Players = Enumerable.Range(1, 10).Select(p => new ReviewPlayerFrame { Id = p, Gold = 1000 + minute * (p <= 5 ? 400 : 350), Cs = minute * (p <= 5 ? 8 : 7), Xp = minute * (p <= 5 ? 500 : 480), Level = Math.Min(18, 1 + minute / 2) }).ToList() };
+                        Players = Enumerable.Range(1, 10).Select(p => new ReviewPlayerFrame { Id = p, Gold = 1000 + minute * (p <= 5 ? 400 : 350), Cs = minute * (p <= 5 ? 8 : 7), Xp = minute == 5 && p == 6 ? null : minute * (p <= 5 ? 500 : 480), Level = Math.Min(18, 1 + minute / 2 - (p > 5 && minute >= 10 ? 1 : 0)) }).ToList() };
                     timeline.Frames.Add(frame);
                 }
                 timeline.Plays.AddRange(new[] {
