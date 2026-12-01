@@ -59,9 +59,12 @@ public partial class PerformanceView
     private void Recent_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_rendering && RecentMatches.SelectedItem is PerformanceMatch match) OpenMatch(match); }
     private void OpenMatch(PerformanceMatch match)
     {
-        // A chart/recent-game shortcut keeps filters where possible and opens
-        // the exact ID. Only local search/outcome are reset to reveal that game.
-        MatchSearch.Text = ""; MatchOutcome.SelectedIndex = 0;
+        // Browsing keeps the user's search/result context. A chart shortcut
+        // only clears those filters when they would hide its exact match ID.
+        if (!Matches.Items.Cast<PerformanceMatch>().Any(g => g.Id == match.Id))
+        {
+            MatchSearch.Text = ""; MatchOutcome.SelectedIndex = 0;
+        }
         Matches.SelectedItem = Matches.Items.Cast<PerformanceMatch>().FirstOrDefault(g => g.Id == match.Id);
         _reviewOpen = true; HistoryPanel.Visibility = Visibility.Collapsed; ReviewPanel.Visibility = Visibility.Visible;
         Workspace.SelectedItem = ReviewTab;

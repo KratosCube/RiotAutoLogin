@@ -134,7 +134,13 @@ internal static class PerformanceUiChecks
         Field<ListBox>("Events").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-events-preview.png");
         Field<System.Windows.Controls.TextBox>("MatchSearch").Text = "Ahri";
-        Check(matches.Items.Count == 10, "The game picker must search imported champions locally.");
+        Check(matches.Items.Count == 10, "The history must search imported champions locally.");
+        matches.SelectedIndex = 0; string filteredMatch = ((PerformanceMatch)matches.SelectedItem).Id;
+        matches.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.Enter)
+            { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+        Field<System.Windows.Controls.Button>("BackToHistory").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(Field<System.Windows.Controls.TextBox>("MatchSearch").Text == "Ahri" && matches.Items.Count == 10 && ((PerformanceMatch)matches.SelectedItem).Id == filteredMatch,
+            "Opening a filtered game and returning must preserve search, results and the selected match.");
         Field<System.Windows.Controls.TextBox>("MatchSearch").Text = ""; Field<ComboBox>("MatchOutcome").SelectedIndex = 1;
         Check(matches.Items.Count == 14, "Result filters must use the account's win/loss result.");
         Field<ComboBox>("MatchOutcome").SelectedIndex = 0; matches.SelectedIndex = 19;
