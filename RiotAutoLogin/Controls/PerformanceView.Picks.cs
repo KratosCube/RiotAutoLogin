@@ -44,7 +44,7 @@ public partial class PerformanceView
     {
         if (PickGrid.SelectedItem is not PickRecommendation pick) return;
         PickTitle.Text = pick.Champion + " · " + pick.Role;
-        PickEvidence.Text = $"{pick.Evidence} · {pick.Record} · observed {pick.WinRate:F1}% · 95% Wilson interval {pick.Interval}";
+        PickEvidence.Text = $"{pick.Evidence} · {pick.Record} · observed {pick.WinRate:F1}% · 95% Wilson interval {pick.Interval}\nRecent: {pick.Form} · matchup: {pick.Matchup}";
         PickReason.Text = pick.Reason;
     }
 }

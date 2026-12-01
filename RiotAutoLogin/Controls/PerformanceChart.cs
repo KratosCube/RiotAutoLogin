@@ -28,6 +28,7 @@ internal sealed class PerformanceChart : FrameworkElement
     internal double? FixedMinimum { get; set; }
     internal double? FixedMaximum { get; set; }
     internal event Action<int>? PointSelected;
+    internal event Action<int>? CursorChanged;
     internal Rect PlotBounds => _plot;
     internal ChartScale? Scale { get; private set; }
     internal int SelectedIndex { get; private set; } = -1;
@@ -43,8 +44,8 @@ internal sealed class PerformanceChart : FrameworkElement
         Height = 282; MinWidth = 240; Focusable = true; ClipToBounds = true;
         AutomationProperties.SetName(this, "Interactive performance chart");
         AutomationProperties.SetHelpText(this, "Move over a point for exact values. Use Left and Right keys; Enter opens a game when available.");
-        MouseMove += (_, e) => { var p = e.GetPosition(this); int index = _plot.Contains(p) ? Nearest(p.X) : -1; if (_hover != index) { _hover = index; InvalidateVisual(); } };
-        MouseLeave += (_, _) => { _hover = -1; InvalidateVisual(); };
+        MouseMove += (_, e) => { var p = e.GetPosition(this); int index = _plot.Contains(p) ? Nearest(p.X) : -1; if (_hover != index) InspectPoint(index); };
+        MouseLeave += (_, _) => InspectPoint(-1);
         MouseLeftButtonDown += (_, e) => { if (!_plot.Contains(e.GetPosition(this))) return; Focus(); SelectPoint(Nearest(e.GetPosition(this).X), true); e.Handled = true; };
         KeyDown += (_, e) =>
         {
@@ -52,14 +53,21 @@ internal sealed class PerformanceChart : FrameworkElement
             if (e.Key is Key.Left or Key.Right or Key.Home or Key.End)
             {
                 int next = e.Key == Key.Home ? 0 : e.Key == Key.End ? Values.Length - 1 : Math.Clamp((SelectedIndex < 0 ? 0 : SelectedIndex) + (e.Key == Key.Left ? -1 : 1), 0, Values.Length - 1);
-                SelectPoint(next, false); e.Handled = true;
+                InspectPoint(next); e.Handled = true;
             }
             else if (e.Key == Key.Enter && SelectedIndex >= 0) { PointSelected?.Invoke(SelectedIndex); e.Handled = true; }
         };
     }
+    internal void InspectPoint(int index)
+    {
+        _hover = index >= 0 && index < Values.Length ? index : -1;
+        SelectPoint(_hover, false); CursorChanged?.Invoke(_hover);
+    }
     internal void SelectPoint(int index, bool open)
     {
-        SelectedIndex = index >= 0 && index < Values.Length ? index : -1;
+        int bounded = index >= 0 && index < Values.Length ? index : -1;
+        if (SelectedIndex != bounded) _hover = -1;
+        SelectedIndex = bounded;
         InvalidateVisual();
         if (open && SelectedIndex >= 0) PointSelected?.Invoke(SelectedIndex);
     }
@@ -94,8 +102,11 @@ internal sealed class PerformanceChart : FrameworkElement
         }
         Legend(SeriesName, _primary, false);
         if (Average.Length == Values.Length && Average.Length > 0) Legend(AverageName, _secondary, true);
-        if (Values.Length == 0) { Write("No saved data for this selection", left + 10, 95); return; }
-        if (!Values.Concat(Average).Any(double.IsFinite)) { Write("No recorded values for this comparison", left + 10, 95); return; }
+        if (Values.Length == 0 || !Values.Concat(Average).Any(double.IsFinite))
+        {
+            var empty = Text(Values.Length == 0 ? "No saved data" : "No recorded values for this comparison");
+            empty.MaxTextWidth = Math.Max(40, _plot.Width - 16); dc.DrawText(empty, new Point(left + 8, 75)); return;
+        }
         _xMin = At(0); _xMax = At(Values.Length - 1);
         if (!double.IsFinite(_xMin) || !double.IsFinite(_xMax)) return;
         if (_xMax <= _xMin) { _xMin -= .5; _xMax += .5; }
@@ -132,7 +143,7 @@ internal sealed class PerformanceChart : FrameworkElement
                     if (!started) { context.BeginFigure(point, false, false); started = true; } else context.LineTo(point, true, false);
                 }
             geometry.Freeze(); dc.DrawGeometry(null, new Pen(color, 2) { DashStyle = dash ? DashStyles.Dash : DashStyles.Solid }, geometry);
-            if (values.Length <= 160) for (int i = 0; i < values.Length; i++)
+            if (values.Length <= Math.Min(160, _plot.Width / 7)) for (int i = 0; i < values.Length; i++)
                 if (double.IsFinite(values[i])) dc.DrawEllipse(color, null, new Point(X(At(i)), Y(values[i])), 3, 3);
         }
         Series(Values, _primary, false);

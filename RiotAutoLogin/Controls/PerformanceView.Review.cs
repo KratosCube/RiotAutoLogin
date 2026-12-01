@@ -18,7 +18,6 @@ public partial class PerformanceView
     private Dictionary<string, string> _catalog = new();
     private PerformancePlayer? _buildPlayer;
     private string _catalogMatch = "";
-    private int _revealRequest;
     private PerformancePlayer? Inspected => (ReviewPlayer.SelectedItem as PlayerChoice)?.Player;
     private PerformancePlayer? Opponent => (ReviewOpponent.SelectedItem as PlayerChoice)?.Player;
 
@@ -32,7 +31,7 @@ public partial class PerformanceView
             (search.Length == 0 || g.Id.Contains(search, StringComparison.OrdinalIgnoreCase) ||
             g.Players.Any(p => p.Champion.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase))))
             .Reverse().ToArray();
-        _rendering = true; Matches.ItemsSource = library; Matches.SelectedItem = library.FirstOrDefault(g => g.Id == selected); _rendering = false;
+        _rendering = true; Matches.ItemsSource = library; Matches.SelectedItem = library.FirstOrDefault(g => g.Id == selected) ?? (Workspace.SelectedItem == ReviewTab ? library.FirstOrDefault() : null); _rendering = false;
         if (Matches.SelectedItem is PerformanceMatch match) RenderMatch(match);
         else { Detail.Visibility = Visibility.Collapsed; ReviewEmpty.Visibility = Visibility.Visible; _timeline = null; _buildPlayer = null; }
     }
@@ -40,21 +39,8 @@ public partial class PerformanceView
     private void OpenMatch(PerformanceMatch match)
     {
         MatchSearch.Text = ""; MatchOutcome.SelectedIndex = 0;
-        Workspace.SelectedItem = ReviewTab;
         Matches.SelectedItem = Matches.Items.Cast<PerformanceMatch>().FirstOrDefault(g => g.Id == match.Id);
-        if (Matches.SelectedItem is PerformanceMatch selected) RevealMatch(selected);
-    }
-    private void RevealMatch(PerformanceMatch match)
-    {
-        int request = ++_revealRequest;
-        // Virtualized rows may not exist until Loaded. Discard older requests
-        // so a delayed chart navigation cannot scroll away from a newer choice.
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
-        {
-            if (_lifetime.IsCancellationRequested || request != _revealRequest ||
-                (Matches.SelectedItem as PerformanceMatch)?.Id != match.Id) return;
-            Matches.UpdateLayout(); Matches.ScrollIntoView(Matches.SelectedItem);
-        }));
+        Workspace.SelectedItem = ReviewTab;
     }
     private void Newer_Click(object sender, RoutedEventArgs e) { if (Matches.SelectedIndex > 0) Matches.SelectedIndex--; }
     private void OlderMatch_Click(object sender, RoutedEventArgs e) { if (Matches.SelectedIndex < Matches.Items.Count - 1) Matches.SelectedIndex++; }
@@ -66,7 +52,6 @@ public partial class PerformanceView
     }
     private void RenderMatch(PerformanceMatch match)
     {
-        RevealMatch(match);
         Detail.Visibility = Visibility.Visible; ReviewEmpty.Visibility = Visibility.Collapsed;
         DetailTitle.Text = match.Own.Champion + " · " + match.Own.Role;
         MatchResult.Text = (match.Own.Win ? "VICTORY" : "DEFEAT") + " · " + DateTimeOffset.FromUnixTimeSeconds(match.Started).LocalDateTime.ToString("g");
@@ -117,14 +102,17 @@ public partial class PerformanceView
         if (((System.Windows.Controls.Button)sender).Tag is PerformancePlayer player)
             ReviewPlayer.SelectedItem = ReviewPlayer.Items.Cast<PlayerChoice>().FirstOrDefault(c => c.Player?.Id == player.Id);
     }
-    private void TeamMetric_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing) RenderBars(); }
     private void RenderBars()
     {
         if (Matches.SelectedItem is not PerformanceMatch match) return;
-        double Value(PerformancePlayer p) => TeamMetric.SelectedIndex switch { 1 => p.Gold, 2 => p.Cs, 3 => p.Vision, _ => p.Damage };
-        double max = Math.Max(1, match.Players.Max(Value));
-        PlayerBars.ItemsSource = match.Players.OrderBy(p => p.Team).ThenByDescending(Value).Select(p => new BarRow(p,
-            (p.Id == match.OwnId ? "You · " : "") + p.Champion, p.Name + " · " + p.Role, Value(p), max, p.Team == 100 ? "#5AC1F4" : "#F2A585")).ToArray();
+        BarRow[] Rows(Func<PerformancePlayer, double> value)
+        {
+            double maximum = Math.Max(1, match.Players.Max(value));
+            return match.Players.OrderBy(p => p.Team).ThenByDescending(value).Select(p => new BarRow(p,
+                (p.Id == match.OwnId ? "You · " : "") + p.Champion, p.Name + " · " + p.Role, value(p), maximum,
+                p.Team == 100 ? "#5AC1F4" : "#F2A585")).ToArray();
+        }
+        PlayerBars.ItemsSource = Rows(p => p.Damage); GoldBars.ItemsSource = Rows(p => p.Gold); VisionBars.ItemsSource = Rows(p => p.Vision);
     }
     private void RenderPlayers()
     {
@@ -164,22 +152,25 @@ public partial class PerformanceView
         _teamGold.Values = frames.Select(f => f.BlueGold.HasValue ? (double)f.BlueGold.Value : double.NaN).ToArray();
         _teamGold.Average = frames.Select(f => f.RedGold.HasValue ? (double)f.RedGold.Value : double.NaN).ToArray();
         _teamGold.XValues = frames.Select(f => f.Seconds / 60.0).ToArray(); _teamGold.Labels = frames.Select(f => "Recorded frame " + Clock(f.Seconds)).ToArray();
-        _teamGold.SeriesName = "Blue team"; _teamGold.AverageName = "Red team"; _teamGold.Unit = "Total earned gold"; _teamGold.XLabel = "Game time (minutes)";
+        _teamGold.SeriesName = "Blue"; _teamGold.AverageName = "Red"; _teamGold.Unit = "Team gold (total)"; _teamGold.XLabel = "Game time (minutes)";
         _teamGold.Markers = (_timeline?.Plays ?? new()).Where(p => p.Category == "Objectives").Select(p => new ChartMarker(p.Seconds / 60.0, Clock(p.Seconds) + " " + p.Detail)).ToArray();
         _teamGold.InvalidateVisual();
+        _teamLead.Values = frames.Select(f => f.BlueGold.HasValue && f.RedGold.HasValue ? (double)(f.BlueGold.Value - f.RedGold.Value) : double.NaN).ToArray();
+        _teamLead.Average = Array.Empty<double>(); _teamLead.XValues = _teamGold.XValues; _teamLead.Labels = _teamGold.Labels;
+        _teamLead.SeriesName = "Blue − red"; _teamLead.Unit = "Team gold lead"; _teamLead.XLabel = "Game time (minutes)";
+        _teamLead.Markers = _teamGold.Markers; _teamLead.InvalidateVisual();
         DrawLane(); UpdateEarlyComparison(); RenderEvents(); RenderFrame();
     }
     private static string Clock(int seconds) => $"{seconds / 60:00}:{seconds % 60:00}";
-    private void Lane_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing) DrawLane(); }
-    private (int Seconds, double Value)[] LaneValues()
+    private (int Seconds, double Value)[] LaneValues(int metric)
     {
         if (_timeline == null || Inspected is not { } player || Opponent is not { } opponent) return Array.Empty<(int, double)>();
         if (_timeline.DetailVersion < 2)
         {
             if (Matches.SelectedItem is not PerformanceMatch match || player.Id != match.OwnId || MatchReview.RoleOpponent(match, player)?.Id != opponent.Id) return Array.Empty<(int, double)>();
-            return _timeline.Lane.Select(f => (f.Seconds, (double)(LaneMetric.SelectedIndex switch { 1 => f.Cs, 2 => f.Xp, _ => f.Gold }))).ToArray();
+            return _timeline.Lane.Select(f => (f.Seconds, (double)(metric switch { 1 => f.Cs, 2 => f.Xp, _ => f.Gold }))).ToArray();
         }
-        int? Value(ReviewPlayerFrame? f) => LaneMetric.SelectedIndex switch { 1 => f?.Cs, 2 => f?.Xp, _ => f?.Gold };
+        int? Value(ReviewPlayerFrame? f) => metric switch { 1 => f?.Cs, 2 => f?.Xp, _ => f?.Gold };
         return _timeline.Frames.Select(f =>
         {
             int? own = Value(f.Players.FirstOrDefault(p => p.Id == player.Id)), enemy = Value(f.Players.FirstOrDefault(p => p.Id == opponent.Id));
@@ -188,13 +179,21 @@ public partial class PerformanceView
     }
     private void DrawLane()
     {
-        var values = LaneValues();
-        _lane.Values = values.Select(f => f.Value).ToArray(); _lane.Average = Array.Empty<double>(); _lane.XValues = values.Select(f => f.Seconds / 60.0).ToArray();
-        _lane.SeriesName = "Player − opponent"; _lane.Labels = values.Select(f => "Recorded frame " + Clock(f.Seconds)).ToArray(); _lane.XLabel = "Game time (minutes)"; _lane.Unit = LaneMetric.SelectedItem?.ToString() ?? "Gold difference"; _lane.InvalidateVisual();
+        var charts = new[] { _lane, _csLane, _xpLane };
+        var units = new[] { "Gold lead", "CS lead", "XP lead" };
+        for (int metric = 0; metric < charts.Length; metric++)
+        {
+            var chart = charts[metric]; var values = LaneValues(metric);
+            chart.Values = values.Select(f => f.Value).ToArray(); chart.Average = Array.Empty<double>();
+            chart.XValues = values.Select(f => f.Seconds / 60.0).ToArray(); chart.Labels = values.Select(f => "Frame " + Clock(f.Seconds)).ToArray();
+            chart.SeriesName = "Player − enemy"; chart.XLabel = "Game time (minutes)"; chart.Unit = units[metric]; chart.InvalidateVisual();
+        }
         string At(int minute)
         {
-            var sample = values.FirstOrDefault(f => f.Seconds / 60 == minute && f.Seconds % 60 <= 15 && double.IsFinite(f.Value));
-            return sample.Seconds == 0 ? $"@{minute}: unavailable for this comparison" : $"@{minute} · frame {Clock(sample.Seconds)} · {sample.Value:+0;-0;0} {_lane.Unit}";
+            var samples = Enumerable.Range(0, 3).Select(metric => LaneValues(metric).FirstOrDefault(f => f.Seconds / 60 == minute && f.Seconds % 60 <= 15)).ToArray();
+            if (samples.All(s => s.Seconds == 0)) return $"@{minute}: unavailable for this comparison";
+            string Value(int metric) => samples[metric].Seconds > 0 && double.IsFinite(samples[metric].Value) ? samples[metric].Value.ToString("+0;-0;0") : "—";
+            return $"@{minute} · frame {Clock(samples.First(s => s.Seconds > 0).Seconds)}: {Value(0)} gold · {Value(1)} CS · {Value(2)} XP";
         }
         Early10.Text = At(10); Early15.Text = At(15);
     }
@@ -202,7 +201,9 @@ public partial class PerformanceView
     private void RenderFrame()
     {
         var frames = _timeline?.Frames ?? new();
-        var frame = frames.LastOrDefault(f => f.Seconds <= Replay.Value);
+        foreach (var chart in TimeCharts)
+            chart.SelectPoint(Array.FindLastIndex(chart.XValues, minute => minute * 60 <= Replay.Value + .001), false);
+        var frame = frames.LastOrDefault(f => f.Seconds <= Replay.Value + .001);
         if (frame == null) { FrameStatus.Text = "No recorded frame before this cursor. Load an enriched timeline to explore the game."; return; }
         string Stats(PerformancePlayer? player)
         {
@@ -211,8 +212,7 @@ public partial class PerformanceView
             return player == null ? "No opponent selected" : $"{player.Champion}: {Number(f?.Gold)} gold · {Number(f?.Cs)} CS · {Number(f?.Xp)} XP · level {Number(f?.Level)}";
         }
         FrameStatus.Text = $"Cursor {Clock((int)Replay.Value)} → recorded {Clock(frame.Seconds)} (no interpolation)\n{Stats(Inspected)}\n{Stats(Opponent)}";
-        int index = frames.IndexOf(frame); _teamGold.SelectPoint(index, false);
-        var lane = LaneValues(); _lane.SelectPoint(Array.FindLastIndex(lane, f => f.Seconds <= Replay.Value), false);
+
     }
     private void UpdateEarlyComparison()
     {

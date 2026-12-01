@@ -18,7 +18,10 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     private readonly Func<IReadOnlyList<Account>> _accounts;
     private readonly CancellationToken _lifetime;
     private readonly PerformanceStore _store = new(PerformanceStore.DefaultDirectory);
-    private readonly PerformanceChart _trend = new(), _lane = new(), _teamGold = new();
+    private readonly PerformanceChart[] _overviewCharts = Enumerable.Range(0, 6).Select(_ => new PerformanceChart { Height = 190 }).ToArray();
+    private readonly PerformanceChart _lane = new() { Height = 190 }, _csLane = new() { Height = 190 }, _xpLane = new() { Height = 190 },
+        _teamGold = new() { Height = 190 }, _teamLead = new() { Height = 190 };
+    private PerformanceChart[] TimeCharts => new[] { _teamGold, _teamLead, _lane, _csLane, _xpLane };
     private readonly RecommendationChart _intervals = new();
     private PerformanceHistory _history = new();
     private PerformanceMatch[] _filtered = Array.Empty<PerformanceMatch>(), _trendGames = Array.Empty<PerformanceMatch>();
@@ -30,15 +33,15 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     internal PerformanceView(Func<IReadOnlyList<Account>> accounts, CancellationToken lifetime)
     {
         _accounts = accounts; _lifetime = lifetime; InitializeComponent();
-        TrendHost.Content = _trend; LaneHost.Content = _lane; TeamGoldHost.Content = _teamGold; PickIntervalHost.Content = _intervals;
+        var hosts = new[] { TrendHost, DamageTrendHost, VisionTrendHost, KpTrendHost, KdaTrendHost, WinTrendHost };
+        for (int i = 0; i < hosts.Length; i++) hosts[i].Content = _overviewCharts[i];
+        LaneHost.Content = _lane; CsLaneHost.Content = _csLane; XpLaneHost.Content = _xpLane;
+        TeamGoldHost.Content = _teamGold; TeamLeadHost.Content = _teamLead; PickIntervalHost.Content = _intervals;
         Queue.ItemsSource = new[] { new Option("All queues", 0), new Option("Solo / Duo", 420), new Option("Flex", 440), new Option("Ranked 5s", 710), new Option("ARAM", 450), new Option("Normal Draft", 400), new Option("Quickplay", 490) };
         Queue.DisplayMemberPath = "Label"; Queue.SelectedIndex = 0;
         Role.ItemsSource = new[] { "All roles", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" }; Role.SelectedIndex = 0;
         Period.ItemsSource = new[] { new Option("Last 7 days", 7), new Option("Last 30 days", 30), new Option("Last 90 days", 90), new Option("Last 365 days", 365) };
         Period.DisplayMemberPath = "Label"; Period.SelectedIndex = 1;
-        Metric.ItemsSource = new[] { "CS/min", "DMG/min", "Vision/min", "Kill participation %", "KDA", "Win %" }; Metric.SelectedIndex = 0;
-        LaneMetric.ItemsSource = new[] { "Gold difference", "CS difference", "XP difference" }; LaneMetric.SelectedIndex = 0;
-        TeamMetric.ItemsSource = new[] { "Champion damage", "Gold earned", "Total CS", "Vision score" }; TeamMetric.SelectedIndex = 0;
         MatchOutcome.ItemsSource = new[] { "All results", "Wins", "Losses" }; MatchOutcome.SelectedIndex = 0;
         EventKind.ItemsSource = new[] { "All events", "Combat", "Objectives", "Items", "Vision", "Skills" }; EventKind.SelectedIndex = 0;
         EventWindow.ItemsSource = new[] { "Whole game", "Early · 0–15", "Mid · 15–25", "Late · 25+", "Cursor ±2 min" }; EventWindow.SelectedIndex = 0;
@@ -46,16 +49,31 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         PickRole.ItemsSource = new[] { "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" }; PickRole.SelectedIndex = 2;
         foreach (var grid in new[] { BlueTeam, RedTeam })
         {
-            foreach (var column in new[] { ("Player", "Name", 130.0), ("Champion", "Champion", 95.0), ("Role", "Role", 85.0), ("K / D / A", "KdaLabel", 92.0), ("CS", "Cs", 60.0), ("Damage", "Damage", 80.0), ("Gold", "Gold", 75.0), ("Vision", "Vision", 60.0) })
+            foreach (var column in new[] { ("Champion", "Champion", 100.0), ("K / D / A", "KdaLabel", 75.0), ("CS", "Cs", 45.0), ("Damage", "Damage", 70.0), ("Gold", "Gold", 65.0), ("Vision", "Vision", 50.0) })
                 grid.Columns.Add(new DataGridTextColumn { Header = column.Item1, Binding = new Binding(column.Item2), Width = column.Item3 });
             grid.SelectionChanged += Team_Changed;
         }
-        _trend.PointSelected += index => { if (index >= 0 && index < _trendGames.Length) OpenMatch(_trendGames[index]); };
-        _teamGold.PointSelected += index => { if (_timeline != null && index < _timeline.Frames.Count) Replay.Value = _timeline.Frames[index].Seconds; };
-        _lane.PointSelected += index => { if (index < _lane.XValues.Length) Replay.Value = _lane.XValues[index] * 60; };
+        foreach (var chart in _overviewCharts)
+        {
+            chart.PointSelected += index => { if (index >= 0 && index < _trendGames.Length) OpenMatch(_trendGames[index]); };
+            chart.CursorChanged += index => { foreach (var other in _overviewCharts) if (!ReferenceEquals(other, chart)) other.SelectPoint(index, false); };
+        }
+        foreach (var chart in TimeCharts)
+        {
+            void Inspect(int index)
+            {
+                if (index >= 0 && index < chart.XValues.Length)
+                {
+                    double seconds = Math.Round(chart.XValues[index] * 60, 3);
+                    if (Math.Abs(Replay.Value - seconds) < .001) RenderFrame(); else Replay.Value = seconds;
+                }
+                else RenderFrame();
+            }
+            chart.PointSelected += Inspect; chart.CursorChanged += Inspect;
+        }
         _intervals.Selected += recommendation => { PickGrid.SelectedItem = recommendation; PickGrid.ScrollIntoView(recommendation); };
         _initializing = false; RefreshAccounts();
-        LayoutUpdated += (_, _) => FitOverviewChart();
+        UpdateWorkspace();
         Unloaded += (_, _) => _work?.Cancel();
     }
 
@@ -116,27 +134,31 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         ChampionGrid.ItemsSource = PerformanceAnalysis.Champions(_filtered);
         _rendering = true; RecentMatches.ItemsSource = _filtered.Reverse().Take(6).ToArray(); _rendering = false;
         RenderLibrary();
-        double Value(PerformanceMatch g) => Metric.SelectedIndex switch { 1 => g.DamagePerMinute, 2 => g.VisionPerMinute, 3 => g.KillParticipation ?? double.NaN, 4 => (g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, g.Own.Deaths), 5 => g.Own.Win ? 100 : 0, _ => g.CsPerMinute };
         _trendGames = _filtered;
-        _trend.Values = _trendGames.Select(Value).ToArray(); _trend.Average = PerformanceAnalysis.Rolling(_trend.Values);
-        _trend.SeriesName = Metric.SelectedIndex == 5 ? "Game result (win 100 / loss 0)" : "Per-game";
-        _trend.AverageName = Metric.SelectedIndex == 5 ? "5-game win rate" : "5-game mean";
-        _trend.FixedMinimum = Metric.SelectedIndex is 3 or 5 ? 0 : null; _trend.FixedMaximum = Metric.SelectedIndex is 3 or 5 ? 100 : null;
-        _trend.Unit = Metric.SelectedItem?.ToString() ?? "CS/min"; _trend.Labels = _trendGames.Select(g => g.Label).ToArray(); _trend.SelectPoint(-1, false); _trend.InvalidateVisual();
+        string[] units = { "CS / min", "Damage / min", "Vision / min", "Kill participation %", "KDA", "Win % · 100 W / 0 L" };
+        for (int metric = 0; metric < _overviewCharts.Length; metric++)
+        {
+            double Value(PerformanceMatch g) => metric switch { 1 => g.DamagePerMinute, 2 => g.VisionPerMinute, 3 => g.KillParticipation ?? double.NaN, 4 => (g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, g.Own.Deaths), 5 => g.Own.Win ? 100 : 0, _ => g.CsPerMinute };
+            var chart = _overviewCharts[metric];
+            chart.Values = _trendGames.Select(Value).ToArray(); chart.Average = PerformanceAnalysis.Rolling(chart.Values);
+            chart.SeriesName = metric == 5 ? "Result" : "Game"; chart.AverageName = "Mean (5)";
+            chart.FixedMinimum = metric is 3 or 5 ? 0 : null; chart.FixedMaximum = metric is 3 or 5 ? 100 : null;
+            chart.Unit = units[metric]; chart.XLabel = "Game · oldest → newest";
+            chart.Labels = _trendGames.Select(g => $"{g.Own.Champion} · {DateTimeOffset.FromUnixTimeSeconds(g.Started).LocalDateTime:dd MMM} · {g.ResultLabel}").ToArray();
+            chart.SelectPoint(-1, false); chart.InvalidateVisual();
+        }
         UpdateEarlyComparison(); RenderPicks(true);
     }
-    private void ComparePeriods_Click(object sender, RoutedEventArgs e)
+    private void Workspace_Changed(object sender, SelectionChangedEventArgs e)
     {
-        Comparison.Visibility = Comparison.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        ComparePeriods.Content = Comparison.Visibility == Visibility.Visible ? "Hide comparison" : "Compare periods";
+        if (_initializing || !ReferenceEquals(e.Source, Workspace)) return;
+        UpdateWorkspace();
+        if (Workspace.SelectedItem == ReviewTab && Matches.SelectedItem == null && Matches.Items.Count > 0) Matches.SelectedIndex = 0;
     }
-    private void FitOverviewChart()
+    private void UpdateWorkspace()
     {
-        if (_initializing || !OverviewScroll.IsVisible || OverviewScroll.ViewportHeight < 100 || TrendHeading.ActualHeight <= 0) return;
-        double available = OverviewScroll.ViewportHeight - OverviewTotals.ActualHeight - OverviewTotals.Margin.Bottom -
-            TrendHeading.ActualHeight - TrendCard.Padding.Top - TrendCard.Padding.Bottom - 4;
-        double height = Math.Clamp(available, 205, 340);
-        if (Math.Abs(_trend.Height - height) > 1) _trend.Height = height;
+        var visibility = Workspace.SelectedItem == PicksTab ? Visibility.Collapsed : Visibility.Visible;
+        QueueFilter.Visibility = RoleFilter.Visibility = ChampionFilter.Visibility = visibility;
     }
     private async void Sync_Click(object sender, RoutedEventArgs e) => await RunAsync(false, false);
     private async void Older_Click(object sender, RoutedEventArgs e) => await RunAsync(true, false);

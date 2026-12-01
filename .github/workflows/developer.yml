@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Analytics Studio: a searchable match lab, all-player comparisons, team gold and real-frame explorer, filtered combat/build/vision events, readable chart axes and grids, and personal pick recommendations with sample sizes and uncertainty. Legacy details enrich one selected game from cache first. Set your Riot API key in developer Settings.' }}
+            ${{ inputs.notes || 'Flat analytics: six linked overview charts, a single-page match dashboard without nested tabs, side-by-side team economy and gold/CS/XP comparisons, shared frame cursor, parallel team metrics, and personal pick evidence. Uses saved history; legacy enrichment stays explicit and cache-first. Set your Riot API key in developer Settings.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
