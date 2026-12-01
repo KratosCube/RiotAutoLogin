@@ -165,7 +165,7 @@ internal static class PerformanceUiChecks
         Field<ComboBox>("Queue").SelectedIndex = 0;
         foreach (string name in new[] { "OverviewScroll", "ReviewScroll", "PicksScroll" }) Check(Field<ScrollViewer>(name).ScrollableWidth <= 1, "Flat analytics must not overflow horizontally: " + name);
         Check(view.ActualWidth <= window.ActualWidth, "Analytics must fit at the minimum window size.");
-        double oldWidth = window.Width, oldHeight = window.Height;
+        double oldWidth = window.Width, oldHeight = window.Height, oldMinWidth = window.MinWidth, oldMinHeight = window.MinHeight;
         Check(System.Windows.Shell.WindowChrome.GetWindowChrome(window)?.ResizeBorderThickness.Left >= 7 && window.ResizeMode == ResizeMode.CanResize,
             "The borderless app must expose native resize hit regions.");
         var nativeWindow = new System.Windows.Interop.WindowInteropHelper(window).Handle;
@@ -173,6 +173,11 @@ internal static class PerformanceUiChecks
         IntPtr At(int x, int y) => new((x & 0xffff) | ((y & 0xffff) << 16));
         Check(SendMessage(nativeWindow, 0x84, IntPtr.Zero, At(nativeRect.Left + 2, (nativeRect.Top + nativeRect.Bottom) / 2)).ToInt32() == 10,
             "The native left edge must return HTLEFT for real mouse resizing.");
+        // Hosted Windows may expose only a 1024×768 desktop, whose native
+        // maximum tracking size clamps larger Width/Height assignments. Minimum
+        // size wins that constraint, allowing a real off-screen large layout.
+        // Native resizing was independently verified above with WM_NCHITTEST.
+        window.MinWidth = 1500; window.MinHeight = 950;
         window.Width = 1500; window.Height = 950; window.UpdateLayout();
         workspace.SelectedItem = view.FindName("ReviewTab"); matches.SelectedIndex = 0;
         // Re-open from the library if the prior empty filter returned to browsing.
@@ -185,6 +190,7 @@ internal static class PerformanceUiChecks
         AccountGridChecks.Capture(window, "performance-resized-preview.png");
         Console.WriteLine($"Resized analytics: window {window.ActualWidth:F0}×{window.ActualHeight:F0}, plot {Chart("LevelHost").PlotBounds.Width:F0}, horizontal scroll {Field<ScrollViewer>("ReviewScroll").ScrollableWidth:F0}.");
         Check(Field<ScrollViewer>("ReviewScroll").ScrollableWidth <= 1 && Chart("LevelHost").PlotBounds.Width > 400, "Enlarging the app must increase usable chart space without horizontal overflow.");
+        window.MinWidth = oldMinWidth; window.MinHeight = oldMinHeight;
         var maximize = (System.Windows.Controls.Button)window.FindName("btnMaximize");
         maximize.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
         Check(window.WindowState == WindowState.Maximized, "Maximize must work in the custom title bar.");
