@@ -1,4 +1,5 @@
 using RiotAutoLogin;
+using System.IO;
 using RiotAutoLogin.Controls;
 using RiotAutoLogin.Models;
 using System.Windows;
