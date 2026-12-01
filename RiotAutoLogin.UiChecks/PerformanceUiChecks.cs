@@ -233,9 +233,22 @@ internal static class PerformanceUiChecks
         Check(Field<TextBlock>("ContextTitle").Text != firstHighlight, "Repeated clicks must cycle the important moments in a shared marker rather than hide lower-priority highlights.");
         menu.SelectedItem = setback;
         var gold = Field<DataGrid>("ContextResources").Items.Cast<ResourceChange>().Single(r => r.Metric == "Gold earned");
-        Check(gold.PlayerGain == 350 && gold.OpponentGain == 1230 && gold.Change == -880 && Field<TextBlock>("ContextExplanation").Text.Contains("earned +350"),
+        Check(gold.PlayerGain == 350 && gold.OpponentGain == 1230 && gold.Change == -880 && Field<TextBlock>("ContextPlayerGold").Text == "+350" && Field<TextBlock>("ContextOpponentGold").Text == "+1230" && Field<TextBlock>("ContextGoldChange").Text == "-880",
             "The inspector must show gaining actual gold while losing relative gold, rather than inventing a gold loss.");
         Check(Field<TextBlock>("ContextSampleInfo").Text.Contains("09:00") && Field<TextBlock>("ContextSampleInfo").Text.Contains("10:01"), "Exact observed snapshot bounds must be visible.");
+        Field<Border>("ContextSummary").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-context-summary-preview.png");
+        Check(Field<TextBlock>("ContextAnalysisWindow").Text == "09:00 – 10:01" && Field<TextBlock>("ContextEventWindow").Text == "08:00 – 11:01" && Field<TextBlock>("ContextGoldSamples").Text.Contains("09:00"),
+            "Analysis, surrounding-event and resource-sample time ranges must remain separately labelled.");
+        var summaryNumbers = new[] { "ContextPlayerGold", "ContextOpponentGold", "ContextGoldChange" }.Select(n => Field<TextBlock>(n)).ToArray();
+        var summaryPoints = summaryNumbers.Select(n => n.TranslatePoint(new Point(), Field<Grid>("ContextGoldSummary"))).ToArray();
+        Check(summaryPoints[0].X < summaryPoints[1].X && summaryPoints[1].X < summaryPoints[2].X && summaryPoints.All(p => Math.Abs(p.Y - summaryPoints[0].Y) < 1),
+            "Gold values must share one aligned row with distinct player/opponent/change columns.");
+        Check(summaryNumbers.All(n => n.ActualWidth >= n.DesiredSize.Width - 1) && Field<Border>("ContextHelpPanel").Visibility == Visibility.Collapsed,
+            "The summary must fit at minimum width and keep explanatory prose out of the default reading path.");
+        Field<System.Windows.Controls.Button>("ContextHelpButton").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(Field<Border>("ContextHelpPanel").Visibility == Visibility.Visible, "The reading guide must remain accessible on demand.");
+        Field<System.Windows.Controls.Button>("ContextHelpButton").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         string[] zoom = { "ContextGoldHost", "ContextCsHost", "ContextXpHost" };
         Field<ContentControl>("ContextGoldHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-context-evidence-preview.png");

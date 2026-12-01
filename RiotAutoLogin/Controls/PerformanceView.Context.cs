@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace RiotAutoLogin.Controls;
 
@@ -75,6 +76,12 @@ public partial class PerformanceView
     {
         if (!_initializing && !_changingContext) RenderMomentContext();
     }
+    private void ContextHelp_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = ContextHelpPanel.Visibility != Visibility.Visible;
+        ContextHelpPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ContextHelpButton.Content = show ? "Hide guide" : "How to read";
+    }
     private void ContextCursor_Click(object sender, RoutedEventArgs e) => ShowMomentContext(CursorMoment((int)Replay.Value), false);
     private void ContextEvent_Click(object sender, RoutedEventArgs e)
     {
@@ -86,8 +93,14 @@ public partial class PerformanceView
         var moment = _selectedContextMoment;
         var context = ContextAnalysis.Describe(match, player, Opponent, _timeline, moment, (Math.Max(0, ContextPadding.SelectedIndex) + 1) * 60);
         ContextTitle.Text = moment.Title;
-        ContextRange.Text = $"Analysis interval {Clock(moment.StartSeconds)}–{Clock(moment.EndSeconds)} · event context {Clock(context.Start)}–{Clock(context.End)}";
-        ContextExplanation.Text = context.Explanation;
+        ContextAnalysisWindow.Text = $"{Clock(moment.StartSeconds)} – {Clock(moment.EndSeconds)}";
+        ContextEventWindow.Text = $"{Clock(context.Start)} – {Clock(context.End)}";
+        var gold = context.Resources.First(r => r.Metric == "Gold earned");
+        ContextPlayerName.Text = player.Champion; ContextOpponentName.Text = Opponent?.Champion ?? "Opponent";
+        ContextPlayerGold.Text = gold.PlayerLabel; ContextOpponentGold.Text = gold.OpponentLabel; ContextGoldChange.Text = gold.ChangeLabel;
+        ContextGoldChange.Foreground = gold.Change is > 0 ? new SolidColorBrush(Color.FromRgb(73, 198, 179)) : gold.Change is < 0 ? new SolidColorBrush(Color.FromRgb(242, 165, 133)) :
+            (Brush)FindResource(gold.Change.HasValue ? "TextColorBrush" : "MutedTextBrush");
+        ContextGoldSamples.Text = context.SampleStart.HasValue ? $"Data at {Clock(context.SampleStart.Value)} → {Clock(context.SampleEnd!.Value)}" + (context.Sparse ? " · sparse data" : "") : "Comparable data unavailable";
         ContextResources.ItemsSource = context.Resources;
         ContextSampleInfo.Text = context.SampleStart.HasValue ? $"Resource snapshots {Clock(context.SampleStart.Value)} → {Clock(context.SampleEnd!.Value)}. Lead = {player.Champion} minus {Opponent?.Champion ?? "opponent"}." +
             (context.Sparse ? " Sparse snapshots: gaps exceed 2 minutes; short-term timing is unavailable." : "") : "No comparable nearby resource snapshots; — means unavailable.";

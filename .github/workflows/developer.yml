@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Interactive event context: expandable event timeline, linked measured intervals, zoomed gold/CS/XP charts, before/after evidence, team and level swings, farming divergence and combat/objective sequences. Uses only saved timelines; no additional Riot API requests.' }}
+            ${{ inputs.notes || 'Readable analysis summaries: labelled analysis/event windows, aligned champion gold gains and lead change, explicit resource sample times, and an optional reading guide above the linked context charts. Uses existing saved data with no extra Riot API requests.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
