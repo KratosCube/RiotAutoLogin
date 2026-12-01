@@ -18,6 +18,7 @@ public partial class PerformanceView
     private Dictionary<string, string> _catalog = new();
     private PerformancePlayer? _buildPlayer;
     private string _catalogMatch = "";
+    private int _revealRequest;
     private PerformancePlayer? Inspected => (ReviewPlayer.SelectedItem as PlayerChoice)?.Player;
     private PerformancePlayer? Opponent => (ReviewOpponent.SelectedItem as PlayerChoice)?.Player;
 
@@ -41,7 +42,19 @@ public partial class PerformanceView
         MatchSearch.Text = ""; MatchOutcome.SelectedIndex = 0;
         Workspace.SelectedItem = ReviewTab;
         Matches.SelectedItem = Matches.Items.Cast<PerformanceMatch>().FirstOrDefault(g => g.Id == match.Id);
-        if (Matches.SelectedItem != null) Matches.ScrollIntoView(Matches.SelectedItem);
+        if (Matches.SelectedItem is PerformanceMatch selected) RevealMatch(selected);
+    }
+    private void RevealMatch(PerformanceMatch match)
+    {
+        int request = ++_revealRequest;
+        // Virtualized rows may not exist until Loaded. Discard older requests
+        // so a delayed chart navigation cannot scroll away from a newer choice.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (_lifetime.IsCancellationRequested || request != _revealRequest ||
+                (Matches.SelectedItem as PerformanceMatch)?.Id != match.Id) return;
+            Matches.UpdateLayout(); Matches.ScrollIntoView(Matches.SelectedItem);
+        }));
     }
     private void Newer_Click(object sender, RoutedEventArgs e) { if (Matches.SelectedIndex > 0) Matches.SelectedIndex--; }
     private void OlderMatch_Click(object sender, RoutedEventArgs e) { if (Matches.SelectedIndex < Matches.Items.Count - 1) Matches.SelectedIndex++; }
@@ -53,7 +66,7 @@ public partial class PerformanceView
     }
     private void RenderMatch(PerformanceMatch match)
     {
-        Matches.ScrollIntoView(match);
+        RevealMatch(match);
         Detail.Visibility = Visibility.Visible; ReviewEmpty.Visibility = Visibility.Collapsed;
         DetailTitle.Text = match.Own.Champion + " · " + match.Own.Role;
         MatchResult.Text = (match.Own.Win ? "VICTORY" : "DEFEAT") + " · " + DateTimeOffset.FromUnixTimeSeconds(match.Started).LocalDateTime.ToString("g");

@@ -72,6 +72,12 @@ internal static class PerformanceUiChecks
         Check(Field<TextBlock>("PlayerContext").Text.Contains("TOP") && Field<DataGrid>("ReviewStats").Items.Count >= 15, "Selecting another player must update role comparison and detailed metrics.");
         Field<ComboBox>("ReviewPlayer").SelectedIndex = 0;
         AccountGridChecks.Capture(window, "performance-match-preview.png");
+        var selectedRow = matches.ItemContainerGenerator.ContainerFromItem(matches.SelectedItem) as FrameworkElement;
+        Check(selectedRow != null, "The current match row must be realized after rapid chart-to-library navigation.");
+        var selectedBounds = selectedRow!.TransformToAncestor(matches).TransformBounds(new Rect(selectedRow.RenderSize));
+        var visibleBounds = Rect.Intersect(selectedBounds, new Rect(matches.RenderSize));
+        Check(!visibleBounds.IsEmpty && visibleBounds.Height >= Math.Min(selectedRow.ActualHeight, matches.ActualHeight) - 2,
+            "A delayed scroll request for a previous game must not hide the selected match row.");
         var sections = Field<TabControl>("ReviewSections"); sections.SelectedItem = view.FindName("GoldTab");
         var replay = Field<System.Windows.Controls.Slider>("Replay"); replay.Value = 605; window.UpdateLayout();
         Check(Field<TextBlock>("FrameStatus").Text.Contains("10:01") && Field<TextBlock>("FrameStatus").Text.Contains("no interpolation"), "The frame explorer must show the real saved frame before the requested cursor.");
