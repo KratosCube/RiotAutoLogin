@@ -112,7 +112,9 @@ The native helper is built from `native/StartupWatcher.c` and embedded in both t
 
 After this workflow setup is merged once, open **Actions → Build developer preview → Run workflow**. Enter the feature branch or commit in **source** and write the features to test. The workflow runs checks, builds a self-contained portable app and publishes a `dev-…` GitHub prerelease with `RiotAutoLogin-Developer.zip`. Future feature branches do not need to be merged to produce a test build. Before the initial setup is merged, PR Build checks also retain a developer-preview artifact with the same portable ZIP for testing. The ZIP includes the exact source commit in BUILD.txt.
 
-Extract the whole archive and run RiotAutoLogin.exe. The title is marked DEV. Test builds use `%AppData%\RiotClientAutoLogin-Dev` and a separate startup registry entry; they start with their own empty accounts/settings. Exit the stable app before testing client automation or the shared default hotkey. Developer builds are updated by downloading another developer ZIP. They do not migrate through the public updater. Public clients ignore prereleases and the development workflow never marks its release as Latest.
+From stable v1.3.26, use **Settings → Updates → Download and switch to dev** for the analytics preview. The app verifies the download and closes the current build before opening the other one. Optionally copy accounts and the API key on first use; existing developer data is preserved, and automation/startup settings are not copied. The developer app offers **Update developer preview** and **Return to stable** on the same settings page. The current channel's Riot Client watcher pauses during the switch; its saved startup preference resumes when that channel is opened again.
+
+Manual installation remains available: extract the whole developer archive and run RiotAutoLogin.exe after closing the stable app. The title is marked DEV. Test builds use `%AppData%\RiotClientAutoLogin-Dev` and a separate startup registry entry. They do not migrate through the public updater. Public clients ignore prereleases and the development workflow never marks its release as Latest.
 
 After testing and refining the feature, merge the desired code and publish a normal stable release with the existing release workflow below. A developer ZIP is not automatically promoted to a public update.
 
@@ -146,7 +148,7 @@ Setup is deliberately wrapped in a ZIP: old versions select the first `.exe` rel
 
 ### Validating the updater
 
-CI builds two real Windows packages, verifies that the delta reconstructs the full payload without downloading the full package, and checks damaged-delta fallback, missing-base fallback, cached-download reuse and cancellation. It also exercises notification selection, version ordering, same-version migration, checksums and safe installer extraction.
+CI builds two real Windows packages, performs three independent delta reconstructions and verifies every payload file without downloading the full package, and checks damaged-delta fallback, missing-base fallback, cached-download reuse and cancellation. It also exercises notification selection, version ordering, same-version migration, checksums and safe installer extraction.
 
 CI also checks the in-place EXE replacement, cleanup and failure recovery on Windows. Before shipping, smoke-test the one-time migration, Windows startup and **Update & Restart** in the app. CI does not exercise an interactive installation or a running Riot Client.
 
