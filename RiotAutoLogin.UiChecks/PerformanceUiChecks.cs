@@ -72,6 +72,9 @@ internal static class PerformanceUiChecks
         Check(Field<TextBlock>("PlayerContext").Text.Contains("TOP") && Field<DataGrid>("ReviewStats").Items.Count >= 15, "Selecting another player must update role comparison and detailed metrics.");
         Field<ComboBox>("ReviewPlayer").SelectedIndex = 0;
         AccountGridChecks.Capture(window, "performance-match-preview.png");
+        var metricBars = VisualChildren(Field<ItemsControl>("PlayerBars")).OfType<System.Windows.Controls.ProgressBar>().ToArray();
+        Check(metricBars.Length == 10 && metricBars.All(bar => bar.ActualWidth > 100 && bar.Value > 0 && bar.Maximum >= bar.Value),
+            "Player comparison bars must have a visible shared track; a centered button presenter must not collapse their star columns.");
         var selectedRow = matches.ItemContainerGenerator.ContainerFromItem(matches.SelectedItem) as FrameworkElement;
         Check(selectedRow != null, "The current match row must be realized after rapid chart-to-library navigation.");
         var selectedBounds = selectedRow!.TransformToAncestor(matches).TransformBounds(new Rect(selectedRow.RenderSize));
@@ -132,6 +135,15 @@ internal static class PerformanceUiChecks
             Check(Field<ScrollViewer>(name).ScrollableWidth <= 1, "Analytics must not clip horizontally at minimum size: " + name);
         Check(view.ActualWidth <= window.ActualWidth, "Analytics must fit inside the minimum window.");
         Console.WriteLine("Analytics Studio UI passed: local library search, chart-to-match navigation, axes, player comparisons, real-frame scrubber, event filters, legacy enrichment actions, personal pick evidence and minimum layout.");
+    }
+
+    private static IEnumerable<DependencyObject> VisualChildren(DependencyObject parent)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i); yield return child;
+            foreach (var nested in VisualChildren(child)) yield return nested;
+        }
     }
 
     private static PerformanceHistory Fixture()
