@@ -96,6 +96,7 @@ public partial class PerformanceView
         ContextAnalysisWindow.Text = $"{Clock(moment.StartSeconds)} – {Clock(moment.EndSeconds)}";
         ContextEventWindow.Text = $"{Clock(context.Start)} – {Clock(context.End)}";
         var gold = context.Resources.First(r => r.Metric == "Gold earned");
+        ContextPlayerPortrait.Champion = player.Champion; ContextOpponentPortrait.Champion = Opponent?.Champion ?? "";
         ContextPlayerName.Text = player.Champion; ContextOpponentName.Text = Opponent?.Champion ?? "Opponent";
         ContextPlayerGold.Text = gold.PlayerLabel; ContextOpponentGold.Text = gold.OpponentLabel; ContextGoldChange.Text = gold.ChangeLabel;
         ContextGoldChange.Foreground = gold.Change is > 0 ? new SolidColorBrush(Color.FromRgb(73, 198, 179)) : gold.Change is < 0 ? new SolidColorBrush(Color.FromRgb(242, 165, 133)) :

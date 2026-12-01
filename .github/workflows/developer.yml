@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Readable analysis summaries: labelled analysis/event windows, aligned champion gold gains and lead change, explicit resource sample times, and an optional reading guide above the linked context charts. Uses existing saved data with no extra Riot API requests.' }}
+            ${{ inputs.notes || 'Calm champion artwork throughout Analytics Studio: portraits in match history, champion pool, player selectors, review headers, scoreboards, pick evidence and gold comparisons. Shared, bounded CDN loading with persistent cache and offline fallback; no additional Riot API calls.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'

@@ -149,6 +149,7 @@ public partial class PerformanceView
     private void RenderPlayers()
     {
         if (Matches.SelectedItem is not PerformanceMatch match || Inspected is not { } player) return;
+        DetailPortrait.Champion = player.Champion;
         DetailTitle.Text = (player.Id == match.OwnId ? "You · " : "") + player.Champion + " · " + GameplayReview.RoleName(player.Role);
         MatchResult.Text = (player.Win ? "VICTORY" : "DEFEAT") + " · " + DateTimeOffset.FromUnixTimeSeconds(match.Started).LocalDateTime.ToString("g");
         MatchResult.Foreground = new SolidColorBrush(player.Win ? Color.FromRgb(90, 193, 244) : Color.FromRgb(242, 165, 133));

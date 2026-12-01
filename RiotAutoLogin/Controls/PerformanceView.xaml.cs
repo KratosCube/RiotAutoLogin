@@ -52,7 +52,8 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         PickRole.ItemsSource = new[] { "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" }; PickRole.SelectedIndex = 2;
         foreach (var grid in new[] { BlueTeam, RedTeam })
         {
-            foreach (var column in new[] { ("Champion", "Champion", 100.0), ("K / D / A", "KdaLabel", 75.0), ("CS", "Cs", 45.0), ("Damage", "Damage", 70.0), ("Gold", "Gold", 65.0), ("Vision", "Vision", 50.0) })
+            grid.Columns.Add(new DataGridTemplateColumn { Header = "Champion", SortMemberPath = "Champion", CellTemplate = (DataTemplate)FindResource("ChampionCell"), Width = 110 });
+            foreach (var column in new[] { ("K / D / A", "KdaLabel", 75.0), ("CS", "Cs", 45.0), ("Damage", "Damage", 70.0), ("Gold", "Gold", 65.0), ("Vision", "Vision", 50.0) })
                 grid.Columns.Add(new DataGridTextColumn { Header = column.Item1, Binding = new Binding(column.Item2), Width = column.Item3 });
             grid.SelectionChanged += Team_Changed;
         }

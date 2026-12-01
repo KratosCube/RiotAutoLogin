@@ -217,3 +217,7 @@ Local observations include the largest gold setback and gain, lead reversals wit
 ### Readable analysis summaries
 
 The context chart heading separates the moment title, analysis window and surrounding-event window. A three-column gold comparison aligns each champion's earned gold and the signed change in relative lead. Its own sample-time caption distinguishes measured resource bounds from the selected event interval. Chart interpretation and calculation details are available through How to read, collapsed initially.
+
+### Champion artwork in Analytics Studio
+
+Compact rounded champion portraits identify history rows, recent games, champion pool and pick evidence, player selectors, the reviewed champion, both scoreboards and local gold comparisons. Text labels stay visible and graphs keep plain backgrounds. Portraits load asynchronously when visible, share in-flight requests, limit CDN downloads to four at once, and reuse the app's disk/memory image cache. A cached champion catalog supports offline revisits; failures back off for five minutes and preserve a fixed-size named fallback. Artwork comes from official Data Dragon and does not use a Riot API key or trigger match prefetch.

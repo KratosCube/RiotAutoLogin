@@ -38,11 +38,12 @@ public partial class PerformanceView
         PickSummary.Text = recommendations.Length == 0 ? "No eligible games in this queue, role and period. Import your history to start." :
             $"{recommendations.Sum(r => r.Games)} eligible games · {recommendations.Length} champions · {supported} with at least 5 games" +
             (supported == 0 ? ". No supported pick yet; current rows are exploratory." : $". Leading supported option: {recommendations.First(r => r.Supported).Champion}.");
-        if (recommendations.Length == 0) { PickTitle.Text = "Your evidence will appear here"; PickEvidence.Text = "No sample yet"; PickReason.Text = "Sync history, then choose the queue and role you intend to play. Recommendations never scan other players or spend extra Riot API calls."; }
+        if (recommendations.Length == 0) { PickPortrait.Champion = ""; PickTitle.Text = "Your evidence will appear here"; PickEvidence.Text = "No sample yet"; PickReason.Text = "Sync history, then choose the queue and role you intend to play. Recommendations never scan other players or spend extra Riot API calls."; }
     }
     private void Pick_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (PickGrid.SelectedItem is not PickRecommendation pick) return;
+        PickPortrait.Champion = pick.Champion;
         PickTitle.Text = pick.Champion + " · " + pick.Role;
         PickEvidence.Text = $"{pick.Evidence} · {pick.Record} · observed {pick.WinRate:F1}% · 95% Wilson interval {pick.Interval}\nRecent: {pick.Form} · matchup: {pick.Matchup}";
         PickReason.Text = pick.Reason;

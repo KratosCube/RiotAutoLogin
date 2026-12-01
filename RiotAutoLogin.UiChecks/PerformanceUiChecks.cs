@@ -20,6 +20,45 @@ internal static class PerformanceUiChecks
     private static void Check(bool value, string reason) { if (!value) throw new Exception(reason); }
     internal static void Run(MainWindow window, TabControl tabs)
     {
+        var previousLoader = ChampionPortrait.LoadImage;
+        ChampionPortrait.LoadImage = name => Task.FromResult(FixturePortrait(name));
+        try { RunCore(window, tabs); CheckPortraitRecycling(); }
+        finally { ChampionPortrait.LoadImage = previousLoader; }
+    }
+    private static System.Windows.Media.ImageSource? FixturePortrait(string name)
+    {
+        if (!new[] { "Ahri", "Orianna", "Camille", "Darius", "Zed", "Syndra", "Gnar", "Lillia", "Jinx", "Lulu", "Renekton", "LeeSin", "Caitlyn", "Nautilus" }.Contains(name)) return null;
+        var image = new System.Windows.Media.Imaging.BitmapImage();
+        image.BeginInit(); image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        image.UriSource = new Uri(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Portraits", name + ".png"));
+        image.EndInit(); image.Freeze(); return image;
+    }
+    private static void CheckPortraitRecycling()
+    {
+        var first = new TaskCompletionSource<System.Windows.Media.ImageSource?>();
+        var second = new TaskCompletionSource<System.Windows.Media.ImageSource?>();
+        var source = FixturePortrait("Ahri");
+        ChampionPortrait.LoadImage = name => name == "Orianna" ? first.Task : name == "Ahri" ? second.Task : Task.FromResult<System.Windows.Media.ImageSource?>(null);
+        var portrait = new ChampionPortrait { Champion = "Orianna", Width = 36, Height = 36 };
+        var panel = new Grid(); panel.Children.Add(portrait);
+        var preview = new Window { Width = 160, Height = 120, Content = panel, ShowInTaskbar = false, WindowStyle = WindowStyle.ToolWindow };
+        try
+        {
+            preview.Show(); preview.UpdateLayout();
+            portrait.Champion = "Ahri"; second.SetResult(source);
+            preview.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Check(ReferenceEquals(portrait.PortraitSource, source), "A newly selected champion must receive its own completed portrait.");
+            first.SetResult(FixturePortrait("Orianna"));
+            preview.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Check(ReferenceEquals(portrait.PortraitSource, source), "A delayed old request must not overwrite a recycled row or changed player.");
+            portrait.Champion = "Unknown champion"; preview.UpdateLayout();
+            Check(!portrait.HasImage && portrait.ActualWidth == 36 && portrait.ActualHeight == 36 && System.Windows.Automation.AutomationProperties.GetName(portrait).Contains("Unknown champion"),
+                "Unavailable artwork must retain a named, stable-sized fallback without breaking row alignment.");
+        }
+        finally { preview.Close(); }
+    }
+    private static void RunCore(MainWindow window, TabControl tabs)
+    {
         var host = (ContentControl)window.FindName("performanceHost");
         Check(host.Content == null, "Analytics must stay lazy during startup.");
         tabs.SelectedItem = window.FindName("PerformanceTab"); window.UpdateLayout();
@@ -33,6 +72,8 @@ internal static class PerformanceUiChecks
         workspace.SelectedItem = view.FindName("ReviewTab"); window.UpdateLayout();
         Check(Field<FrameworkElement>("HistoryPanel").IsVisible && !Field<FrameworkElement>("ReviewPanel").IsVisible, "Matches must first show the browsable history rather than silently choose a game.");
         Check(VisualChildren(matches).OfType<DataGridRow>().Count(row => row.ActualHeight >= 50) >= 4, "Several match rows must be visible together with result, mode, time, champion and KDA.");
+        window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+        Check(VisualChildren(matches).OfType<ChampionPortrait>().Count(p => p.HasImage) >= 4, "Visible history rows must display local champion portraits without network requests.");
         AccountGridChecks.Capture(window, "performance-history-preview.png");
         workspace.SelectedItem = view.FindName("OverviewTab"); window.UpdateLayout();
         Check(Field<TextBlock>("Comparison").Visibility == Visibility.Visible, "Period comparison must be visible without opening another control.");
@@ -67,6 +108,9 @@ internal static class PerformanceUiChecks
         var selectedRow = (DataGridRow)matches.ItemContainerGenerator.ContainerFromItem(matches.SelectedItem);
         VisualChildren(selectedRow).OfType<System.Windows.Controls.Button>().First(b => b.Content?.ToString() == "Review →").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
         Check(Field<FrameworkElement>("ReviewPanel").IsVisible && Field<TextBlock>("DetailTitle").Text.Contains("Orianna"), "The explicit Review action must open the selected row.");
+        window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+        Check(Field<ChampionPortrait>("DetailPortrait").Champion == "Orianna" && Field<ChampionPortrait>("DetailPortrait").HasImage,
+            "The selected player's header must show the matching portrait while keeping the champion text.");
         AccountGridChecks.Capture(window, "performance-review-preview.png");
         Check(VisualChildren(view).OfType<TabControl>().Count() == 1, "Match review must have no nested tab navigation.");
         Check(Field<DataGrid>("BlueTeam").Items.Count == 5 && Field<DataGrid>("RedTeam").Items.Count == 5 && Field<TextBlock>("DetailStats").Text.Contains("65:00"), "Both teams and the selected match must remain available on the same page.");
@@ -238,6 +282,8 @@ internal static class PerformanceUiChecks
         Check(Field<TextBlock>("ContextSampleInfo").Text.Contains("09:00") && Field<TextBlock>("ContextSampleInfo").Text.Contains("10:01"), "Exact observed snapshot bounds must be visible.");
         Field<Border>("ContextSummary").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-context-summary-preview.png");
+        Check(Field<ChampionPortrait>("ContextPlayerPortrait").Champion == "Camille" && Field<ChampionPortrait>("ContextOpponentPortrait").Champion == "Darius" && Field<ChampionPortrait>("ContextPlayerPortrait").HasImage && Field<ChampionPortrait>("ContextOpponentPortrait").HasImage,
+            "The compared gold columns must identify both champions with portraits matching their labels.");
         Check(Field<TextBlock>("ContextAnalysisWindow").Text == "09:00 – 10:01" && Field<TextBlock>("ContextEventWindow").Text == "08:00 – 11:01" && Field<TextBlock>("ContextGoldSamples").Text.Contains("09:00"),
             "Analysis, surrounding-event and resource-sample time ranges must remain separately labelled.");
         var summaryNumbers = new[] { "ContextPlayerGold", "ContextOpponentGold", "ContextGoldChange" }.Select(n => Field<TextBlock>(n)).ToArray();
