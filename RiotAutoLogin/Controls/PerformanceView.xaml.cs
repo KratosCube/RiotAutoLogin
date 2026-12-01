@@ -13,23 +13,24 @@ namespace RiotAutoLogin.Controls;
 
 public partial class PerformanceView : System.Windows.Controls.UserControl
 {
-    private sealed record Choice(Account Account, string Label) { public override string ToString() => Label; }
+    private sealed record Choice(Account Account, string Label);
     private sealed record Option(string Label, int Value) { public override string ToString() => Label; }
     private readonly Func<IReadOnlyList<Account>> _accounts;
     private readonly CancellationToken _lifetime;
     private readonly PerformanceStore _store = new(PerformanceStore.DefaultDirectory);
-    private readonly PerformanceChart _trend = new(), _lane = new();
+    private readonly PerformanceChart _trend = new(), _lane = new(), _teamGold = new();
+    private readonly RecommendationChart _intervals = new();
     private PerformanceHistory _history = new();
-    private PerformanceMatch[] _filtered = Array.Empty<PerformanceMatch>();
+    private PerformanceMatch[] _filtered = Array.Empty<PerformanceMatch>(), _trendGames = Array.Empty<PerformanceMatch>();
     private PerformanceTimeline? _timeline;
     private CancellationTokenSource? _work;
-    private bool _initializing = true, _loadFailed;
+    private bool _initializing = true, _loadFailed, _rendering, _fixture;
     private int _generation;
 
     internal PerformanceView(Func<IReadOnlyList<Account>> accounts, CancellationToken lifetime)
     {
         _accounts = accounts; _lifetime = lifetime; InitializeComponent();
-        TrendHost.Content = _trend; LaneHost.Content = _lane;
+        TrendHost.Content = _trend; LaneHost.Content = _lane; TeamGoldHost.Content = _teamGold; PickIntervalHost.Content = _intervals;
         Queue.ItemsSource = new[] { new Option("All queues", 0), new Option("Solo / Duo", 420), new Option("Flex", 440), new Option("Ranked 5s", 710), new Option("ARAM", 450), new Option("Normal Draft", 400), new Option("Quickplay", 490) };
         Queue.DisplayMemberPath = "Label"; Queue.SelectedIndex = 0;
         Role.ItemsSource = new[] { "All roles", "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" }; Role.SelectedIndex = 0;
@@ -37,14 +38,23 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         Period.DisplayMemberPath = "Label"; Period.SelectedIndex = 1;
         Metric.ItemsSource = new[] { "CS/min", "DMG/min", "Vision/min", "Kill participation %", "KDA", "Win %" }; Metric.SelectedIndex = 0;
         LaneMetric.ItemsSource = new[] { "Gold difference", "CS difference", "XP difference" }; LaneMetric.SelectedIndex = 0;
+        TeamMetric.ItemsSource = new[] { "Champion damage", "Gold earned", "Total CS", "Vision score" }; TeamMetric.SelectedIndex = 0;
+        MatchOutcome.ItemsSource = new[] { "All results", "Wins", "Losses" }; MatchOutcome.SelectedIndex = 0;
+        EventKind.ItemsSource = new[] { "All events", "Combat", "Objectives", "Items", "Vision", "Skills" }; EventKind.SelectedIndex = 0;
+        EventWindow.ItemsSource = new[] { "Whole game", "Early · 0–15", "Mid · 15–25", "Late · 25+", "Cursor ±2 min" }; EventWindow.SelectedIndex = 0;
+        PickQueue.ItemsSource = new[] { new Option("Solo / Duo", 420), new Option("Flex", 440), new Option("Normal Draft", 400), new Option("Quickplay", 490), new Option("Ranked 5s", 710) }; PickQueue.SelectedIndex = 0;
+        PickRole.ItemsSource = new[] { "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" }; PickRole.SelectedIndex = 2;
         foreach (var grid in new[] { BlueTeam, RedTeam })
         {
-            foreach (var column in new[] { ("Player", "Name", 145.0), ("Champion", "Champion", 110.0), ("Role", "Role", 95.0), ("K / D / A", "KdaLabel", 100.0), ("Damage", "Damage", 85.0), ("Gold", "Gold", 80.0), ("Vision", "Vision", 65.0) })
+            foreach (var column in new[] { ("Player", "Name", 130.0), ("Champion", "Champion", 95.0), ("Role", "Role", 85.0), ("K / D / A", "KdaLabel", 92.0), ("CS", "Cs", 60.0), ("Damage", "Damage", 80.0), ("Gold", "Gold", 75.0), ("Vision", "Vision", 60.0) })
                 grid.Columns.Add(new DataGridTextColumn { Header = column.Item1, Binding = new Binding(column.Item2), Width = column.Item3 });
             grid.SelectionChanged += Team_Changed;
         }
-        _initializing = false;
-        RefreshAccounts();
+        _trend.PointSelected += index => { if (index >= 0 && index < _trendGames.Length) OpenMatch(_trendGames[index]); };
+        _teamGold.PointSelected += index => { if (_timeline != null && index < _timeline.Frames.Count) Replay.Value = _timeline.Frames[index].Seconds; };
+        _lane.PointSelected += index => { if (index < _lane.XValues.Length) Replay.Value = _lane.XValues[index] * 60; };
+        _intervals.Selected += recommendation => { PickGrid.SelectedItem = recommendation; PickGrid.ScrollIntoView(recommendation); };
+        _initializing = false; RefreshAccounts();
         Unloaded += (_, _) => _work?.Cancel();
     }
 
@@ -68,7 +78,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
             var history = await Task.Run(() => _store.Load(AnnualCsStore.Identity(choice.Account)), _lifetime);
             if (generation != _generation || _lifetime.IsCancellationRequested) return;
             _history = history; UpdateChoices(); Render();
-            Status.Text = history.Synced is { } time ? $"{history.Games.Count} games saved · synced {time.LocalDateTime:g}. Filters and charts use local data." : "No imported history. Sync latest 20 to begin; older games load in batches of 20.";
+            Status.Text = history.Synced is { } time ? $"{history.Games.Count} games · synced {time.LocalDateTime:g} · local analysis" : "No imported history. Sync latest 20 to begin; older games load in batches of 20.";
             Sync.IsEnabled = true; Older.IsEnabled = !history.EndReached;
         }
         catch (OperationCanceledException) { }
@@ -94,7 +104,6 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         _filtered = PerformanceAnalysis.Select(_history.Games.Values, filter, now);
         var current = PerformanceAnalysis.Totals(_filtered);
         var previous = PerformanceAnalysis.Totals(PerformanceAnalysis.Select(_history.Games.Values, filter, now, true));
-        string kp = current.Kp is { } value ? $"{value:F1}% KP" : "KP unavailable";
         Summary.Text = current.Games == 0 ? "No imported games match these filters" : $"{current.Games} games · last {filter.Days} days · imported sample";
         WinsValue.Text = current.Games > 0 ? $"{current.WinRate:F1}%" : "—";
         KdaValue.Text = current.Games > 0 ? $"{current.Kda:F2}" : "—";
@@ -102,103 +111,57 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         DamageValue.Text = current.Games > 0 ? $"{current.Damage:F0}" : "—";
         KpValue.Text = current.Kp is { } participation ? $"{participation:F1}%" : "—";
         VisionValue.Text = current.Games > 0 ? $"{current.Vision:F2}" : "—";
-        Comparison.Text = current.Games > 0 && previous.Games > 0 ? $"Previous {filter.Days} days ({previous.Games} imported games): {previous.WinRate:F1}% wins · {previous.Kda:F2} KDA · {previous.Cs:F1} CS/min · {previous.Damage:F0} DMG/min · {previous.Vision:F2} vision/min · KP {(previous.Kp is { } p ? p.ToString("F1") + "%" : "unavailable")}\nWin rate change: {current.WinRate - previous.WinRate:+0.0;-0.0;0.0} percentage points. Imported samples only." : $"Last {filter.Days} days · imported sample only. Previous equal period has {previous.Games} imported games; import older games to compare.";
+        Comparison.Text = current.Games > 0 && previous.Games > 0 ? $"Previous {filter.Days} days · {previous.Games} games: {previous.WinRate:F1}% wins · {previous.Kda:F2} KDA · {previous.Cs:F1} CS/min · {previous.Damage:F0} DMG/min · {previous.Vision:F2} vision/min. Win rate Δ {current.WinRate - previous.WinRate:+0.0;-0.0;0.0} pp." : $"Previous equal period: {previous.Games} imported games. Import older games to compare. All values describe your imported sample.";
         ChampionGrid.ItemsSource = PerformanceAnalysis.Champions(_filtered);
-        string? selected = (Matches.SelectedItem as PerformanceMatch)?.Id;
-        Matches.ItemsSource = _filtered.Reverse().ToArray();
-        if (selected != null) Matches.SelectedItem = _filtered.FirstOrDefault(g => g.Id == selected);
-        double MetricValue(PerformanceMatch g) => Metric.SelectedIndex switch { 1 => g.DamagePerMinute, 2 => g.VisionPerMinute, 3 => g.KillParticipation ?? double.NaN, 4 => (g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, g.Own.Deaths), 5 => g.Own.Win ? 100 : 0, _ => g.CsPerMinute };
-        var chartGames = _filtered.Where(g => double.IsFinite(MetricValue(g))).ToArray();
-        _trend.Values = chartGames.Select(MetricValue).ToArray(); _trend.Average = PerformanceAnalysis.Rolling(_trend.Values);
-        _trend.Unit = Metric.SelectedItem?.ToString() ?? "CS/min"; _trend.Labels = chartGames.Select(g => g.Label).ToArray(); _trend.InvalidateVisual();
-        UpdateEarlyComparison();
-    }
-    private void Match_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (Matches.SelectedItem is not PerformanceMatch match) { Detail.Visibility = Visibility.Collapsed; return; }
-        Detail.Visibility = Visibility.Visible; DetailTitle.Text = match.Label;
-        DetailStats.Text = $"Queue {match.Queue} · patch {match.Patch} · {match.Seconds / 60}:{match.Seconds % 60:00} · {match.DamagePerMinute:F0} DMG/min · {match.VisionPerMinute:F2} vision/min";
-        BlueTeam.ItemsSource = match.Players.Where(p => p.Team == 100).ToArray(); RedTeam.ItemsSource = match.Players.Where(p => p.Team == 200).ToArray();
-        Objectives.Text = string.Join("\n", match.Objectives); ShowBuild(match.Own);
-        _timeline = _history.Timelines.GetValueOrDefault(match.Id);
-        DisplayTimeline();
-    }
-    private void Team_Changed(object sender, SelectionChangedEventArgs e) { if (((DataGrid)sender).SelectedItem is PerformancePlayer player) ShowBuild(player); }
-    private PerformancePlayer? _buildPlayer;
-    private async void ShowBuild(PerformancePlayer player)
-    {
-        _buildPlayer = player;
-        BuildDetails.Text = $"{player.Champion} · {player.Name}\nBuild: {player.BuildLabel}\nRunes: {player.RunesLabel}\nSelect a player in either team to inspect their build and runes.";
-        if (Matches.SelectedItem is not PerformanceMatch match || Status.Text.StartsWith("UI fixture")) return;
-        var names = await PerformanceAssets.NamesAsync(match.Patch);
-        if (!ReferenceEquals(_buildPlayer, player) || _lifetime.IsCancellationRequested) return;
-        string Names(IEnumerable<int> ids, string kind) => string.Join(" · ", ids.Select(id => names.TryGetValue(kind + id, out var name) ? $"{name} ({id})" : id.ToString()));
-        BuildDetails.Text = $"{player.Champion} · {player.Name}\nBuild: {Names(player.Items, "item:")}\nRunes: {Names(player.Runes, "rune:")}\nSelect a player in either team to inspect their build and runes.";
-    }
-    private void DisplayTimeline()
-    {
-        EarlyStatus.Text = _timeline?.Status ?? "Timeline not downloaded. Open it once; subsequent visits use the saved copy.";
-        Early10.Text = _timeline?.Checkpoint(10) ?? "@10: not loaded"; Early15.Text = _timeline?.Checkpoint(15) ?? "@15: not loaded";
-        LoadTimeline.Content = _timeline == null ? "Load timeline and early game (1 API call)" : "Timeline saved locally";
-        LoadTimeline.IsEnabled = _timeline == null && _work == null;
-        Events.ItemsSource = _timeline?.Events;
-        DrawLane(); UpdateEarlyComparison();
-    }
-    private void Lane_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing) DrawLane(); }
-    private void DrawLane()
-    {
-        var frames = _timeline?.Lane ?? new List<LaneFrame>();
-        _lane.Values = frames.Select(f => (double)(LaneMetric.SelectedIndex switch { 1 => f.Cs, 2 => f.Xp, _ => f.Gold })).ToArray();
-        _lane.Average = Array.Empty<double>(); _lane.XValues = frames.Select(f => f.Seconds / 60.0).ToArray();
-        _lane.Labels = frames.Select(f => $"Frame {f.Seconds / 60:00}:{f.Seconds % 60:00}").ToArray(); _lane.XLabel = "Minute of game"; _lane.Unit = LaneMetric.SelectedItem?.ToString() ?? "Gold difference"; _lane.InvalidateVisual();
-    }
-    private void UpdateEarlyComparison()
-    {
-        var histories = _filtered.Where(g => _history.Timelines.ContainsKey(g.Id)).Select(g => _history.Timelines[g.Id]).ToArray();
-        string At(int minute)
-        {
-            var frames = histories.SelectMany(t => t.Lane).Where(f => f.Minute == minute).ToArray();
-            return frames.Length == 0 ? $"@{minute}: no saved samples" : $"@{minute} ({frames.Length} games): {frames.Average(f => f.Gold):+0;-0;0} gold · {frames.Average(f => f.Cs):+0.0;-0.0;0.0} CS · {frames.Average(f => f.Xp):+0;-0;0} XP";
-        }
-        EarlyComparison.Text = "Your filtered games with saved timelines only\n" + At(10) + "\n" + At(15);
+        _rendering = true; RecentMatches.ItemsSource = _filtered.Reverse().Take(6).ToArray(); _rendering = false;
+        RenderLibrary();
+        double Value(PerformanceMatch g) => Metric.SelectedIndex switch { 1 => g.DamagePerMinute, 2 => g.VisionPerMinute, 3 => g.KillParticipation ?? double.NaN, 4 => (g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, g.Own.Deaths), 5 => g.Own.Win ? 100 : 0, _ => g.CsPerMinute };
+        _trendGames = _filtered;
+        _trend.Values = _trendGames.Select(Value).ToArray(); _trend.Average = PerformanceAnalysis.Rolling(_trend.Values);
+        _trend.SeriesName = "Per-game"; _trend.AverageName = "5-game mean";
+        _trend.FixedMinimum = Metric.SelectedIndex is 3 or 5 ? 0 : null; _trend.FixedMaximum = Metric.SelectedIndex is 3 or 5 ? 100 : null;
+        _trend.Unit = Metric.SelectedItem?.ToString() ?? "CS/min"; _trend.Labels = _trendGames.Select(g => g.Label).ToArray(); _trend.SelectPoint(-1, false); _trend.InvalidateVisual();
+        UpdateEarlyComparison(); RenderPicks(true);
     }
     private async void Sync_Click(object sender, RoutedEventArgs e) => await RunAsync(false, false);
     private async void Older_Click(object sender, RoutedEventArgs e) => await RunAsync(true, false);
     private async void Timeline_Click(object sender, RoutedEventArgs e) => await RunAsync(false, true);
+    private async void Enrich_Click(object sender, RoutedEventArgs e) => await RunAsync(false, false, true);
     private void Cancel_Click(object sender, RoutedEventArgs e) => _work?.Cancel();
-    private async Task RunAsync(bool older, bool timeline)
+    private async Task RunAsync(bool older, bool timeline, bool enrich = false)
     {
         if (_work != null || _loadFailed || Accounts.SelectedItem is not Choice choice) return;
         var selectedMatch = Matches.SelectedItem as PerformanceMatch;
-        if (timeline && selectedMatch == null) return;
+        if ((timeline || enrich) && selectedMatch == null) return;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-        _work = source; Accounts.IsEnabled = Sync.IsEnabled = Older.IsEnabled = LoadTimeline.IsEnabled = false; Cancel.Visibility = Visibility.Visible;
-        foreach (var control in new System.Windows.Controls.Control[] { Queue, Role, Champion, Patch, Period, Metric, Matches }) control.IsEnabled = false;
+        _work = source; Accounts.IsEnabled = Sync.IsEnabled = Older.IsEnabled = Workspace.IsEnabled = false; Cancel.Visibility = Visibility.Visible;
+        foreach (var control in new System.Windows.Controls.Control[] { Queue, Role, Champion, Patch, Period }) control.IsEnabled = false;
         try
         {
             string key = await Task.Run(ApiKeyManager.GetApiKey, source.Token);
-            if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("Save a Riot API key in Settings first. Cached data remains available.");
+            if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("Save a Riot API key in Settings first. Cached statistics remain available.");
             var service = new PerformanceService(RiotApiClient.Shared.GetAsync, _store);
-            Status.Text = timeline ? "Loading timeline. Waiting for the shared API budget when necessary…" : "Syncing up to 20 games. Progress is saved after every match…";
+            Status.Text = timeline || enrich ? "Reading cached detail first; an uncached request uses the shared API budget…" : "Syncing up to 20 games. Each completed game is saved…";
             if (timeline) await service.TimelineAsync(choice.Account, _history, selectedMatch!, key, source.Token);
+            else if (enrich) await service.EnrichMatchAsync(choice.Account, _history, selectedMatch!, key, source.Token);
             else await service.SyncAsync(choice.Account, _history, key, older, message => Dispatcher.BeginInvoke(() => Status.Text = message), source.Token);
-            Status.Text = $"{_history.Games.Count} games saved · {_history.Timelines.Count} timelines · graphs and filters make no API calls.";
+            Status.Text = $"{_history.Games.Count} games · {_history.Timelines.Count} timelines · analysis and recommendations use saved data";
         }
         catch (OperationCanceledException) { Status.Text = "Import paused. Saved games are retained; sync again to resume."; }
         catch (Exception ex) { Status.Text = ex.Message; }
         finally
         {
             _work = null;
-            foreach (var control in new System.Windows.Controls.Control[] { Queue, Role, Champion, Patch, Period, Metric, Matches }) control.IsEnabled = true;
-            Accounts.IsEnabled = Sync.IsEnabled = true; Older.IsEnabled = !_history.EndReached; Cancel.Visibility = Visibility.Collapsed;
+            foreach (var control in new System.Windows.Controls.Control[] { Queue, Role, Champion, Patch, Period }) control.IsEnabled = true;
+            Accounts.IsEnabled = Sync.IsEnabled = Workspace.IsEnabled = true; Older.IsEnabled = !_history.EndReached; Cancel.Visibility = Visibility.Collapsed;
             UpdateChoices(); Render();
-            if (selectedMatch != null) Matches.SelectedItem = _filtered.FirstOrDefault(g => g.Id == selectedMatch.Id);
-            if (Matches.SelectedItem is PerformanceMatch m) { _timeline = _history.Timelines.GetValueOrDefault(m.Id); DisplayTimeline(); }
+            if (selectedMatch != null) Matches.SelectedItem = Matches.Items.Cast<PerformanceMatch>().FirstOrDefault(g => g.Id == selectedMatch.Id);
+            if (Matches.SelectedItem is PerformanceMatch match) RenderMatch(match);
         }
     }
     internal void ShowFixture(Account account, PerformanceHistory history)
     {
-        ++_generation; _history = history; _initializing = true; Accounts.ItemsSource = new[] { new Choice(account, "Fixture#TEST · EUW") }; Accounts.SelectedIndex = 0;
+        ++_generation; _fixture = true; _history = history; _initializing = true; Accounts.ItemsSource = new[] { new Choice(account, "Fixture#TEST · EUW") }; Accounts.SelectedIndex = 0;
         _initializing = false; UpdateChoices(); Render(); Status.Text = "UI fixture · no API calls";
     }
 }

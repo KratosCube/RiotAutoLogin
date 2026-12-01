@@ -25,7 +25,7 @@ internal static class PerformanceAssets
             var names = new Dictionary<string, string>();
             string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), BuildChannel.DataDirectoryName, "PerformanceAssets");
             string safePatch = string.Join("-", patch.Split('.').Where(p => p.All(char.IsDigit)));
-            string path = Path.Combine(directory, safePatch + ".json");
+            string path = Path.Combine(directory, safePatch + "-v2.json");
             try
             {
                 if (File.Exists(path)) names = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(path).ConfigureAwait(false)) ?? new();
@@ -40,6 +40,9 @@ internal static class PerformanceAssets
                     foreach (var style in runes.RootElement.EnumerateArray())
                         foreach (var slot in style.GetProperty("slots").EnumerateArray())
                             foreach (var rune in slot.GetProperty("runes").EnumerateArray()) names["rune:" + PerformanceParser.Number(rune, "id")] = PerformanceParser.Text(rune, "name");
+                    using var spells = JsonDocument.Parse(await Http.GetStringAsync($"https://ddragon.leagueoflegends.com/cdn/{version}/data/en_US/summoner.json").ConfigureAwait(false));
+                    foreach (var spell in spells.RootElement.GetProperty("data").EnumerateObject())
+                        if (int.TryParse(PerformanceParser.Text(spell.Value, "key"), out int spellId)) names["spell:" + spellId] = PerformanceParser.Text(spell.Value, "name");
                     Directory.CreateDirectory(directory);
                     string temp = path + ".tmp"; await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(names)).ConfigureAwait(false); File.Move(temp, path, true);
                 }

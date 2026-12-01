@@ -101,6 +101,7 @@ internal static class PerformanceChecks
             try { store.Load(AnnualCsStore.Identity(account)); throw new Exception("Corrupt history accepted."); } catch (JsonException) { }
             Check(File.ReadAllText(historyPath) == "broken-history", "A read failure must preserve the original file.");
             await Transport(directory);
+            await MatchReviewChecks.Run(directory);
             Console.WriteLine("Performance checks passed: parsing, early checkpoints, weighted metrics, filtering, comparison, resumable import, deduplication, lazy timeline, persistent cache and shared API limits.");
         }
         finally { Directory.Delete(directory, true); }

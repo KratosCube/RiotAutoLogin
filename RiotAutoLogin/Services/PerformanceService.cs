@@ -19,7 +19,11 @@ internal sealed class PerformanceStore(string directory)
         string path = PathFor(identity);
         if (!File.Exists(path)) return new();
         var data = JsonSerializer.Deserialize<PerformanceHistory>(File.ReadAllText(path)) ?? throw new IOException("Saved statistics are empty. Restore the history file before syncing.");
-        if (data.Games == null || data.Timelines == null || data.Games.Any(p => p.Key != p.Value.Id || p.Value.Seconds <= 0 || p.Value.Players.Count(x => x.Id == p.Value.OwnId) != 1))
+        if (data.Games == null || data.Timelines == null || data.Games.Any(p => p.Value == null || p.Key != p.Value.Id || p.Value.Seconds <= 0 ||
+            p.Value.Players == null || p.Value.Players.Any(x => x == null) || p.Value.Players.Count(x => x.Id == p.Value.OwnId) != 1) ||
+            data.Timelines.Values.Any(t => t == null || t.Lane == null || t.Events == null || t.Frames == null || t.Plays == null ||
+                t.Lane.Any(f => f == null) || t.Frames.Any(f => f == null || f.Seconds < 0 || f.Players == null || f.Players.Any(p => p == null)) ||
+                t.Plays.Any(p => p == null || p.Seconds < 0 || p.Assists == null)))
             throw new IOException("Saved statistics are invalid. The original file has been retained.");
         return data;
     }
@@ -79,14 +83,31 @@ internal sealed class PerformanceService(Func<string, string, CancellationToken,
     internal async Task<PerformanceTimeline> TimelineAsync(Account account, PerformanceHistory history, PerformanceMatch match, string key, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (history.Timelines.TryGetValue(match.Id, out var saved)) return saved;
+        if (history.Timelines.TryGetValue(match.Id, out var saved) && saved.DetailVersion >= 2) return saved;
         if (PublicOpponentRankService.Route(account.Region) is not { } route) throw new InvalidOperationException("Unknown account region.");
         var json = await get($"https://{route.Cluster}.api.riotgames.com/lol/match/v5/matches/{Uri.EscapeDataString(match.Id)}/timeline", key, token).ConfigureAwait(false);
         if (json is not { } timeline) throw new InvalidOperationException("This timeline is unavailable. Match statistics are still available.");
         var parsed = PerformanceParser.Timeline(timeline, match);
         history.Timelines[match.Id] = parsed;
         try { store.Save(AnnualCsStore.Identity(account), history); }
-        catch { history.Timelines.Remove(match.Id); throw; }
+        catch { if (saved != null) history.Timelines[match.Id] = saved; else history.Timelines.Remove(match.Id); throw; }
+        return parsed;
+    }
+
+    // Explicit, selected-game enrichment. RiotApiClient checks the persistent raw
+    // response cache before reserving budget or doing HTTP. Never fan out a scan.
+    internal async Task<PerformanceMatch> EnrichMatchAsync(Account account, PerformanceHistory history, PerformanceMatch match, string key, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (match.DetailVersion >= 2) return match;
+        if (PublicOpponentRankService.Route(account.Region) is not { } route || string.IsNullOrEmpty(history.Puuid))
+            throw new InvalidOperationException("Resolve this account by syncing history first.");
+        var json = await get($"https://{route.Cluster}.api.riotgames.com/lol/match/v5/matches/{Uri.EscapeDataString(match.Id)}", key, token).ConfigureAwait(false);
+        if (json is not { } detail) throw new InvalidOperationException("Match detail is unavailable. The saved game is retained.");
+        var parsed = PerformanceParser.Match(detail, match.Id, history.Puuid);
+        history.Games[match.Id] = parsed;
+        try { store.Save(AnnualCsStore.Identity(account), history); }
+        catch { history.Games[match.Id] = match; throw; }
         return parsed;
     }
 }

@@ -21,6 +21,23 @@ public sealed class PerformancePlayer
     public int Damage { get; set; }
     public int Gold { get; set; }
     public int Vision { get; set; }
+    // Nullable additions keep legacy saved games honest: missing data is not zero.
+    public int? PhysicalDamage { get; set; }
+    public int? MagicDamage { get; set; }
+    public int? TrueDamage { get; set; }
+    public int? DamageTaken { get; set; }
+    public int? ObjectiveDamage { get; set; }
+    public int? TurretDamage { get; set; }
+    public int? Healing { get; set; }
+    public int? Shielding { get; set; }
+    public int? WardsPlaced { get; set; }
+    public int? WardsKilled { get; set; }
+    public int? ControlWards { get; set; }
+    public int? CcSeconds { get; set; }
+    public int? DeadSeconds { get; set; }
+    public int? Level { get; set; }
+    public int? Spell1 { get; set; }
+    public int? Spell2 { get; set; }
     public List<int> Items { get; set; } = new();
     public List<int> Runes { get; set; } = new();
     [JsonIgnore] public string KdaLabel => $"{Kills} / {Deaths} / {Assists}";
@@ -30,11 +47,14 @@ public sealed class PerformancePlayer
 
 public sealed class PerformanceMatch
 {
+    public int DetailVersion { get; set; }
     public string Id { get; set; } = "";
     public long Started { get; set; }
     public int Seconds { get; set; }
     public int Queue { get; set; }
     public string Patch { get; set; } = "";
+    public int? Map { get; set; }
+    public string Mode { get; set; } = "";
     public int OwnId { get; set; }
     public List<PerformancePlayer> Players { get; set; } = new();
     public List<string> Objectives { get; set; } = new();
@@ -58,8 +78,11 @@ public sealed class LaneFrame
 
 public sealed class PerformanceTimeline
 {
+    public int DetailVersion { get; set; }
     public List<LaneFrame> Lane { get; set; } = new();
     public List<string> Events { get; set; } = new();
+    public List<ReviewFrame> Frames { get; set; } = new();
+    public List<ReviewEvent> Plays { get; set; } = new();
     public string Status { get; set; } = "";
     public string Checkpoint(int minute)
     {
@@ -108,5 +131,8 @@ public static class PerformanceAnalysis
         .Select(group => { var t = Totals(group.ToArray()); return new ChampionPerformance(group.Key.Champion, group.Key.Role, t.Games, t.WinRate, t.Kda, t.Cs, t.Damage); })
         .OrderByDescending(c => c.Games).ThenBy(c => c.Champion).ToArray();
     public static double[] Rolling(IReadOnlyList<double> values, int window = 5) => values.Select((_, i) =>
-        values.Skip(Math.Max(0, i - window + 1)).Take(Math.Min(window, i + 1)).Average()).ToArray();
+    {
+        var known = values.Skip(Math.Max(0, i - window + 1)).Take(Math.Min(window, i + 1)).Where(double.IsFinite).ToArray();
+        return known.Length == 0 ? double.NaN : known.Average();
+    }).ToArray();
 }
