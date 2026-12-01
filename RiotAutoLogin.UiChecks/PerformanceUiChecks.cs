@@ -11,6 +11,12 @@ using Point = System.Windows.Point;
 
 internal static class PerformanceUiChecks
 {
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     private static void Check(bool value, string reason) { if (!value) throw new Exception(reason); }
     internal static void Run(MainWindow window, TabControl tabs)
     {
@@ -106,6 +112,8 @@ internal static class PerformanceUiChecks
         Field<ComboBox>("ReviewPlayer").SelectedIndex = 4; window.UpdateLayout();
         var roleCards = Field<ItemsControl>("GameplayCards").Items.Cast<GameplayCard>().ToArray();
         Check(Field<TextBlock>("RoleFocus").Text.Contains("Vision") && roleCards[0].Title == "Vision / min" && roleCards.All(c => c.Title != "Farm / min"), "Support review must prioritize vision, participation and protection.");
+        Field<ScrollViewer>("ReviewScroll").ScrollToTop(); window.UpdateLayout();
+        Check(VisualChildren(Field<ItemsControl>("GameplayCards")).OfType<TextBlock>().Where(t => t.Text.Length > 40).All(t => t.TextWrapping == TextWrapping.Wrap && t.ActualWidth < 310), "Role summaries must wrap within their own column instead of overlapping adjacent cards.");
         AccountGridChecks.Capture(window, "performance-support-preview.png");
         Field<System.Windows.Controls.Button>("ResetPlayer").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Check(Field<ComboBox>("ReviewPlayer").SelectedIndex == 0 && Field<TextBlock>("DetailTitle").Text.Contains("Orianna"), "Return to my champion must restore the account's context.");
@@ -130,6 +138,9 @@ internal static class PerformanceUiChecks
         Field<System.Windows.Controls.TextBox>("MatchSearch").Text = ""; Field<ComboBox>("MatchOutcome").SelectedIndex = 1;
         Check(matches.Items.Count == 14, "Result filters must use the account's win/loss result.");
         Field<ComboBox>("MatchOutcome").SelectedIndex = 0; matches.SelectedIndex = 19;
+        matches.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.Enter)
+            { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent }); window.UpdateLayout();
+        Check(Field<FrameworkElement>("ReviewPanel").IsVisible && Field<TextBlock>("DetailTitle").Text.Contains("Ahri"), "Enter on a filtered history row must open that exact game.");
         Check(Field<System.Windows.Controls.Button>("LoadTimeline").IsEnabled && Field<System.Windows.Controls.Button>("LoadTimeline").Content.ToString() == "Complete match analysis" && view.FindName("EnrichMatch") == null, "Missing/legacy analysis must use one understandable selected-game action.");
         workspace.SelectedItem = view.FindName("PicksTab"); window.UpdateLayout();
         Check(Field<FrameworkElement>("QueueFilter").Visibility == Visibility.Collapsed && Field<FrameworkElement>("RoleFilter").Visibility == Visibility.Collapsed && Field<FrameworkElement>("ChampionFilter").Visibility == Visibility.Collapsed, "The advisor must hide unrelated overview filters.");
@@ -157,6 +168,11 @@ internal static class PerformanceUiChecks
         double oldWidth = window.Width, oldHeight = window.Height;
         Check(System.Windows.Shell.WindowChrome.GetWindowChrome(window)?.ResizeBorderThickness.Left >= 7 && window.ResizeMode == ResizeMode.CanResize,
             "The borderless app must expose native resize hit regions.");
+        var nativeWindow = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        Check(GetWindowRect(nativeWindow, out var nativeRect), "The shown window must have native bounds.");
+        IntPtr At(int x, int y) => new((x & 0xffff) | ((y & 0xffff) << 16));
+        Check(SendMessage(nativeWindow, 0x84, IntPtr.Zero, At(nativeRect.Left + 2, (nativeRect.Top + nativeRect.Bottom) / 2)).ToInt32() == 10,
+            "The native left edge must return HTLEFT for real mouse resizing.");
         window.Width = 1500; window.Height = 950; window.UpdateLayout();
         workspace.SelectedItem = view.FindName("ReviewTab"); matches.SelectedIndex = 0;
         // Re-open from the library if the prior empty filter returned to browsing.

@@ -87,8 +87,8 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         foreach (var chart in _overviewCharts) chart.Height = chartHeight;
         foreach (var chart in TimeCharts) chart.Height = Math.Clamp(250 + (ActualWidth - 900) * .12, 250, 330);
         // Scoreboards contain six columns: stack them when each half would clip.
-        TeamGrid.Columns = ActualWidth >= 1080 ? 2 : 1;
-        DetailedGrid.Columns = ActualWidth >= 900 ? 2 : 1;
+        TeamGrid.Columns = ActualWidth >= 850 ? 2 : 1;
+        DetailedGrid.Columns = ActualWidth >= 850 ? 2 : 1;
     }
 
     internal void RefreshAccounts()

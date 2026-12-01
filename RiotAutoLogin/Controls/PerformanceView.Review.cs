@@ -159,6 +159,9 @@ public partial class PerformanceView
         MomentsPanel.Visibility = ReviewMoments.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         PhaseGrid.ItemsSource = GameplayReview.Phases(match, player, _timeline);
         ReviewNotes.ItemsSource = player.Id == match.OwnId ? MatchReview.Insights(match, _filtered) : Array.Empty<ReviewInsight>();
+        _changingPlayer = true;
+        BlueTeam.SelectedItem = player.Team == 100 ? player : null; RedTeam.SelectedItem = player.Team == 200 ? player : null;
+        _changingPlayer = false;
         ReviewStats.ItemsSource = MatchReview.Stats(match, player, Opponent);
         RenderBars(); ShowBuild(match, player);
     }
@@ -177,7 +180,7 @@ public partial class PerformanceView
         BuildDetails.Text = $"{player.Champion} · {player.Name}\nFinal build: {(player.Items.Count == 0 ? "No items" : Names(player.Items, "item:"))}\nRunes: {(player.Runes.Count == 0 ? "Unavailable" : Names(player.Runes, "rune:"))}";
         if (player.Spell1.HasValue || player.Spell2.HasValue)
             BuildDetails.Text += $"\nSummoner spells: {(player.Spell1.HasValue ? CatalogName(player.Spell1.Value, "spell:") : "—")} · {(player.Spell2.HasValue ? CatalogName(player.Spell2.Value, "spell:") : "—")}";
-        BuildDetails.Text += "\nThe event explorer lists actual purchases, sales, undos and skill level-ups when the enriched timeline is saved.";
+        BuildDetails.Text += "\nPurchases and skill choices appear in the event list when analysis is complete.";
     }
     private void DisplayTimeline()
     {
