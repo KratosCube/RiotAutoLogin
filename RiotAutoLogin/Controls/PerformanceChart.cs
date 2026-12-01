@@ -60,8 +60,10 @@ internal sealed class PerformanceChart : FrameworkElement
     }
     internal void InspectPoint(int index)
     {
-        _hover = index >= 0 && index < Values.Length ? index : -1;
-        SelectPoint(_hover, false); CursorChanged?.Invoke(_hover);
+        int bounded = index >= 0 && index < Values.Length ? index : -1;
+        SelectPoint(bounded, false);
+        _hover = bounded;
+        CursorChanged?.Invoke(bounded);
     }
     internal void SelectPoint(int index, bool open)
     {
