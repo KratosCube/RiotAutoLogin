@@ -24,13 +24,18 @@ internal sealed class EventTimeline : FrameworkElement
     internal int? RangeStart { get; set; }
     internal int? RangeEnd { get; set; }
     internal Rect PlotBounds { get; private set; }
+    internal ReviewMoment? SelectedMoment { get; set; }
+    internal int DisplayedHighlightCount => _hits.Sum(h => h.Highlights?.Length ?? (h.Moment == null ? 0 : 1));
     internal int ClusterCount => _hits.Count;
+    internal Rect[] MultiHighlightBounds => _hits.Where(h => h.Highlights?.Length > 1).Select(h => h.Bounds).ToArray();
     internal Rect[] HitBounds => _hits.Select(h => h.Bounds).ToArray();
     internal event Action<ReviewMoment>? MomentSelected;
     internal event Action<int>? TimeSelected;
-    private sealed record Hit(Rect Bounds, ReviewMoment? Moment, ReviewEvent[] Events);
+    internal event Action<int>? CursorChanged;
+    private sealed record Hit(Rect Bounds, ReviewMoment? Moment, ReviewEvent[] Events, ReviewMoment[]? Highlights = null);
     private readonly List<Hit> _hits = new();
     private int _hover = -1;
+    private Point? _hoverPoint;
     private int[] _times = Array.Empty<int>();
     private static readonly string[] Rows = { "Highlights", "Fights", "Objectives", "Vision", "Build / skills" };
     internal EventTimeline()
@@ -38,8 +43,8 @@ internal sealed class EventTimeline : FrameworkElement
         Height = 248; MinWidth = 280; Focusable = true; ClipToBounds = true;
         AutomationProperties.SetName(this, "Match event timeline with highlighted analysis intervals");
         AutomationProperties.SetHelpText(this, "Click a highlight or event cluster to inspect its context. Left/Right moves between recorded event times; Enter opens context. Details stay below the timeline.");
-        MouseMove += (_, e) => { var p = e.GetPosition(this); int next = _hits.FindIndex(h => h.Bounds.Contains(p)); if (next != _hover) { _hover = next; InvalidateVisual(); } };
-        MouseLeave += (_, _) => { _hover = -1; InvalidateVisual(); };
+        MouseMove += (_, e) => { var p = e.GetPosition(this); _hoverPoint = p; int next = _hits.FindIndex(h => h.Bounds.Contains(p)); if (next != _hover) { _hover = next; InvalidateVisual(); } };
+        MouseLeave += (_, _) => { _hoverPoint = null; _hover = -1; InvalidateVisual(); };
         MouseLeftButtonDown += (_, e) => { if (ChooseAt(e.GetPosition(this))) { Focus(); e.Handled = true; } };
         KeyDown += (_, e) =>
         {
@@ -48,7 +53,7 @@ internal sealed class EventTimeline : FrameworkElement
             if (e.Key is Key.Left or Key.Right or Key.Home or Key.End)
             {
                 int next = e.Key == Key.Home ? 0 : e.Key == Key.End ? _times.Length - 1 : Math.Clamp(at + (e.Key == Key.Left ? -1 : 1), 0, _times.Length - 1);
-                CursorSeconds = _times[next]; TimeSelected?.Invoke(_times[next]); InvalidateVisual(); e.Handled = true;
+                CursorSeconds = _times[next]; CursorChanged?.Invoke(_times[next]); InvalidateVisual(); e.Handled = true;
             }
             else if (e.Key == Key.Enter)
             {
@@ -60,8 +65,18 @@ internal sealed class EventTimeline : FrameworkElement
     internal bool ChooseAt(Point point)
     {
         var hit = _hits.FirstOrDefault(h => h.Bounds.Contains(point));
-        if (hit == null) return false;
-        if (hit.Moment != null) MomentSelected?.Invoke(hit.Moment);
+        if (hit == null)
+        {
+            if (!PlotBounds.Contains(point)) return false;
+            int time = (int)Math.Round(Math.Clamp((point.X - PlotBounds.Left) / PlotBounds.Width, 0, 1) * Math.Max(1, Duration));
+            TimeSelected?.Invoke(time); return true;
+        }
+        if (hit.Moment != null)
+        {
+            var group = hit.Highlights ?? new[] { hit.Moment };
+            int current = Array.FindIndex(group, m => m == SelectedMoment);
+            MomentSelected?.Invoke(group[current < 0 ? 0 : (current + 1) % group.Length]);
+        }
         else if (hit.Events.Length > 0)
         {
             double seconds = (point.X - PlotBounds.Left) / PlotBounds.Width * Math.Max(1, Duration);
@@ -85,7 +100,8 @@ internal sealed class EventTimeline : FrameworkElement
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(12, 20, 29)), null, PlotBounds, 5, 5);
         if (RangeStart is { } start && RangeEnd is { } end)
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(32, 244, 202, 105)), null, new Rect(X(start), PlotBounds.Top, Math.Max(2, X(end) - X(start)), PlotBounds.Height));
-        int tickStep = Math.Max(1, (int)Math.Ceiling(Duration / 60.0 / Math.Max(2, PlotBounds.Width / 90)));
+        int rawStep = Math.Max(1, (int)Math.Ceiling(Duration / 60.0 / Math.Max(2, PlotBounds.Width / 90)));
+        int tickStep = new[] { 1, 2, 5, 10, 15, 20, 30, 60 }.FirstOrDefault(n => n >= rawStep, rawStep);
         foreach (int minute in Enumerable.Range(0, Math.Max(1, Duration / 60 / tickStep + 1)).Select(i => i * tickStep))
         {
             double x = X(minute * 60); dc.DrawLine(new Pen(grid, 1), new Point(x, PlotBounds.Top), new Point(x, PlotBounds.Bottom));
@@ -97,34 +113,46 @@ internal sealed class EventTimeline : FrameworkElement
             Write(Rows[row], 0, y - 7, row == 0 ? gold : muted);
             dc.DrawLine(new Pen(grid, .5), new Point(PlotBounds.Left, y + 14), new Point(PlotBounds.Right, y + 14));
         }
-        foreach (var group in Moments.Where(m => m.Seconds <= Duration).GroupBy(m => (int)((X(m.Seconds) - PlotBounds.Left) / 12)))
+        int highlightBins = Math.Max(1, (int)(PlotBounds.Width / 16));
+        foreach (var group in Moments.Where(m => m.Seconds >= 0 && m.Seconds <= Duration).GroupBy(m => Math.Min(highlightBins - 1, (int)((X(m.Seconds) - PlotBounds.Left) / PlotBounds.Width * highlightBins))))
         {
-            var moment = group.OrderByDescending(m => m.Priority).First(); double x = X(moment.Seconds), y = PlotBounds.Top + 15;
+            var highlights = group.OrderByDescending(m => m.Priority).ToArray();
+            var moment = highlights.FirstOrDefault(m => m == SelectedMoment) ?? highlights[0];
+            double x = PlotBounds.Left + (group.Key + .5) / highlightBins * PlotBounds.Width, y = PlotBounds.Top + 15;
             var diamond = new StreamGeometry(); using (var c = diamond.Open()) { c.BeginFigure(new Point(x, y - 6), true, true); c.LineTo(new Point(x + 6, y), true, false); c.LineTo(new Point(x, y + 6), true, false); c.LineTo(new Point(x - 6, y), true, false); }
             dc.DrawGeometry(gold, new Pen(foreground, .7), diamond);
-            _hits.Add(new(new Rect(x - 7, y - 9, 14, 18), moment, Array.Empty<ReviewEvent>()));
+            if (highlights.Length > 1) Write(highlights.Length.ToString(), x - 2.5, y - 5, Brushes.Black, 8);
+            _hits.Add(new(new Rect(x - 7, y - 9, 14, 18), moment, Array.Empty<ReviewEvent>(), highlights));
         }
         int Row(ReviewEvent e) => e.Category switch { "Combat" => 1, "Objectives" => 2, "Vision" => 3, _ => 4 };
-        foreach (var group in Events.Where(e => e.Seconds <= Duration).GroupBy(e => (Row: Row(e), Bin: (int)((X(e.Seconds) - PlotBounds.Left) / 10))))
+        int eventBins = Math.Max(1, (int)(PlotBounds.Width / 10));
+        foreach (var group in Events.Where(e => e.Seconds >= 0 && e.Seconds <= Duration).GroupBy(e => (Row: Row(e), Bin: Math.Min(eventBins - 1, (int)((X(e.Seconds) - PlotBounds.Left) / PlotBounds.Width * eventBins)))))
         {
-            var events = group.ToArray(); double x = Math.Min(PlotBounds.Right - 4, PlotBounds.Left + group.Key.Bin * 10 + 4), y = PlotBounds.Top + group.Key.Row * 30 + 15;
+            var events = group.ToArray(); double x = PlotBounds.Left + (group.Key.Bin + .5) / eventBins * PlotBounds.Width, y = PlotBounds.Top + group.Key.Row * 30 + 15;
             bool personal = events.Any(e => e.Involves(PlayerId) || OpponentId > 0 && e.Involves(OpponentId));
             int team = events.Select(e => e.Team).Where(t => t != 0).Distinct().Count() == 1 ? events.First(e => e.Team != 0).Team : 0;
             Brush color = team == 100 ? blue : team == 200 ? red : muted;
             bool important = events.Any(e => e.Kind is "ELITE_MONSTER_KILL" or "BUILDING_KILL" || e.Kind == "CHAMPION_KILL" && e.Involves(PlayerId));
             double radius = events.Length > 1 ? 5 : 3.5;
-            dc.DrawEllipse(color, important ? new Pen(gold, 1.5) : personal ? new Pen(foreground, 1) : null, new Point(x, y), radius, radius);
-            if (events.Length > 1) Write(events.Length > 9 ? "+" : events.Length.ToString(), x - 2.8, y - 6, Brushes.Black, 8);
+            if (!important && events.Length > 1)
+            {
+                double height = Math.Min(13, 4 + Math.Log2(events.Length) * 2);
+                dc.DrawRoundedRectangle(color, null, new Rect(x - 3, y - height / 2, 6, height), 2, 2);
+            }
+            else dc.DrawEllipse(color, important ? new Pen(gold, 1.5) : personal && group.Key.Row == 1 ? new Pen(foreground, 1) : null, new Point(x, y), radius, radius);
+            if (important && events.Length > 1) Write(events.Length > 9 ? "+" : events.Length.ToString(), x - 2.8, y - 6, Brushes.Black, 8);
             _hits.Add(new(new Rect(x - 5, y - 10, 10, 20), null, events));
         }
         dc.DrawLine(new Pen(foreground, 1) { DashStyle = DashStyles.Dash }, new Point(X(CursorSeconds), PlotBounds.Top), new Point(X(CursorSeconds), PlotBounds.Bottom));
         _times = Events.Select(e => e.Seconds).Concat(Moments.Select(m => m.Seconds)).Distinct().OrderBy(x => x).ToArray();
-        string readout = _hover >= 0 && _hover < _hits.Count ? _hits[_hover] is { Moment: { } hoveredMoment } ? $"{hoveredMoment.Clock} · {hoveredMoment.Title}" :
+        _hover = _hoverPoint is { } hoverAt ? _hits.FindIndex(h => h.Bounds.Contains(hoverAt)) : -1;
+        string readout = _hover >= 0 && _hover < _hits.Count ? _hits[_hover] is { Moment: { } hoveredMoment } ? $"{hoveredMoment.Clock} · {hoveredMoment.Title}" + (_hits[_hover].Highlights?.Length > 1 ? $" · {_hits[_hover].Highlights!.Length} highlights; click to cycle" : "") :
             $"{_hits[_hover].Events.Length} event(s) · {ContextAnalysis.Clock(_hits[_hover].Events.Min(e => e.Seconds))}–{ContextAnalysis.Clock(_hits[_hover].Events.Max(e => e.Seconds))} · click to inspect" :
             $"{Events.Length} events · {Moments.Length} highlights · click to inspect; Left / Right / Enter for keyboard";
         var label = Text(readout, foreground); label.MaxTextWidth = Math.Max(50, ActualWidth - 4); label.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(label, new Point(2, 204));
-        Write("Blue team    /    Red team    ·    gold outline = key event    ·    shaded band = selected interval", 2, 226, muted);
+        Write("Blue team", 2, 226, blue); Write("Red team", 70, 226, red);
+        Write("Gold outline: key event · numbered diamond: multiple highlights · band: selected interval", 138, 226, muted);
         AutomationProperties.SetItemStatus(this, readout);
     }
 }

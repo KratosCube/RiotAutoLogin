@@ -61,8 +61,10 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
             chart.PointSelected += index => { if (index >= 0 && index < _trendGames.Length) OpenMatch(_trendGames[index]); };
             chart.CursorChanged += index => { foreach (var other in _overviewCharts) if (!ReferenceEquals(other, chart)) other.SelectPoint(index, false); };
         }
+        foreach (var chart in new[] { _lane, _csLane, _xpLane, _teamLead, _contextGold, _contextCs, _contextXp }) chart.CenteredZero = true;
         foreach (var chart in TimeCharts)
         {
+            chart.IntegerAxis = true;
             void Inspect(int index)
             {
                 if (index >= 0 && index < chart.XValues.Length)

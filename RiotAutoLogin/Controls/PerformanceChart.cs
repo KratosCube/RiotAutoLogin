@@ -27,6 +27,8 @@ internal sealed class PerformanceChart : FrameworkElement
     internal double? HighlightStart { get; set; }
     internal double? HighlightEnd { get; set; }
     internal Rect? HighlightBounds { get; private set; }
+    internal bool IntegerAxis { get; set; }
+    internal bool CenteredZero { get; set; }
     internal bool IncludeZero { get; set; } = true;
     internal bool Stepped { get; set; }
     internal double[] TickValues { get; set; } = Array.Empty<double>();
@@ -100,6 +102,12 @@ internal sealed class PerformanceChart : FrameworkElement
             new Typeface("Segoe UI"), size, brush ?? muted, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         void Write(string text, double x, double y, Brush? brush = null, double size = 11) => dc.DrawText(Text(text, brush, size), new Point(x, y));
         Scale = ChartScale.Create(Values.Concat(Average), IncludeZero, FixedMinimum, FixedMaximum);
+        if (IntegerAxis)
+        {
+            double step = Math.Max(1, Math.Ceiling(Scale.Step));
+            Scale = new ChartScale(FixedMinimum ?? Math.Floor(Scale.Minimum / step) * step, FixedMaximum ?? Math.Ceiling(Scale.Maximum / step) * step, step);
+        }
+        if (CenteredZero && Values.Concat(Average).Any(double.IsFinite) && Values.Concat(Average).Where(double.IsFinite).All(v => v == 0)) Scale = new ChartScale(-1, 1, 1);
         double left = Math.Max(58, Scale.Ticks().Max(v => Text(Scale.Label(v)).Width) + 14);
         _plot = new Rect(left, 48, Math.Max(10, ActualWidth - left - 18), ActualHeight - 140);
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
@@ -131,7 +139,7 @@ internal sealed class PerformanceChart : FrameworkElement
             dc.DrawLine(new Pen(_grid, 1), new Point(_plot.Left, y), new Point(_plot.Right, y));
             var label = Text(Scale.Label(value)); dc.DrawText(label, new Point(_plot.Left - label.Width - 9, y - label.Height / 2));
             double half = value + Scale.Step / 2;
-            if (TickValues.Length == 0 && half < Scale.Maximum) dc.DrawLine(new Pen(_minor, 1) { DashStyle = DashStyles.Dot }, new Point(_plot.Left, Y(half)), new Point(_plot.Right, Y(half)));
+            if (TickValues.Length == 0 && half < Scale.Maximum && (!IntegerAxis || half == Math.Round(half))) dc.DrawLine(new Pen(_minor, 1) { DashStyle = DashStyles.Dot }, new Point(_plot.Left, Y(half)), new Point(_plot.Right, Y(half)));
         }
         int tickCount = Math.Max(3, Math.Min(7, (int)_plot.Width / 55 + 1));
         var ticks = XValues.Length == Values.Length ? ChartScale.Create(new[] { _xMin, _xMax }, false).Ticks().Where(t => t >= _xMin && t <= _xMax)
@@ -150,6 +158,9 @@ internal sealed class PerformanceChart : FrameworkElement
             HighlightBounds = new Rect(X(Math.Clamp(start, _xMin, _xMax)), _plot.Top,
                 Math.Max(1, X(Math.Clamp(end, _xMin, _xMax)) - X(Math.Clamp(start, _xMin, _xMax))), _plot.Height);
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(26, 244, 202, 105)), null, HighlightBounds.Value);
+            var edge = new Pen(new SolidColorBrush(Color.FromArgb(145, 244, 202, 105)), 1) { DashStyle = DashStyles.Dash };
+            dc.DrawLine(edge, HighlightBounds.Value.TopLeft, HighlightBounds.Value.BottomLeft);
+            dc.DrawLine(edge, HighlightBounds.Value.TopRight, HighlightBounds.Value.BottomRight);
         }
         void Series(double[] values, Brush color, bool dash)
         {

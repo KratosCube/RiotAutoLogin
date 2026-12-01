@@ -14,7 +14,10 @@ public partial class PerformanceView
     private ReviewMoment? _selectedContextMoment;
     private string _contextIdentity = "";
     private bool _changingContext;
-    private sealed record ContextEventRow(int Seconds, string Clock, string Title, string Detail, string Importance, string Timing, string Color);
+    private sealed record ContextEventRow(int Seconds, string Clock, string Title, string Detail, string Importance, string Timing, string Color)
+    {
+        public string ImportanceColor => Importance == "KEY EVENT" ? "#F4CA69" : Color;
+    }
 
     private void InitializeMomentContext()
     {
@@ -23,6 +26,7 @@ public partial class PerformanceView
         ContextScope.ItemsSource = new[] { "Key context", "Player + opponent", "All players" }; ContextScope.SelectedIndex = 0;
         ContextCategory.ItemsSource = new[] { "All categories", "Combat", "Objectives", "Items", "Vision", "Skills" }; ContextCategory.SelectedIndex = 0;
         ContextPadding.ItemsSource = new[] { "+ 1 min each side", "+ 2 min each side", "+ 3 min each side" }; ContextPadding.SelectedIndex = 0;
+        _eventTimeline.CursorChanged += seconds => { Replay.Value = seconds; RenderFrame(); };
         _eventTimeline.MomentSelected += moment => ShowMomentContext(moment, false);
         _eventTimeline.TimeSelected += seconds => ShowMomentContext(CursorMoment(seconds), false);
     }
@@ -56,7 +60,7 @@ public partial class PerformanceView
         _changingContext = true; ContextMomentMenu.SelectedItem = _contextMoments.FirstOrDefault(m => m == moment); _changingContext = false;
         Replay.Value = moment.Seconds; RenderFrame();
         MomentExplorer.IsExpanded = true; RenderMomentContext();
-        if (reveal) MomentExplorer.BringIntoView(new Rect(0, 0, Math.Max(1, MomentExplorer.ActualWidth), 280));
+        if (reveal) MomentExplorer.BringIntoView(new Rect(0, 0, Math.Max(1, MomentExplorer.ActualWidth), 350));
     }
     private void MomentExplorer_Expanded(object sender, RoutedEventArgs e)
     {
@@ -103,7 +107,7 @@ public partial class PerformanceView
         ContextEventCount.Text = events.Length == 0 ? "No saved events match this time range and filter. Try All players / All categories." :
             $"{events.Length} events · chronological · KEY EVENT marks player/opponent combat or major objectives. Ward events describe time, not map proximity.";
         _eventTimeline.Events = ContextAnalysis.Events(match, player, Opponent, _timeline, 0, match.Seconds, scope, category);
-        _eventTimeline.Moments = _contextMoments; _eventTimeline.Duration = match.Seconds;
+        _eventTimeline.Moments = _contextMoments; _eventTimeline.SelectedMoment = moment; _eventTimeline.Duration = match.Seconds;
         _eventTimeline.PlayerId = player.Id; _eventTimeline.OpponentId = Opponent?.Id ?? 0; _eventTimeline.PlayerTeam = player.Team;
         _eventTimeline.CursorSeconds = Replay.Value; _eventTimeline.RangeStart = moment.StartSeconds; _eventTimeline.RangeEnd = moment.EndSeconds; _eventTimeline.InvalidateVisual();
         var frames = (_timeline?.Frames ?? new()).Where(f => f.Seconds >= context.Start && f.Seconds <= context.End).OrderBy(f => f.Seconds).ToArray();

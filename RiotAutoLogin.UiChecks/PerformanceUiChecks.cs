@@ -224,8 +224,14 @@ internal static class PerformanceUiChecks
         Field<ContentControl>("EventTimelineHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-context-timeline-preview.png");
         var atlas = (EventTimeline)Field<ContentControl>("EventTimelineHost").Content;
-        Check(atlas.RangeStart == 540 && atlas.RangeEnd == 601 && atlas.ClusterCount > 5 && atlas.PlotBounds.Width > 600,
+        Check(atlas.RangeStart == 540 && atlas.RangeEnd == 601 && atlas.DisplayedHighlightCount == menu.Items.Count && atlas.ClusterCount > 5 && atlas.PlotBounds.Width > 600,
             "The time atlas must render important moments, real event clusters and the measured interval together.");
+        Check(atlas.MultiHighlightBounds.Length > 0, "Nearby important moments must form numbered, accessible clusters.");
+        var cluster = atlas.MultiHighlightBounds[0]; var clusterPoint = new Point(cluster.Left + cluster.Width / 2, cluster.Top + cluster.Height / 2);
+        atlas.ChooseAt(clusterPoint); string firstHighlight = Field<TextBlock>("ContextTitle").Text;
+        atlas.ChooseAt(clusterPoint);
+        Check(Field<TextBlock>("ContextTitle").Text != firstHighlight, "Repeated clicks must cycle the important moments in a shared marker rather than hide lower-priority highlights.");
+        menu.SelectedItem = setback;
         var gold = Field<DataGrid>("ContextResources").Items.Cast<ResourceChange>().Single(r => r.Metric == "Gold earned");
         Check(gold.PlayerGain == 350 && gold.OpponentGain == 1230 && gold.Change == -880 && Field<TextBlock>("ContextExplanation").Text.Contains("earned +350"),
             "The inspector must show gaining actual gold while losing relative gold, rather than inventing a gold loss.");
@@ -235,6 +241,8 @@ internal static class PerformanceUiChecks
         AccountGridChecks.Capture(window, "performance-context-evidence-preview.png");
         Check(zoom.All(n => Chart(n).XValues.Length >= 3 && Chart(n).XValues.First() >= 8 && Chart(n).XValues.Last() <= 12 && Chart(n).HighlightBounds.HasValue),
             "Three zoomed resource graphs must share the selected context's real times and render its highlighted interval.");
+        Check(Chart("ContextCsHost").Scale?.Minimum == -1 && Chart("ContextCsHost").Scale?.Maximum == 1 && Chart("ContextCsHost").Scale?.Step == 1,
+            "A flat zero CS difference must use a centered integer axis rather than fractional CS labels.");
         Check(new[] { "TeamGoldHost", "TeamLeadHost", "LaneHost", "CsLaneHost", "XpLaneHost", "LevelHost", "ExperienceHost" }.All(n => Chart(n).HighlightStart == 9 && Chart(n).HighlightEnd == 601 / 60.0),
             "The analysis interval must also be highlighted on every full-match graph.");
         Field<ComboBox>("ContextScope").SelectedIndex = 2;
@@ -257,6 +265,8 @@ internal static class PerformanceUiChecks
         atlas.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.Home)
             { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent });
         Check(Field<System.Windows.Controls.Slider>("Replay").Value == atlas.Events.Select(e => e.Seconds).Concat(atlas.Moments.Select(m => m.Seconds)).Min(), "Keyboard navigation must use actual event/highlight times.");
+        Check(atlas.ChooseAt(new Point(atlas.PlotBounds.Left + 20, atlas.PlotBounds.Top + 2)) && Field<TextBlock>("ContextTitle").Text == "Event context",
+            "Quiet parts of the atlas must also open time context, without requiring an event marker.");
         Field<Expander>("MomentExplorer").IsExpanded = false;
         Check(Chart("LaneHost").HighlightStart == null, "Closing the inspector must clear unexplained analysis shading.");
         Field<Expander>("MomentExplorer").IsExpanded = true;
