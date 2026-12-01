@@ -41,7 +41,9 @@ internal sealed class RecommendationChart : FrameworkElement
         foreach (int value in new[] { 0, 20, 40, 60, 80, 100 })
         {
             dc.DrawLine(grid, new Point(X(value), _plot.Top), new Point(X(value), _plot.Bottom));
-            Write(value + "%", X(value) - (value == 100 ? 24 : 7), _plot.Bottom + 8, muted);
+            var label = new FormattedText(value + "%", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"), 11, muted, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            dc.DrawText(label, new Point(X(value) - label.Width / 2, _plot.Bottom + 8));
         }
         for (int i = 0; i < count; i++)
         {

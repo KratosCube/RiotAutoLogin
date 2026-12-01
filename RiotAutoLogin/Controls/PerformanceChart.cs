@@ -167,9 +167,18 @@ internal sealed class PerformanceChart : FrameworkElement
             var nearby = Markers.Where(m => Math.Abs(m.X - At(selected)) <= .6).Take(3).Select(m => m.Label).ToArray();
             if (nearby.Length > 0) line += "\n" + string.Join(" · ", nearby);
             var text = Text(line, foreground); text.MaxTextWidth = Math.Max(50, _plot.Width - 22); text.Trimming = TextTrimming.CharacterEllipsis;
-            var box = new Rect(_plot.Left + 6, _plot.Top + 6, Math.Min(text.Width + 16, _plot.Width - 12), text.Height + 12);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(245, 24, 37, 51)), new Pen(_grid, 1), box, 5, 5);
-            dc.DrawText(text, new Point(box.Left + 8, box.Top + 6));
+            if (_hover >= 0 || IsKeyboardFocusWithin)
+            {
+                var box = new Rect(_plot.Left + 6, _plot.Top + 6, Math.Min(text.Width + 16, _plot.Width - 12), text.Height + 12);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(245, 24, 37, 51)), new Pen(_grid, 1), box, 5, 5);
+                dc.DrawText(text, new Point(box.Left + 8, box.Top + 6));
+            }
+            else
+            {
+                // Linked panels show the exact value without covering their curves.
+                var value = Text(Value(Values[selected]), _primary);
+                dc.DrawText(value, new Point(ActualWidth - value.Width - 8, 1));
+            }
             AutomationProperties.SetItemStatus(this, line);
         }
         var title = Text(XLabel, foreground); dc.DrawText(title, new Point(_plot.Left + Math.Max(0, (_plot.Width - title.Width) / 2), ActualHeight - 19));
