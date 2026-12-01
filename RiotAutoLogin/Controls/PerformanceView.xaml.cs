@@ -55,6 +55,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         _lane.PointSelected += index => { if (index < _lane.XValues.Length) Replay.Value = _lane.XValues[index] * 60; };
         _intervals.Selected += recommendation => { PickGrid.SelectedItem = recommendation; PickGrid.ScrollIntoView(recommendation); };
         _initializing = false; RefreshAccounts();
+        LayoutUpdated += (_, _) => FitOverviewChart();
         Unloaded += (_, _) => _work?.Cancel();
     }
 
@@ -118,10 +119,24 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         double Value(PerformanceMatch g) => Metric.SelectedIndex switch { 1 => g.DamagePerMinute, 2 => g.VisionPerMinute, 3 => g.KillParticipation ?? double.NaN, 4 => (g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, g.Own.Deaths), 5 => g.Own.Win ? 100 : 0, _ => g.CsPerMinute };
         _trendGames = _filtered;
         _trend.Values = _trendGames.Select(Value).ToArray(); _trend.Average = PerformanceAnalysis.Rolling(_trend.Values);
-        _trend.SeriesName = "Per-game"; _trend.AverageName = "5-game mean";
+        _trend.SeriesName = Metric.SelectedIndex == 5 ? "Game result (win 100 / loss 0)" : "Per-game";
+        _trend.AverageName = Metric.SelectedIndex == 5 ? "5-game win rate" : "5-game mean";
         _trend.FixedMinimum = Metric.SelectedIndex is 3 or 5 ? 0 : null; _trend.FixedMaximum = Metric.SelectedIndex is 3 or 5 ? 100 : null;
         _trend.Unit = Metric.SelectedItem?.ToString() ?? "CS/min"; _trend.Labels = _trendGames.Select(g => g.Label).ToArray(); _trend.SelectPoint(-1, false); _trend.InvalidateVisual();
         UpdateEarlyComparison(); RenderPicks(true);
+    }
+    private void ComparePeriods_Click(object sender, RoutedEventArgs e)
+    {
+        Comparison.Visibility = Comparison.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        ComparePeriods.Content = Comparison.Visibility == Visibility.Visible ? "Hide comparison" : "Compare periods";
+    }
+    private void FitOverviewChart()
+    {
+        if (_initializing || !OverviewScroll.IsVisible || OverviewScroll.ViewportHeight < 100 || TrendHeading.ActualHeight <= 0) return;
+        double available = OverviewScroll.ViewportHeight - OverviewTotals.ActualHeight - OverviewTotals.Margin.Bottom -
+            TrendHeading.ActualHeight - TrendCard.Padding.Top - TrendCard.Padding.Bottom - 4;
+        double height = Math.Clamp(available, 205, 340);
+        if (Math.Abs(_trend.Height - height) > 1) _trend.Height = height;
     }
     private async void Sync_Click(object sender, RoutedEventArgs e) => await RunAsync(false, false);
     private async void Older_Click(object sender, RoutedEventArgs e) => await RunAsync(true, false);

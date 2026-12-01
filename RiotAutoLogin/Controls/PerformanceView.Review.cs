@@ -53,11 +53,13 @@ public partial class PerformanceView
     }
     private void RenderMatch(PerformanceMatch match)
     {
+        Matches.ScrollIntoView(match);
         Detail.Visibility = Visibility.Visible; ReviewEmpty.Visibility = Visibility.Collapsed;
         DetailTitle.Text = match.Own.Champion + " · " + match.Own.Role;
         MatchResult.Text = (match.Own.Win ? "VICTORY" : "DEFEAT") + " · " + DateTimeOffset.FromUnixTimeSeconds(match.Started).LocalDateTime.ToString("g");
         MatchResult.Foreground = new SolidColorBrush(match.Own.Win ? Color.FromRgb(90, 193, 244) : Color.FromRgb(242, 165, 133));
-        DetailStats.Text = $"{match.Own.KdaLabel} · {match.Seconds / 60}:{match.Seconds % 60:00} · queue {match.Queue} · patch {match.Patch}\n{match.Id} · {match.CsPerMinute:F1} CS/min · {match.DamagePerMinute:F0} DMG/min · {match.VisionPerMinute:F2} vision/min";
+        DetailStats.Text = $"{match.Own.KdaLabel} · {match.Seconds / 60}:{match.Seconds % 60:00} · queue {match.Queue} · patch {match.Patch}";
+        DetailStats.ToolTip = $"{match.Id}\n{match.CsPerMinute:F1} CS/min · {match.DamagePerMinute:F0} DMG/min · {match.VisionPerMinute:F2} vision/min";
         _changingPlayer = true;
         int playerId = _catalogMatch == match.Id ? Inspected?.Id ?? match.OwnId : match.OwnId;
         ReviewPlayer.ItemsSource = match.Players.Select(p => new PlayerChoice(p, $"{p.Champion} · {p.Role}" )).ToArray();
@@ -114,7 +116,7 @@ public partial class PerformanceView
     private void RenderPlayers()
     {
         if (Matches.SelectedItem is not PerformanceMatch match || Inspected is not { } player) return;
-        PlayerContext.Text = $"{player.Name} · {player.Champion} · {player.KdaLabel}" + (Opponent is { } enemy ? $"\nCompared with {enemy.Champion} · {enemy.Role}" : "\nNo unique role opponent. Choose an enemy explicitly to compare.");
+        PlayerContext.Text = $"{player.Name} · {player.Champion} · {player.KdaLabel}" + (Opponent is { } enemy ? $" · vs {enemy.Champion} ({enemy.Role})" : "\nNo unique role opponent. Choose an enemy explicitly to compare.");
         ReviewStats.ItemsSource = MatchReview.Stats(match, player, Opponent);
         RenderBars(); ShowBuild(match, player);
     }
@@ -141,6 +143,8 @@ public partial class PerformanceView
         EarlyStatus.Text = _timeline == null ? "Timeline not downloaded. Open once; later visits use the saved copy." : !enriched ? "Legacy timeline saved. Enrich it once to unlock team gold, the frame explorer and event filters; raw cache is checked first." : _timeline.Status;
         LoadTimeline.Content = _timeline == null ? "Load timeline · at most 1 API call" : !enriched ? "Enrich timeline · cache first" : "Timeline saved locally";
         LoadTimeline.IsEnabled = !enriched && _work == null;
+        LoadTimeline.Visibility = enriched ? Visibility.Collapsed : Visibility.Visible;
+        DetailActions.Visibility = enriched && EnrichMatch.Visibility == Visibility.Collapsed ? Visibility.Collapsed : Visibility.Visible;
         Replay.IsEnabled = _timeline?.Frames.Count > 0;
         Replay.Maximum = (Matches.SelectedItem as PerformanceMatch)?.Seconds ?? 1; Replay.SmallChange = 60; Replay.LargeChange = 300;
         var frames = _timeline?.Frames ?? new();

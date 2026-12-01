@@ -39,7 +39,14 @@ internal static class PerformanceUiChecks
         queue.SelectedIndex = 0;
         metric.SelectedIndex = 1; window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-overview-preview.png");
+        Field<System.Windows.Controls.Button>("ComparePeriods").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Check(Field<TextBlock>("Comparison").Visibility == Visibility.Visible, "Period comparison must remain directly available from the compact overview.");
+        Field<System.Windows.Controls.Button>("ComparePeriods").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        window.UpdateLayout();
         var trend = (PerformanceChart)Field<ContentControl>("TrendHost").Content;
+        var overview = Field<ScrollViewer>("OverviewScroll");
+        var chartBounds = trend.TransformToAncestor(overview).TransformBounds(new Rect(trend.RenderSize));
+        Check(chartBounds.Bottom <= overview.ActualHeight + 1, "The initial overview must keep the chart's bottom axis visible at minimum size.");
         Check(trend.Scale is { Minimum: 0 } && trend.PlotBounds.Width > 200 && trend.Scale.Ticks().Length >= 4, "Trend chart must have zero-based numeric ticks and a real plot area.");
         metric.SelectedIndex = 5; window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-winrate-preview.png");

@@ -64,6 +64,8 @@ public sealed class PerformanceMatch
     [JsonIgnore] public double VisionPerMinute => Own.Vision * 60.0 / Seconds;
     [JsonIgnore] public double? KillParticipation => Players.Where(p => p.Team == Own.Team).Sum(p => p.Kills) is var kills && kills > 0
         ? (Own.Kills + Own.Assists) * 100.0 / kills : null;
+    [JsonIgnore] public string ResultLabel => Own.Win ? "WIN" : "LOSS";
+    [JsonIgnore] public string LibraryLabel => $"{DateTimeOffset.FromUnixTimeSeconds(Started).LocalDateTime:MMM d · HH:mm} · {Seconds / 60}:{Seconds % 60:00}";
     [JsonIgnore] public string Label => $"{DateTimeOffset.FromUnixTimeSeconds(Started).LocalDateTime:g}   {(Own.Win ? "WIN" : "LOSS")}   {Own.Champion} · {Own.Role}   {Own.KdaLabel}   {CsPerMinute:F1} CS/min";
 }
 
