@@ -7,6 +7,7 @@ using TabControl = System.Windows.Controls.TabControl;
 using ComboBox = System.Windows.Controls.ComboBox;
 using DataGrid = System.Windows.Controls.DataGrid;
 using ListBox = System.Windows.Controls.ListBox;
+using Point = System.Windows.Point;
 
 internal static class PerformanceUiChecks
 {
