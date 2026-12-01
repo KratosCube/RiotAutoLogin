@@ -177,3 +177,10 @@ Analytics history, raw responses and Data Dragon catalogs are kept separately fr
 
 
 Settings → Updates now offers Update developer preview and Return to stable. A first switch from stable can seed accounts and the API key only into a new developer profile; existing dev data stays intact. The launcher checks the exact prerelease asset, SHA-256, source commit, archive paths and isolated build channel before switching after the old process exits.
+
+
+### v1.3.26 stable preview switch
+
+Stable v1.3.26 adds Settings → Updates → Download and switch to dev. It verifies the analytics release asset, preserves the stable installation, and optionally seeds accounts and the API key only into a new developer profile. Existing developer data is preserved. Automation/startup settings are not copied. The developer app offers an update action and Return to stable. Downloads use GitHub, not the Riot API key.
+
+This stable maintenance release is quiet. Existing users first install v1.3.26 through Check for Updates to get the new switch.
