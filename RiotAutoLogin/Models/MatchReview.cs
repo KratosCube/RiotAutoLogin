@@ -104,12 +104,17 @@ public static class MatchReview
         var team = match.Players.Where(p => p.Team == match.Own.Team).ToArray();
         int damage = team.Sum(p => p.Damage), gold = team.Sum(p => p.Gold);
         result.Add(new("Your share of the team", $"{(damage > 0 ? (match.Own.Damage * 100.0 / damage).ToString("F1") + "% damage" : "Damage share unavailable")} · {(gold > 0 ? (match.Own.Gold * 100.0 / gold).ToString("F1") + "% gold" : "Gold share unavailable")}. Shares describe this game; they are not a performance grade."));
+        if (match.Seconds < 300)
+        {
+            result.Add(new("Short game", "This game lasted less than five minutes. It is not compared with full-game baselines and does not influence pick recommendations."));
+            return result.ToArray();
+        }
         if (peers.Length < 5)
             result.Add(new("Build a personal baseline", $"{peers.Length} other imported games with {match.Own.Champion} in {match.Own.Role} / queue {match.Queue}. At least 5 are needed for a personal comparison. This match is excluded."));
         else
         {
             var baseline = PerformanceAnalysis.Totals(peers);
-            result.Add(new("Farming compared with your history", $"{match.CsPerMinute:F1} CS/min here vs {baseline.Cs:F1} in {peers.Length} other {match.Own.Champion} / {match.Own.Role} games in this queue. {(match.CsPerMinute < baseline.Cs - .7 ? "Review missed waves and recall timing in the timeline." : "Use the timeline to see when your farming lead changed.")}"));
+            result.Add(new("Farming compared with your history", $"{match.CsPerMinute:F1} CS/min here vs {baseline.Cs:F1} in {peers.Length} other {match.Own.Champion} / {match.Own.Role} games in this queue. Review the saved frames to see when your farming pace changed."));
             result.Add(new("Damage and vision compared with your history", $"{match.DamagePerMinute:F0} damage/min vs {baseline.Damage:F0}; {match.VisionPerMinute:F2} vision/min vs {baseline.Vision:F2}. Different game lengths and team compositions affect these values; they do not explain a win or loss by themselves."));
         }
         return result.ToArray();

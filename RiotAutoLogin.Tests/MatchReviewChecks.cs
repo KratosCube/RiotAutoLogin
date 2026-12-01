@@ -72,6 +72,9 @@ internal static class MatchReviewChecks
         var absent = MatchReview.Recommend(games, 420, "MIDDLE", "Syndra");
         Check(absent.All(p => p.MatchupGames == 0 && p.MatchupWinRate == null && p.Reason.Contains("no matchup bonus")), "Missing matchup data must not fabricate a counterpick bonus.");
         Check(MatchReview.Recommend(games, 420, "").Length == 0, "Recommendations require a specific known role.");
+        var shortReview = Game("short-review", "Ahri", false, 15); shortReview.Seconds = 120;
+        var notes = MatchReview.Insights(shortReview, games);
+        Check(notes.Any(n => n.Title == "Short game") && notes.All(n => n.Title != "Farming compared with your history"), "Short games cannot receive full-match coaching comparisons even when a baseline exists.");
         var interval = MatchReview.WinInterval(1, 1);
         Check(interval.Lower > 20 && interval.Lower < 21 && interval.Upper > 99.9 && picks[1].Upper - picks[1].Lower > 70, "A one-game win rate must retain a wide Wilson uncertainty interval.");
         var zeros = MatchReview.WinInterval(0, 20);

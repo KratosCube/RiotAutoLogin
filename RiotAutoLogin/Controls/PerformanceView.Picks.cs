@@ -31,7 +31,9 @@ public partial class PerformanceView
         string? selected = (PickGrid.SelectedItem as PickRecommendation)?.Champion;
         PickGrid.ItemsSource = recommendations;
         PickGrid.SelectedItem = recommendations.FirstOrDefault(r => r.Champion == selected) ?? recommendations.FirstOrDefault();
-        _intervals.Items = recommendations.Take(5).ToArray(); _intervals.InvalidateVisual();
+        _intervals.Items = recommendations.Take(5).ToArray();
+        _intervals.Height = _intervals.Items.Length == 0 ? 70 : _intervals.Items.Length * 42 + 52;
+        _intervals.InvalidateVisual();
         int supported = recommendations.Count(r => r.Supported);
         PickSummary.Text = recommendations.Length == 0 ? "No eligible games in this queue, role and period. Import your history to start." :
             $"{recommendations.Sum(r => r.Games)} eligible games · {recommendations.Length} champions · {supported} with at least 5 games" +
