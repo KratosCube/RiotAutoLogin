@@ -43,7 +43,7 @@ namespace RiotAutoLogin.Services
                 BuildChannel.DataDirectoryName, "update_settings.json");
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("RiotAutoLogin-UpdateChecker");
             LoadSettings();
-            SupportsDeltaUpdates = new Velopack.UpdateManager(
+            SupportsDeltaUpdates = new ReliableUpdateManager(
                 new Velopack.Sources.GithubSource(_repoUrl, null, false)).IsInstalled;
         }
 
@@ -86,7 +86,7 @@ namespace RiotAutoLogin.Services
                 info.Changelog = ReleasePolicy.CleanNotes(release.Body);
                 if (SupportsDeltaUpdates)
                 {
-                    var manager = new Velopack.UpdateManager(new ReleaseSnapshotSource(
+                    var manager = new ReliableUpdateManager(new ReleaseSnapshotSource(
                         _repoUrl, releases, info.CurrentVersion, info.LatestVersion));
                     var plan = await manager.CheckForUpdatesAsync().WaitAsync(timeout.Token);
                     if (plan == null || plan.IsDowngrade ||
