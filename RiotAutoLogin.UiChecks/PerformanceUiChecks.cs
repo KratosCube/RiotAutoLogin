@@ -44,6 +44,14 @@ internal static class PerformanceUiChecks
         metric.SelectedIndex = 5; window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-winrate-preview.png");
         Check(trend.Scale?.Minimum == 0 && trend.Scale.Maximum == 100, "Win-rate graph must stay on a 0–100 percent scale.");
+        void ChartKey(System.Windows.Input.Key key) => trend.RaiseEvent(new System.Windows.Input.KeyEventArgs(
+            System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, key)
+            { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent });
+        ChartKey(System.Windows.Input.Key.Home); ChartKey(System.Windows.Input.Key.Right);
+        Check(trend.SelectedIndex == 1, "Keyboard navigation must select the real adjacent chart observation.");
+        ChartKey(System.Windows.Input.Key.Enter); window.UpdateLayout();
+        Check(((PerformanceMatch)matches.SelectedItem).Id == "EUW1_19", "Enter must open the keyboard-selected game.");
+        workspace.SelectedItem = view.FindName("OverviewTab"); window.UpdateLayout();
         trend.SelectPoint(2, true); window.UpdateLayout();
         Check(workspace.SelectedItem == view.FindName("ReviewTab") && ((PerformanceMatch)matches.SelectedItem).Id == "EUW1_18", "A chart point must open its actual chronological match.");
         matches.SelectedIndex = 0; window.UpdateLayout();
@@ -61,6 +69,7 @@ internal static class PerformanceUiChecks
         var replay = Field<System.Windows.Controls.Slider>("Replay"); replay.Value = 605; window.UpdateLayout();
         Check(Field<TextBlock>("FrameStatus").Text.Contains("10:01") && Field<TextBlock>("FrameStatus").Text.Contains("no interpolation"), "The frame explorer must show the real saved frame before the requested cursor.");
         Field<ScrollViewer>("ReviewScroll").ScrollToTop(); window.UpdateLayout();
+        Field<ContentControl>("TeamGoldHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-economy-preview.png");
         var gold = (PerformanceChart)Field<ContentControl>("TeamGoldHost").Content;
         Check(gold.Values.Length > 10 && gold.Average.Length == gold.Values.Length && gold.Values[2] - gold.Average[2] == 2500 && gold.Markers.Length > 0,
@@ -93,6 +102,7 @@ internal static class PerformanceUiChecks
         Field<ComboBox>("PickEnemy").SelectedItem = "Zed"; window.UpdateLayout();
         Check(picks.Items.Cast<PickRecommendation>().Any(p => p.MatchupGames == 0) && picks.Items.Cast<PickRecommendation>().Any(p => p.MatchupGames == 10), "Matchup evidence cannot be invented for champions with no saved matchup.");
         Field<ScrollViewer>("PicksScroll").ScrollToTop(); window.UpdateLayout();
+        Field<ContentControl>("PickIntervalHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-picks-preview.png");
         Field<ScrollViewer>("PicksScroll").ScrollToEnd(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-pick-evidence-preview.png");

@@ -107,6 +107,33 @@ internal static class MatchReviewChecks
         using var cancel = new CancellationTokenSource(); cancel.Cancel();
         try { await service.EnrichMatchAsync(account, history, legacy, "key", cancel.Token); throw new Exception("Canceled enrichment was accepted."); } catch (OperationCanceledException) { }
         Check(detailCalls == 1, "Cancellation cannot spend another enrichment call.");
+        string blockedPath = Path.Combine(directory, "blocked-store"); File.WriteAllText(blockedPath, "occupied by a file");
+        var blockedStore = new PerformanceStore(blockedPath);
+        var previousTimeline = new PerformanceTimeline { Events = new() { "keep legacy timeline" } };
+        var blockedHistory = new PerformanceHistory { Puuid = "self", Games = new() { [legacy.Id] = legacy }, Timelines = new() { [legacy.Id] = previousTimeline } };
+        var blockedService = new PerformanceService(Get, blockedStore);
+        try { await blockedService.EnrichMatchAsync(account, blockedHistory, legacy, "key", default); throw new Exception("A failed enrichment write was reported as success."); } catch (IOException) { }
+        Check(ReferenceEquals(blockedHistory.Games[legacy.Id], legacy), "Failed enrichment persistence must restore the original in-memory match.");
+        try { await blockedService.TimelineAsync(account, blockedHistory, legacy, "key", default); throw new Exception("A failed timeline write was reported as success."); } catch (IOException) { }
+        Check(ReferenceEquals(blockedHistory.Timelines[legacy.Id], previousTimeline), "A failed legacy timeline upgrade must retain the saved legacy copy.");
+
+        var cachePath = Path.Combine(directory, "offline-enrichment");
+        var cache = new RiotResponseCache(cachePath);
+        var rawUri = new Uri("https://europe.api.riotgames.com/lol/match/v5/matches/" + legacy.Id);
+        cache.Save(rawUri, PerformanceChecks.MatchJson(legacy.Id));
+        int networkCalls = 0;
+        using var offlineHttp = new System.Net.Http.HttpClient(new OfflineHandler(() => networkCalls++));
+        var offlineClient = new RiotApiClient(offlineHttp, cache: cache);
+        var cachedService = new PerformanceService(offlineClient.GetAsync, store);
+        var cachedHistory = new PerformanceHistory { Puuid = "self", Games = new() { [legacy.Id] = legacy } };
+        await cachedService.EnrichMatchAsync(account, cachedHistory, legacy, "key", default);
+        Check(networkCalls == 0 && cachedHistory.Games[legacy.Id].DetailVersion == 2, "An available raw response must enrich the old match entirely offline, before using request budget.");
         Console.WriteLine("Match review checks passed: optional fields, team economy, real frames, events, legacy enrichment, sample-aware recommendations, Wilson intervals and chart scales.");
+    }
+
+    private sealed class OfflineHandler(Action attempt) : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken token)
+        { attempt(); throw new System.Net.Http.HttpRequestException("Network is unavailable in this cache-only fixture."); }
     }
 }
