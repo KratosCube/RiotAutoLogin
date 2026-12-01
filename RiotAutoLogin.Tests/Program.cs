@@ -2,6 +2,12 @@ using RiotAutoLogin.Models;
 using RiotAutoLogin.Services;
 using System.Text.Json;
 
+if (args.Length == 3 && args[0] == "--preview-archive")
+{
+    PreviewChecks.CheckBuiltArchive(args[1], args[2]);
+    return;
+}
+
 if (args.Length == 2 && args[0] == "--packages")
 {
     await UpdatePackageChecks.RunAsync(args[1]);
@@ -263,6 +269,7 @@ try
     File.WriteAllText(broken, "broken history");
     _ = new WaitingTimeLedger(broken);
     Equal("broken history", File.ReadAllText(Directory.GetFiles(directory, "broken.json.recovery-*").Single()), "Corrupt history is retained for recovery");
+    PreviewChecks.Run(directory);
     checks += await UpdateChecks.RunAsync(directory);
     checks += LeagueConfigChecks.Run(directory);
     Console.WriteLine($"Passed {checks} behavioral checks.");

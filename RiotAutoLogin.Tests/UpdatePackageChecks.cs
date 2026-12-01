@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using RiotAutoLogin.Services;
 using System.Security.Cryptography;
 using Velopack;
 using Velopack.Locators;
@@ -36,22 +37,28 @@ internal static class UpdatePackageChecks
                 var updater = Path.Combine(root, "Update.exe");
                 File.WriteAllBytes(updater, new ZipPackage(oldPath, loadUpdateExe: true).UpdateExeBytes
                     ?? throw new Exception("Missing updater in the package."));
-                var locator = new TestVelopackLocator("RiotAutoLogin", old.Version.ToString(), cache, root, root, updater, "win");
+                var locator = new TestVelopackLocator("RiotAutoLogin", old.Version.ToString(), cache, root, root, updater, "win", new PackageLogger());
                 var source = new CountingSource(packageDirectory, corrupt);
-                return (new UpdateManager(source, locator: locator), source, cache);
+                return (new ReliableUpdateManager(source, locator: locator), source, cache);
             }
 
-            var normal = Create("normal");
-            var plan = await normal.Manager.CheckForUpdatesAsync() ?? throw new Exception("No update detected.");
-            Check(plan.DeltasToTarget.Length == 1, "The installed package must enable a delta update.");
-            await normal.Manager.DownloadUpdatesAsync(plan);
-            Check(normal.Source.Downloads.SequenceEqual(new[] { delta.FileName }), "A successful delta must not download the full runtime again.");
-            Check(PayloadsEqual(Path.Combine(packageDirectory, latest.FileName), Path.Combine(normal.Cache, latest.FileName)),
-                "Every reconstructed file must match the new full package.");
-            int requests = normal.Source.Downloads.Count;
-            await normal.Manager.DownloadUpdatesAsync(plan);
-            Check(normal.Source.Downloads.Count == requests, "A downloaded update is reused after choosing Later.");
-            Check(normal.Manager.UpdatePendingRestart?.Version == latest.Version, "Prepared update remains available for explicit installation.");
+            string? inheritedWorkers = Environment.GetEnvironmentVariable("RAYON_NUM_THREADS");
+            for (int iteration = 0; iteration < 3; iteration++)
+            {
+                var normal = Create("normal-" + iteration);
+                var plan = await normal.Manager.CheckForUpdatesAsync() ?? throw new Exception("No update detected.");
+                Check(plan.DeltasToTarget.Length == 1, "The installed package must enable a delta update.");
+                await normal.Manager.DownloadUpdatesAsync(plan);
+                Check(normal.Source.Downloads.SequenceEqual(new[] { delta.FileName }), "A successful delta must not download the full runtime again. Downloads: " + string.Join(", ", normal.Source.Downloads));
+                Check(PayloadsEqual(Path.Combine(packageDirectory, latest.FileName), Path.Combine(normal.Cache, latest.FileName)),
+                    "Every reconstructed file must match the new full package.");
+                int requests = normal.Source.Downloads.Count;
+                await normal.Manager.DownloadUpdatesAsync(plan);
+                Check(normal.Source.Downloads.Count == requests, "A downloaded update is reused after choosing Later.");
+                Check(normal.Manager.UpdatePendingRestart?.Version == latest.Version, "Prepared update remains available for explicit installation.");
+            }
+            Check(Environment.GetEnvironmentVariable("RAYON_NUM_THREADS") == inheritedWorkers,
+                "Delta reconstruction must not change the application's inherited environment.");
 
             var corrupted = Create("corrupted", corrupt: true);
             await corrupted.Manager.DownloadUpdatesAsync((await corrupted.Manager.CheckForUpdatesAsync())!);
@@ -93,6 +100,12 @@ internal static class UpdatePackageChecks
         }
         var first = Hashes(expected); var second = Hashes(actual);
         return first.Count == second.Count && first.All(pair => second.TryGetValue(pair.Key, out var hash) && hash == pair.Value);
+    }
+
+    private sealed class PackageLogger : IVelopackLogger
+    {
+        public void Log(VelopackLogLevel level, string? message, Exception? exception)
+            => Console.WriteLine($"[package {level}] {message}" + (exception == null ? "" : Environment.NewLine + exception));
     }
 
     private sealed class CountingSource : SimpleFileSource

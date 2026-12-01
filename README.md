@@ -1,6 +1,6 @@
-# 🎮 RiotAutoLogin v1.3.25
+# 🎮 RiotAutoLogin v1.3.26
 
-[![Version](https://img.shields.io/badge/version-1.3.25-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
+[![Version](https://img.shields.io/badge/version-1.3.26-blue.svg)](https://github.com/KratosCube/RiotAutoLogin/releases)
 [![.NET](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Windows](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -112,7 +112,9 @@ The native helper is built from `native/StartupWatcher.c` and embedded in both t
 
 After this workflow setup is merged once, open **Actions → Build developer preview → Run workflow**. Enter the feature branch or commit in **source** and write the features to test. The workflow runs checks, builds a self-contained portable app and publishes a `dev-…` GitHub prerelease with `RiotAutoLogin-Developer.zip`. Future feature branches do not need to be merged to produce a test build. Before the initial setup is merged, PR Build checks also retain a developer-preview artifact with the same portable ZIP for testing. The ZIP includes the exact source commit in BUILD.txt.
 
-Extract the whole archive and run RiotAutoLogin.exe. The title is marked DEV. Test builds use `%AppData%\RiotClientAutoLogin-Dev` and a separate startup registry entry; they start with their own empty accounts/settings. Exit the stable app before testing client automation or the shared default hotkey. Developer builds are updated by downloading another developer ZIP. They do not migrate through the public updater. Public clients ignore prereleases and the development workflow never marks its release as Latest.
+From stable v1.3.26, use **Settings → Updates → Download and switch to dev** for the analytics preview. The app verifies the download and closes the current build before opening the other one. Optionally copy accounts and the API key on first use; existing developer data is preserved, and automation/startup settings are not copied. The developer app offers **Update developer preview** and **Return to stable** on the same settings page. The current channel's Riot Client watcher pauses during the switch; its saved startup preference resumes when that channel is opened again.
+
+Manual installation remains available: extract the whole developer archive and run RiotAutoLogin.exe after closing the stable app. The title is marked DEV. Test builds use `%AppData%\RiotClientAutoLogin-Dev` and a separate startup registry entry. They do not migrate through the public updater. Public clients ignore prereleases and the development workflow never marks its release as Latest.
 
 After testing and refining the feature, merge the desired code and publish a normal stable release with the existing release workflow below. A developer ZIP is not automatically promoted to a public update.
 
@@ -146,7 +148,7 @@ Setup is deliberately wrapped in a ZIP: old versions select the first `.exe` rel
 
 ### Validating the updater
 
-CI builds two real Windows packages, verifies that the delta reconstructs the full payload without downloading the full package, and checks damaged-delta fallback, missing-base fallback, cached-download reuse and cancellation. It also exercises notification selection, version ordering, same-version migration, checksums and safe installer extraction.
+CI builds two real Windows packages, performs three independent delta reconstructions and verifies every payload file without downloading the full package, and checks damaged-delta fallback, missing-base fallback, cached-download reuse and cancellation. It also exercises notification selection, version ordering, same-version migration, checksums and safe installer extraction.
 
 CI also checks the in-place EXE replacement, cleanup and failure recovery on Windows. Before shipping, smoke-test the one-time migration, Windows startup and **Update & Restart** in the app. CI does not exercise an interactive installation or a running Riot Client.
 
@@ -163,3 +165,10 @@ CI also checks the in-place EXE replacement, cleanup and failure recovery on Win
 ### v1.3.25 startup option
 
 Application Startup now offers Off, Windows sign-in and Riot Client. The Riot Client option uses the small native watcher described above, with update-path migration, separate developer registrations and duplicate-instance prevention.
+
+
+### v1.3.26 preview switch
+
+Settings → Updates → Analytics developer preview downloads the latest verified analytics prerelease, checks its SHA-256, source commit, archive paths and isolated build channel, and launches it after the current app exits. The stable installation stays available. First use can copy accounts and the API key into a new developer profile; existing developer data is never overwritten. Automation/startup settings are not copied. The developer app offers an update action and Return to stable. Downloads use GitHub, not the Riot API key.
+
+This stable maintenance release is quiet. Existing users first install v1.3.26 through Check for Updates to get the new switch.

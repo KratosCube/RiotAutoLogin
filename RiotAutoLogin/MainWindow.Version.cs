@@ -19,6 +19,7 @@ namespace RiotAutoLogin
                 txtCurrentVersion.Text = "Current version: unknown";
             }
 
+            InitializePreviewUi();
             UpdateUpdateNotificationUi();
         }
 

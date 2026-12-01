@@ -74,6 +74,7 @@ jobs:
           if (!$channel.development -or $channel.dataDirectory -ne 'RiotClientAutoLogin-Dev' -or $channel.startupSuffix -ne '-Dev') { throw 'Developer build uses public settings.' }
           git rev-parse HEAD | Set-Content build/dev/BUILD.txt
           Compress-Archive build/dev/* build/RiotAutoLogin-Developer.zip
+          dotnet run --project RiotAutoLogin.Tests/RiotAutoLogin.Tests.csproj -c Release -- --preview-archive build/RiotAutoLogin-Developer.zip (git rev-parse HEAD)
 
       - name: Restore packaging tool
         run: dotnet tool restore
@@ -134,6 +135,7 @@ jobs:
             build/accounts-editor-preview.png
             build/update-dialog-preview.png
             build/settings-*-preview.png
+            build/preview-switch-*-preview.png
             build/remote-*-preview.png
           if-no-files-found: ignore
           retention-days: 7

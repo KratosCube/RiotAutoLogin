@@ -28,6 +28,8 @@ public static class StartupManager
         catch (Exception ex) { LastError = ex.Message; Debug.WriteLine($"Startup settings: {ex.Message}"); return false; }
     }
 
+    internal static void PauseWatcherForSwitch() => Registration.StopWatcher();
+
     public static bool IsRegisteredForStartup() => CurrentMode != StartupMode.Disabled;
     public static bool AddToStartup() => TrySetMode(StartupMode.WindowsSignIn);
     public static bool RemoveFromStartup() => TrySetMode(StartupMode.Disabled);

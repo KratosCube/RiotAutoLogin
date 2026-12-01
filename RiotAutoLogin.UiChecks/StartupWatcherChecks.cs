@@ -65,6 +65,11 @@ internal static class StartupWatcherChecks
             var service = await Client(servicePath);
             registration.SetMode(StartupMode.RiotClient);
             Check(registration.ReadMode() == StartupMode.RiotClient, "Riot Client mode was not registered.");
+            registration.StopWatcher();
+            Check(registration.ReadMode() == StartupMode.RiotClient, "A temporary preview handoff must preserve the startup preference.");
+            registration.RefreshWatcherIfNeeded();
+            using (var resumed = Mutex.OpenExisting(registration.WatcherMutex)) { }
+
             await Task.Delay(3000);
             Check(Launches() == 0, "An existing background Riot service must not launch the app at sign-in.");
             string watcher = registration.InstallWatcher();
