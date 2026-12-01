@@ -181,8 +181,10 @@ internal static class PerformanceUiChecks
         var resizedRow = (DataGridRow)matches.ItemContainerGenerator.ContainerFromItem(matches.SelectedItem);
         VisualChildren(resizedRow).OfType<System.Windows.Controls.Button>().First(b => b.Content?.ToString() == "Review →").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Field<ContentControl>("LevelHost").BringIntoView(); window.UpdateLayout();
-        Check(Field<ScrollViewer>("ReviewScroll").ScrollableWidth <= 1 && Chart("LevelHost").PlotBounds.Width > 400, "Enlarging the app must increase usable chart space without horizontal overflow.");
+        // PlotBounds is retained by OnRender, so inspect it after the render pass.
         AccountGridChecks.Capture(window, "performance-resized-preview.png");
+        Console.WriteLine($"Resized analytics: window {window.ActualWidth:F0}×{window.ActualHeight:F0}, plot {Chart("LevelHost").PlotBounds.Width:F0}, horizontal scroll {Field<ScrollViewer>("ReviewScroll").ScrollableWidth:F0}.");
+        Check(Field<ScrollViewer>("ReviewScroll").ScrollableWidth <= 1 && Chart("LevelHost").PlotBounds.Width > 400, "Enlarging the app must increase usable chart space without horizontal overflow.");
         var maximize = (System.Windows.Controls.Button)window.FindName("btnMaximize");
         maximize.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
         Check(window.WindowState == WindowState.Maximized, "Maximize must work in the custom title bar.");
