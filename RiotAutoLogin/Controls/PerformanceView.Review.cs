@@ -35,10 +35,10 @@ public partial class PerformanceView
         LibraryCount.Text = $"{library.Length} saved games · newest first";
         ReviewEmpty.Visibility = library.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_reviewOpen && Matches.SelectedItem is PerformanceMatch match) RenderMatch(match);
-        else if (_reviewOpen) BackToHistory();
+        else if (_reviewOpen) ShowHistory();
     }
-    private void BackToHistory_Click(object sender, RoutedEventArgs e) => BackToHistory();
-    private void BackToHistory()
+    private void BackToHistory_Click(object sender, RoutedEventArgs e) => ShowHistory();
+    private void ShowHistory()
     {
         _reviewOpen = false; HistoryPanel.Visibility = Visibility.Visible; ReviewPanel.Visibility = Visibility.Collapsed;
         UpdateWorkspace();
