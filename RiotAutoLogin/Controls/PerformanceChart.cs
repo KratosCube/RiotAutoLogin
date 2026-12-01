@@ -122,7 +122,7 @@ internal sealed class PerformanceChart : FrameworkElement
             double half = value + Scale.Step / 2;
             if (half < Scale.Maximum) dc.DrawLine(new Pen(_minor, 1) { DashStyle = DashStyles.Dot }, new Point(_plot.Left, Y(half)), new Point(_plot.Right, Y(half)));
         }
-        int tickCount = Math.Max(2, Math.Min(7, (int)_plot.Width / 90));
+        int tickCount = Math.Max(3, Math.Min(7, (int)_plot.Width / 55 + 1));
         var ticks = XValues.Length == Values.Length ? ChartScale.Create(new[] { _xMin, _xMax }, false).Ticks().Where(t => t >= _xMin && t <= _xMax)
             : Enumerable.Range(0, Math.Min(Values.Length, tickCount)).Select(i => Values.Length == 1 ? 1 : 1 + Math.Round((Values.Length - 1.0) * i / (Math.Min(Values.Length, tickCount) - 1))).Distinct();
         foreach (double value in ticks)
