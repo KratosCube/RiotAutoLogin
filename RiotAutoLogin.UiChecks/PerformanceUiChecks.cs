@@ -71,6 +71,7 @@ internal static class PerformanceUiChecks
         Check(VisualChildren(view).OfType<TabControl>().Count() == 1, "Match review must have no nested tab navigation.");
         Check(Field<DataGrid>("BlueTeam").Items.Count == 5 && Field<DataGrid>("RedTeam").Items.Count == 5 && Field<TextBlock>("DetailStats").Text.Contains("65:00"), "Both teams and the selected match must remain available on the same page.");
         Check(Field<TextBlock>("BuildDetails").Text.Contains("3020") && Field<DataGrid>("ReviewStats").Items.Count >= 15, "Loadout and detailed metrics must be present without opening a subtab.");
+        Check(!Field<Expander>("MomentExplorer").IsExpanded, "The detailed event explorer must be optional on first opening a match.");
         Check(!Field<System.Windows.Controls.Button>("LoadTimeline").IsEnabled, "Opening enriched saved data must not request the timeline again.");
         Field<ContentControl>("TeamGoldHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-economy-preview.png");
@@ -120,9 +121,10 @@ internal static class PerformanceUiChecks
         Check(Field<DataGrid>("PhaseGrid").Items.Count == 3 && Field<ItemsControl>("ReviewMoments").Items.Count > 0, "Gameplay analysis must expose phases and timestamped review links from saved events.");
         var moments = Field<ItemsControl>("ReviewMoments"); moments.BringIntoView(); window.UpdateLayout();
         var momentButton = VisualChildren(moments).OfType<System.Windows.Controls.Button>().First();
-        int target = (int)momentButton.Tag;
+        int target = ((ReviewMoment)momentButton.Tag).Seconds;
         momentButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Check(Field<System.Windows.Controls.Slider>("Replay").Value == target && Field<ComboBox>("EventWindow").SelectedIndex == 4, "A review moment must jump the charts and event window to its real timestamp.");
+        Check(Field<Expander>("MomentExplorer").IsExpanded && Field<TextBlock>("ContextTitle").Text.Length > 0, "Clicking a moment must reveal its event sequence and measured evidence.");
         Field<ComboBox>("EventWindow").SelectedIndex = 0;
         Field<ComboBox>("ReviewPlayer").SelectedIndex = 0;
         Field<ComboBox>("EventKind").SelectedItem = "Combat"; Field<System.Windows.Controls.CheckBox>("OnlyPlayer").IsChecked = true;
@@ -171,6 +173,7 @@ internal static class PerformanceUiChecks
         Field<ComboBox>("Queue").SelectedIndex = 0;
         foreach (string name in new[] { "OverviewScroll", "ReviewScroll", "PicksScroll" }) Check(Field<ScrollViewer>(name).ScrollableWidth <= 1, "Flat analytics must not overflow horizontally: " + name);
         Check(view.ActualWidth <= window.ActualWidth, "Analytics must fit at the minimum window size.");
+        CheckContextExplorer(view, window);
         double oldWidth = window.Width, oldHeight = window.Height, oldMinWidth = window.MinWidth, oldMinHeight = window.MinHeight;
         Check(System.Windows.Shell.WindowChrome.GetWindowChrome(window)?.ResizeBorderThickness.Left >= 7 && window.ResizeMode == ResizeMode.CanResize,
             "The borderless app must expose native resize hit regions.");
@@ -205,6 +208,96 @@ internal static class PerformanceUiChecks
         window.Width = oldWidth; window.Height = oldHeight; window.UpdateLayout();
         Console.WriteLine("Analytics review UI passed: browsable match history, one analysis download, clear selected-player context, role priorities, linked gameplay moments, level/XP comparisons and non-obscuring chart readouts.");
     }
+    private static void CheckContextExplorer(PerformanceView view, MainWindow window)
+    {
+        T Field<T>(string name) => (T)view.FindName(name);
+        PerformanceChart Chart(string name) => (PerformanceChart)Field<ContentControl>(name).Content;
+        view.ShowFixture(new Account { GameName = "Fixture", TagLine = "TEST", Region = "euw1" }, ContextFixture());
+        Field<TabControl>("Workspace").SelectedItem = view.FindName("ReviewTab");
+        var matches = Field<DataGrid>("Matches"); matches.SelectedIndex = 0;
+        matches.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.Enter)
+            { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent }); window.UpdateLayout();
+        var menu = Field<ComboBox>("ContextMomentMenu");
+        Check(menu.Items.Count >= 7, "The context view must include positive/negative, team, level, farming and combat-to-objective evidence.");
+        Field<Expander>("MomentExplorer").IsExpanded = true;
+        var setback = menu.Items.Cast<ReviewMoment>().Single(m => m.Kind == "Gold setback"); menu.SelectedItem = setback;
+        Field<ContentControl>("EventTimelineHost").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-context-timeline-preview.png");
+        var atlas = (EventTimeline)Field<ContentControl>("EventTimelineHost").Content;
+        Check(atlas.RangeStart == 540 && atlas.RangeEnd == 601 && atlas.ClusterCount > 5 && atlas.PlotBounds.Width > 600,
+            "The time atlas must render important moments, real event clusters and the measured interval together.");
+        var gold = Field<DataGrid>("ContextResources").Items.Cast<ResourceChange>().Single(r => r.Metric == "Gold earned");
+        Check(gold.PlayerGain == 350 && gold.OpponentGain == 1230 && gold.Change == -880 && Field<TextBlock>("ContextExplanation").Text.Contains("earned +350"),
+            "The inspector must show gaining actual gold while losing relative gold, rather than inventing a gold loss.");
+        Check(Field<TextBlock>("ContextSampleInfo").Text.Contains("09:00") && Field<TextBlock>("ContextSampleInfo").Text.Contains("10:01"), "Exact observed snapshot bounds must be visible.");
+        string[] zoom = { "ContextGoldHost", "ContextCsHost", "ContextXpHost" };
+        Field<ContentControl>("ContextGoldHost").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-context-evidence-preview.png");
+        Check(zoom.All(n => Chart(n).XValues.Length >= 3 && Chart(n).XValues.First() >= 8 && Chart(n).XValues.Last() <= 12 && Chart(n).HighlightBounds.HasValue),
+            "Three zoomed resource graphs must share the selected context's real times and render its highlighted interval.");
+        Check(new[] { "TeamGoldHost", "TeamLeadHost", "LaneHost", "CsLaneHost", "XpLaneHost", "LevelHost", "ExperienceHost" }.All(n => Chart(n).HighlightStart == 9 && Chart(n).HighlightEnd == 601 / 60.0),
+            "The analysis interval must also be highlighted on every full-match graph.");
+        Field<ComboBox>("ContextScope").SelectedIndex = 2;
+        Field<ContentControl>("EventTimelineHost").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-context-density-preview.png");
+        Check(atlas.Events.Length >= 5000 && atlas.ClusterCount < 900, "Dense timelines must retain all source events while drawing bounded clusters instead of thousands of elements.");
+        var rows = Field<ListBox>("ContextEvents"); rows.BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-context-events-preview.png");
+        Check(rows.Items.Count > 200 && VisualChildren(rows).OfType<ListBoxItem>().Count() < 80, "The chronological context feed must virtualize dense surrounding events.");
+        var eventButton = VisualChildren(rows).OfType<System.Windows.Controls.Button>().First(); int eventTime = (int)eventButton.Tag;
+        eventButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(Field<System.Windows.Controls.Slider>("Replay").Value == eventTime && atlas.CursorSeconds == eventTime, "Clicking an event must synchronize the common graph cursor without losing the analysis window.");
+        Field<ComboBox>("ContextCategory").SelectedItem = "Items";
+        Check(rows.Items.Count == 3, "The item context filter must include the pair's recorded purchases.");
+        Field<ComboBox>("ContextCategory").SelectedIndex = 0;
+        Field<ContentControl>("EventTimelineHost").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-context-atlas-preview.png");
+        Check(atlas.ChooseAt(atlas.HitBounds[0].TopLeft + new Vector(2, 2)) && Field<Expander>("MomentExplorer").IsExpanded,
+            "The native timeline's hit targets must open real moment context.");
+        atlas.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.Home)
+            { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent });
+        Check(Field<System.Windows.Controls.Slider>("Replay").Value == atlas.Events.Select(e => e.Seconds).Concat(atlas.Moments.Select(m => m.Seconds)).Min(), "Keyboard navigation must use actual event/highlight times.");
+        Field<Expander>("MomentExplorer").IsExpanded = false;
+        Check(Chart("LaneHost").HighlightStart == null, "Closing the inspector must clear unexplained analysis shading.");
+        Field<Expander>("MomentExplorer").IsExpanded = true;
+        Field<ComboBox>("ReviewPlayer").SelectedIndex = 5; window.UpdateLayout();
+        Check(Field<TextBlock>("DetailTitle").Text.Contains("Darius") && Field<TextBlock>("ContextSampleInfo").Text.Contains("Darius minus Camille"), "Switching the inspected side must rebuild context and reverse its comparison consistently.");
+        Field<ComboBox>("ReviewPlayer").SelectedIndex = 0;
+        Field<ComboBox>("ContextScope").SelectedIndex = 0; Field<Expander>("MomentExplorer").IsExpanded = false;
+        Console.WriteLine("Event context UI passed: optional explorer, real linked windows, before/after evidence, three zoomed graphs, important markers, 5,000+ retained events with bounded rendering, virtualized feed, filters, keyboard and side changes.");
+    }
+
+    private static PerformanceHistory ContextFixture()
+    {
+        var history = Fixture(); var match = history.Games["EUW1_1"];
+        match.Seconds = 1800; match.Own.Champion = "Camille"; match.Own.Role = "TOP"; match.Players[1].Role = "MIDDLE";
+        match.Players[5].Champion = "Darius"; match.Players[5].Role = "TOP"; match.Players[6].Role = "MIDDLE";
+        history.Games = new() { [match.Id] = match }; history.Timelines.Clear();
+        var timeline = new PerformanceTimeline { DetailVersion = 2 };
+        for (int minute = 0; minute <= 30; minute++)
+        {
+            var frame = new ReviewFrame { Seconds = minute == 10 ? 601 : minute * 60, BlueGold = 5000 + minute * 1700 + (minute >= 18 ? 600 : 0), RedGold = 5000 + minute * 1650 + (minute >= 10 ? 3000 : 0),
+                Players = match.Players.Select(p => new ReviewPlayerFrame { Id = p.Id, Gold = 1000 + minute * 330, Cs = minute * 7, Xp = minute * 430, Level = Math.Min(18, 1 + minute / 2) }).ToList() };
+            var own = frame.Players[0]; var enemy = frame.Players[5];
+            own.Gold = 1000 + minute * 350 + (minute >= 18 ? 600 : 0); enemy.Gold += minute >= 10 ? 900 : 0;
+            own.Cs = minute <= 12 ? minute * 7 : minute <= 14 ? 84 : 84 + (minute - 14) * 7;
+            own.Xp = minute * 420; enemy.Level = Math.Min(18, 1 + minute / 2 + (minute >= 6 ? 2 : 0));
+            timeline.Frames.Add(frame);
+        }
+        timeline.Plays.AddRange(new[] {
+            new ReviewEvent { Seconds = 590, Kind = "CHAMPION_KILL", Actor = 6, Victim = 1, Team = 200, Assists = new() { 7 } },
+            new ReviewEvent { Seconds = 610, Kind = "ITEM_PURCHASED", Actor = 1, Team = 100, Item = 3078 },
+            new ReviewEvent { Seconds = 611, Kind = "ITEM_PURCHASED", Actor = 1, Team = 100, Item = 2003 },
+            new ReviewEvent { Seconds = 620, Kind = "ITEM_PURCHASED", Actor = 6, Team = 200, Item = 3047 },
+            new ReviewEvent { Seconds = 640, Kind = "ELITE_MONSTER_KILL", Actor = 7, Team = 200, Detail = "DRAGON INFERNAL" },
+            new ReviewEvent { Seconds = 1030, Kind = "CHAMPION_KILL", Actor = 1, Victim = 6, Team = 100, Assists = new() { 5 } },
+            new ReviewEvent { Seconds = 1090, Kind = "BUILDING_KILL", Actor = 2, Team = 100, Detail = "TOP outer tower" }
+        });
+        for (int i = 0; i < 5000; i++) timeline.Plays.Add(new() { Seconds = 60 + i * 1680 / 5000, Kind = i % 4 == 0 ? "WARD_KILL" : "WARD_PLACED", Actor = i % 10 + 1, Team = i % 10 < 5 ? 100 : 200, Detail = "YELLOW_TRINKET" });
+        timeline.Plays = timeline.Plays.OrderBy(p => p.Seconds).ToList(); history.Timelines[match.Id] = timeline;
+        return history;
+    }
+
     private static IEnumerable<DependencyObject> VisualChildren(DependencyObject parent)
     {
         for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)

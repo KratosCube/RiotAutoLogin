@@ -203,3 +203,12 @@ Role-focused summaries prioritize vision/protection for support, epic monster in
 Paired level and total-XP curves compare the selected player with an opponent on the same recorded time axis. Levels use a step curve. Linked gold/CS/XP differences, team economy and a compact game-time control share the same cursor. Hover and keyboard values occupy reserved footers outside the plot. Checkpoints use the nearest saved sample within 15 seconds and show its actual timestamp; distant samples are not relabelled as 10:00/15:00.
 
 The main window supports native edge/corner resizing, a maximize/restore button and title-bar double-click. Dense scoreboards and detailed metrics reflow when the window is narrower.
+
+
+### Event context and turning points
+
+Moments to review shows up to four prioritized observations. Its optional **Explore events and turning points** inspector contains every detected highlight and an interactive five-lane event atlas: highlights, fights, objectives, vision and build/skills. Team colors and key-event outlines remain visible. Dense events are clustered for rendering; individual records remain in a virtualized chronological feed, including legitimate same-second repeated purchases.
+
+Selecting a moment highlights the actual analysis interval across the full-match charts and opens three local gold/CS/XP lead graphs. Before/after evidence separates each player's earned resources from the relative lead change. This makes cases such as earning gold while losing lane gold advantage explicit. Team gold changes are shown separately. Surrounding events are labelled before/in/after the interval, with scope, category and time-padding filters. Hover details stay outside charts; clicking an event or using the keyboard updates the shared cursor.
+
+Local observations include the largest gold setback and gain, lead reversals within those changes, the largest team gold swing, sampled level 6/11/16 gaps, comparable farming-divergence windows, and player combat followed within 90 seconds by a team/enemy objective. Farming windows require a 2–4 minute interval with no snapshot gap above 2 minutes and are omitted for supports, non-lane modes and different-role comparisons. Nearby event timestamps establish sequence, not causation; ward events have time context, not inferred map proximity. Resources use actual bracketing samples within 90 seconds, with explicit missing-data and sparse-sample states. The inspector reads existing saved timelines only and makes no additional Riot API requests.

@@ -7,6 +7,11 @@ namespace RiotAutoLogin.Models;
 public sealed record GameplayCard(string Title, string Value, string Detail);
 public sealed record ReviewMoment(int Seconds, string Title, string Detail)
 {
+    public string Kind { get; init; } = "Event";
+    public int StartSeconds { get; init; } = Seconds;
+    public int EndSeconds { get; init; } = Seconds;
+    public int Priority { get; init; } = 50;
+    public string Label => Clock + " · " + Title;
     public string Clock => $"{Seconds / 60:00}:{Seconds % 60:00}";
 }
 public sealed record GameplayPhase(string Phase, string Combat, string Vision, string Objectives);
@@ -103,21 +108,5 @@ public static class GameplayReview
     }
 
     public static ReviewMoment[] Moments(PerformanceMatch match, PerformancePlayer player, PerformancePlayer? opponent, PerformanceTimeline? timeline)
-    {
-        if (timeline?.DetailVersion < 2 || timeline == null) return Array.Empty<ReviewMoment>();
-        var result = new List<ReviewMoment>();
-        var death = timeline.Plays.FirstOrDefault(p => p.Kind == "CHAMPION_KILL" && p.Victim == player.Id);
-        if (death != null) result.Add(new(death.Seconds, "First death", "Inspect the farm and XP around this moment. The event alone cannot establish the cause."));
-        var objective = timeline.Plays.FirstOrDefault(p => p.Kind == "ELITE_MONSTER_KILL" && p.Team == player.Team && (p.Actor == player.Id || p.Assists.Contains(player.Id)));
-        if (objective != null) result.Add(new(objective.Seconds, "Epic monster takedown", objective.Detail.Trim().Replace('_', ' ') + " · you are listed as killer or assistant."));
-        if (opponent != null)
-        {
-            var samples = timeline.Frames.Select(f => (f.Seconds, Lead: Difference(f.Players.FirstOrDefault(p => p.Id == player.Id)?.Gold, f.Players.FirstOrDefault(p => p.Id == opponent.Id)?.Gold))).ToArray();
-            var swings = samples.Zip(samples.Skip(1), (a, b) => (a, b, Change: Difference(b.Lead, a.Lead)))
-                .Where(s => s.Change.HasValue && s.b.Seconds > s.a.Seconds).OrderBy(s => s.Change).ToArray();
-            if (swings.FirstOrDefault() is var swing && swing.Change < 0)
-                result.Add(new(swing.b.Seconds, "Largest observed gold setback", $"{swing.Change:+0;-0;0} gold in your lead over {opponent.Champion}, between {swing.a.Seconds / 60:00}:{swing.a.Seconds % 60:00} and {swing.b.Seconds / 60:00}:{swing.b.Seconds % 60:00}. Compare the events in that interval."));
-        }
-        return result.OrderBy(p => p.Seconds).Take(3).ToArray();
-    }
+        => ContextAnalysis.Moments(match, player, opponent, timeline);
 }

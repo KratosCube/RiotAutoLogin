@@ -118,9 +118,9 @@ public partial class PerformanceView
     }
     private void Moment_Click(object sender, RoutedEventArgs e)
     {
-        if (((System.Windows.Controls.Button)sender).Tag is int seconds)
+        if (((System.Windows.Controls.Button)sender).Tag is ReviewMoment moment)
         {
-            Replay.Value = seconds; TimelineSection.BringIntoView();
+            ShowMomentContext(moment, true);
             EventWindow.SelectedIndex = 4; OnlyPlayer.IsChecked = true;
         }
     }
@@ -158,8 +158,7 @@ public partial class PerformanceView
         ResetPlayer.Visibility = player.Id == match.OwnId ? Visibility.Collapsed : Visibility.Visible;
         RoleFocus.Text = GameplayReview.Focus(match, player);
         GameplayCards.ItemsSource = GameplayReview.Cards(match, player, Opponent, _timeline);
-        ReviewMoments.ItemsSource = GameplayReview.Moments(match, player, Opponent, _timeline);
-        MomentsPanel.Visibility = ReviewMoments.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PrepareMomentContext(match, player);
         PhaseGrid.ItemsSource = GameplayReview.Phases(match, player, _timeline);
         ReviewNotes.ItemsSource = player.Id == match.OwnId ? MatchReview.Insights(match, _filtered) : Array.Empty<ReviewInsight>();
         _changingPlayer = true;
@@ -174,7 +173,7 @@ public partial class PerformanceView
         if (_fixture) return;
         var names = await PerformanceAssets.NamesAsync(match.Patch);
         if (!ReferenceEquals(_buildPlayer, player) || _lifetime.IsCancellationRequested || (Matches.SelectedItem as PerformanceMatch)?.Id != match.Id) return;
-        _catalog = names; WriteBuild(player); RenderEvents();
+        _catalog = names; WriteBuild(player); RenderEvents(); RenderMomentContext();
     }
     private string CatalogName(int id, string kind) => id == 0 ? "none" : _catalog.TryGetValue(kind + id, out var name) ? $"{name} ({id})" : id.ToString();
     private void WriteBuild(PerformancePlayer player)
@@ -266,6 +265,7 @@ public partial class PerformanceView
         foreach (var chart in TimeCharts)
             chart.SelectPoint(Array.FindLastIndex(chart.XValues, minute => minute * 60 <= Replay.Value + .001), false);
         var frame = frames.LastOrDefault(f => f.Seconds <= Replay.Value + .001);
+        _eventTimeline.CursorSeconds = Replay.Value; _eventTimeline.InvalidateVisual();
         GameTime.Text = Clock((int)Replay.Value);
         if (frame == null) { FrameStatus.Text = "No saved sample at this time."; return; }
         string Stats(PerformancePlayer? player)
@@ -280,20 +280,9 @@ public partial class PerformanceView
     }
     private void EventFilter_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing) RenderEvents(); }
     private void EventToggle_Changed(object sender, RoutedEventArgs e) { if (!_initializing) RenderEvents(); }
-    private void RenderEvents()
+    private EventRow FormatEvent(PerformanceMatch match, ReviewEvent p)
     {
-        if (Matches.SelectedItem is not PerformanceMatch match) return;
-        if (_timeline?.DetailVersion < 2 || _timeline == null)
-        {
-            Events.ItemsSource = (_timeline?.Events ?? new()).Select(e => new EventRow("", e, "Saved event"));
-            EventSummary.Text = "Complete match analysis to explore purchases, fights, objectives and wards."; return;
-        }
-        bool InWindow(ReviewEvent p) => EventWindow.SelectedIndex switch { 1 => p.Seconds < 900, 2 => p.Seconds >= 900 && p.Seconds < 1500, 3 => p.Seconds >= 1500, 4 => Math.Abs(p.Seconds - Replay.Value) <= 120, _ => true };
-        var plays = _timeline.Plays.Where(p => (EventKind.SelectedIndex <= 0 || p.Category == EventKind.SelectedItem?.ToString()) &&
-            (OnlyPlayer.IsChecked != true || Inspected is { } player && p.Involves(player.Id)) && InWindow(p)).ToArray();
-        string Name(int id) => match.Players.FirstOrDefault(p => p.Id == id)?.Champion ?? (id == 0 ? "Environment" : "Player " + id);
-        Events.ItemsSource = plays.Select(p =>
-        {
+        string Name(int id) => match.Players.FirstOrDefault(player => player.Id == id)?.Champion ?? (id == 0 ? "Environment" : "Player " + id);
             string action = p.Kind switch
             {
                 "CHAMPION_KILL" => $"{Name(p.Actor)} killed {Name(p.Victim)}",
@@ -308,7 +297,19 @@ public partial class PerformanceView
             };
             string assists = p.Assists.Count > 0 ? " · assists: " + string.Join(", ", p.Assists.Select(Name)) : "";
             return new EventRow(Clock(p.Seconds), action, p.Category + (p.Kind is "WARD_KILL" or "WARD_PLACED" ? " · " + p.Detail.Replace('_', ' ') : "") + assists);
-        }).ToArray();
+    }
+    private void RenderEvents()
+    {
+        if (Matches.SelectedItem is not PerformanceMatch match) return;
+        if (_timeline?.DetailVersion < 2 || _timeline == null)
+        {
+            Events.ItemsSource = (_timeline?.Events ?? new()).Select(e => new EventRow("", e, "Saved event"));
+            EventSummary.Text = "Complete match analysis to explore purchases, fights, objectives and wards."; return;
+        }
+        bool InWindow(ReviewEvent p) => EventWindow.SelectedIndex switch { 1 => p.Seconds < 900, 2 => p.Seconds >= 900 && p.Seconds < 1500, 3 => p.Seconds >= 1500, 4 => Math.Abs(p.Seconds - Replay.Value) <= 120, _ => true };
+        var plays = _timeline.Plays.Where(p => (EventKind.SelectedIndex <= 0 || p.Category == EventKind.SelectedItem?.ToString()) &&
+            (OnlyPlayer.IsChecked != true || Inspected is { } player && p.Involves(player.Id)) && InWindow(p)).ToArray();
+        Events.ItemsSource = plays.Select(p => FormatEvent(match, p)).ToArray();
         EventSummary.Text = $"{plays.Length} of {_timeline.Plays.Count} saved events · chronological · {(OnlyPlayer.IsChecked == true ? "includes selected player's kills, deaths and assists" : "all players")}";
     }
 }

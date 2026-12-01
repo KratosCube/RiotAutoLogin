@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Match history with clear Review/Back navigation, one Complete match analysis action, role-aware gameplay summaries and linked review moments, paired level/XP progress, chart readouts outside the plot, and native window resize/maximize. Saved analyses are reused; API requests remain explicit and cache-first.' }}
+            ${{ inputs.notes || 'Interactive event context: expandable event timeline, linked measured intervals, zoomed gold/CS/XP charts, before/after evidence, team and level swings, farming divergence and combat/objective sequences. Uses only saved timelines; no additional Riot API requests.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'

@@ -24,6 +24,9 @@ internal sealed class PerformanceChart : FrameworkElement
     internal double[] XValues { get; set; } = Array.Empty<double>();
     internal string[] Labels { get; set; } = Array.Empty<string>();
     internal ChartMarker[] Markers { get; set; } = Array.Empty<ChartMarker>();
+    internal double? HighlightStart { get; set; }
+    internal double? HighlightEnd { get; set; }
+    internal Rect? HighlightBounds { get; private set; }
     internal bool IncludeZero { get; set; } = true;
     internal bool Stepped { get; set; }
     internal double[] TickValues { get; set; } = Array.Empty<double>();
@@ -89,6 +92,7 @@ internal sealed class PerformanceChart : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
+        HighlightBounds = null;
         ReadoutText = ""; AutomationProperties.SetItemStatus(this, "");
         if (ActualWidth < 150 || ActualHeight < 120) return;
         Brush foreground = (Brush)FindResource("TextColorBrush"), muted = (Brush)FindResource("MutedTextBrush");
@@ -141,6 +145,12 @@ internal sealed class PerformanceChart : FrameworkElement
         dc.DrawLine(new Pen(_grid, 1.5), _plot.TopLeft, _plot.BottomLeft);
         if (Scale.Minimum < 0 && Scale.Maximum > 0) dc.DrawLine(new Pen(muted, 1.5), new Point(_plot.Left, Y(0)), new Point(_plot.Right, Y(0)));
         dc.PushClip(new RectangleGeometry(_plot));
+        if (HighlightStart is { } start && HighlightEnd is { } end && end >= _xMin && start <= _xMax)
+        {
+            HighlightBounds = new Rect(X(Math.Clamp(start, _xMin, _xMax)), _plot.Top,
+                Math.Max(1, X(Math.Clamp(end, _xMin, _xMax)) - X(Math.Clamp(start, _xMin, _xMax))), _plot.Height);
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(26, 244, 202, 105)), null, HighlightBounds.Value);
+        }
         void Series(double[] values, Brush color, bool dash)
         {
             var geometry = new StreamGeometry(); bool started = false; Point previous = new();

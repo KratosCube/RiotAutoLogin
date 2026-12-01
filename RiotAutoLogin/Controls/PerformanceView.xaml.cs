@@ -22,7 +22,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     private readonly PerformanceChart _lane = new() { Height = 250 }, _csLane = new() { Height = 250 }, _xpLane = new() { Height = 250 },
         _teamGold = new() { Height = 250 }, _teamLead = new() { Height = 250 },
         _level = new() { Height = 250, Stepped = true, TickValues = new double[] { 1, 3, 6, 9, 12, 15, 18 }, IncludeZero = false, FixedMinimum = 1, FixedMaximum = 18 }, _experience = new() { Height = 250 };
-    private PerformanceChart[] TimeCharts => new[] { _teamGold, _teamLead, _lane, _csLane, _xpLane, _level, _experience };
+    private PerformanceChart[] TimeCharts => new[] { _teamGold, _teamLead, _lane, _csLane, _xpLane, _level, _experience, _contextGold, _contextCs, _contextXp };
     private readonly RecommendationChart _intervals = new();
     private PerformanceHistory _history = new();
     private PerformanceMatch[] _filtered = Array.Empty<PerformanceMatch>(), _trendGames = Array.Empty<PerformanceMatch>();
@@ -76,6 +76,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         }
         _intervals.Selected += recommendation => { PickGrid.SelectedItem = recommendation; PickGrid.ScrollIntoView(recommendation); };
         SizeChanged += (_, _) => UpdateChartLayout();
+        InitializeMomentContext();
         _initializing = false; RefreshAccounts();
         UpdateWorkspace();
         Unloaded += (_, _) => _work?.Cancel();
