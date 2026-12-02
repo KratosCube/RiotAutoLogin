@@ -56,6 +56,8 @@ internal static class PerformanceUiChecks
         timer.Restart(); view.FlushLibrarySearch(); window.UpdateLayout();
         double searchMs = timer.Elapsed.TotalMilliseconds;
         Check(view.LibraryBuildCount == builds + 1 && matches.Items.Count == 2500, "The final debounced query must apply once and retain the correct full sample.");
+        view.FlushLibrarySearch();
+        Check(view.LibraryBuildCount == builds + 1, "Enter or a flush without a pending query must not rebuild unchanged history.");
         Check(openMs < 3000 && searchMs < 1500, "Large-history navigation must remain inside conservative CI responsiveness guards.");
         Directory.CreateDirectory("build");
         File.WriteAllText("build/performance-history-benchmark.json", System.Text.Json.JsonSerializer.Serialize(new { Games = 5000, OpenMs = openMs, SearchMs = searchMs, RealizedRows = VisualChildren(matches).OfType<DataGridRow>().Count(), ManagedBytes = GC.GetTotalMemory(false), WorkingSetBytes = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 }));

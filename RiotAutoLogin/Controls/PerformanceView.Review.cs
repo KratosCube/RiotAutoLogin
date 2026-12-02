@@ -26,8 +26,8 @@ public partial class PerformanceView
     {
         if (!_initializing && !_rendering) { _searchPending = true; _librarySearch.Stop(); _librarySearch.Start(); }
     }
-    internal void FlushLibrarySearch() { _librarySearch.Stop(); RenderLibrary(); }
-    private void Outcome_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_rendering) FlushLibrarySearch(); }
+    internal void FlushLibrarySearch() { _librarySearch.Stop(); if (_searchPending) RenderLibrary(); }
+    private void Outcome_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_rendering) RenderLibrary(); }
     internal int LibraryBuildCount { get; private set; }
     private void RenderLibrary()
     {
