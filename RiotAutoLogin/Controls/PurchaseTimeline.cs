@@ -32,9 +32,9 @@ internal sealed class PurchaseTimeline : FrameworkElement
     private readonly List<Hit> _hits = new();
     private readonly Dictionary<int, ImageSource> _images = new();
     private int _imageRevision;
-    private readonly record struct Key(Size Size, double Dpi, string Culture, Brush Text, Brush Muted, ItemChange[] Entries,
+    private readonly record struct SceneKey(Size Size, double Dpi, string Culture, Brush Text, Brush Muted, ItemChange[] Entries,
         int Player, int? Opponent, int Duration, string PlayerName, string OpponentName, ImageSource? PlayerImage, ImageSource? OpponentImage, int Revision, ItemChange? Selected);
-    private Key? _key;
+    private SceneKey? _key;
     private DrawingGroup? _scene;
     private Point? _hover;
     private int _hoverIndex = -1;
@@ -74,19 +74,21 @@ internal sealed class PurchaseTimeline : FrameworkElement
         if (ActualWidth < 220) return;
         var text = (Brush)FindResource("TextColorBrush"); var muted = (Brush)FindResource("MutedTextBrush");
         FormattedText Text(string value, Brush brush, int size = 10) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        var key = new Key(RenderSize, VisualTreeHelper.GetDpi(this).PixelsPerDip, CultureInfo.CurrentCulture.Name, text, muted, Entries, PlayerId, OpponentId, Duration, PlayerName, OpponentName, PlayerPortrait, OpponentPortrait, _imageRevision, SelectedEntry);
+        var key = new SceneKey(RenderSize, VisualTreeHelper.GetDpi(this).PixelsPerDip, CultureInfo.CurrentCulture.Name, text, muted, Entries, PlayerId, OpponentId, Duration, PlayerName, OpponentName, PlayerPortrait, OpponentPortrait, _imageRevision, SelectedEntry);
         if (_scene == null || key != _key) { _key = key; _scene = new(); _hits.Clear(); using (var scene = _scene.Open()) DrawScene(scene); SceneBuildCount++; }
         dc.DrawDrawing(_scene);
         double cursor = PlotBounds.Left + Math.Clamp(CursorSeconds / Math.Max(1, Duration), 0, 1) * PlotBounds.Width;
         dc.DrawLine(new Pen(text, 1) { DashStyle = DashStyles.Dash }, new Point(cursor, PlotBounds.Top), new Point(cursor, PlotBounds.Bottom));
         var hovered = _hover is { } p ? _hits.FirstOrDefault(h => h.Bounds.Contains(p)) : null;
-        var entry = hovered?.Entries.FirstOrDefault(e => e == SelectedEntry) ?? hovered?.Entries.FirstOrDefault() ?? SelectedEntry;
+        var active = hovered ?? (SelectedEntry == null ? null : _hits.FirstOrDefault(h => h.Entries.Contains(SelectedEntry)));
+        var entry = active?.Entries.FirstOrDefault(e => e == SelectedEntry) ?? active?.Entries.FirstOrDefault() ?? SelectedEntry;
         string detail = entry == null ? "+ bought   − sold   ↶ undo   × used/replaced" :
             $"{Clock(entry.Seconds)} · {(entry.PlayerId == PlayerId ? PlayerName : OpponentName)} · {entry.Action}: " +
             (entry.Kind == "ITEM_UNDO" ? $"{Name(entry.BeforeItem)} → {Name(entry.Item)}" : entry.Item > 0 ? Name(entry.Item) : "unknown item");
         var label = Text(detail, text, 11); label.MaxTextWidth = Math.Max(50, ActualWidth - 4); label.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(label, new Point(2, 200));
-        string guide = hovered?.Entries.Length > 1 ? $"{hovered.Entries.Length} changes in this stack · click to cycle · arrows browse all changes" : "Changes share the same time axis · click icons or use arrow keys · this is history, not inventory";
+        int position = active == null ? 0 : Math.Max(0, Array.IndexOf(active.Entries, entry));
+        string guide = active?.Entries.Length > 1 ? $"{position + 1}/{active.Entries.Length} changes · click to cycle · arrows browse all changes" : "Changes share the same time axis · click icons or use arrow keys · this is history, not inventory";
         var help = Text(guide, muted); help.MaxTextWidth = Math.Max(50, ActualWidth - 4); help.Trimming = TextTrimming.CharacterEllipsis; dc.DrawText(help, new Point(2, 223));
         AutomationProperties.SetItemStatus(this, detail + ". " + guide);
     }
