@@ -23,9 +23,15 @@ public sealed class ChampionPortrait : Border
     internal bool HasImage => _image.Source != null;
     internal ImageSource? PortraitSource => _image.Source;
 
+    static ChampionPortrait()
+    {
+        // Metadata defaults let DataTemplate dimensions win over constructor local values.
+        WidthProperty.OverrideMetadata(typeof(ChampionPortrait), new FrameworkPropertyMetadata(32.0));
+        HeightProperty.OverrideMetadata(typeof(ChampionPortrait), new FrameworkPropertyMetadata(32.0));
+    }
     public ChampionPortrait()
     {
-        Width = Height = 32; CornerRadius = new CornerRadius(6);
+        CornerRadius = new CornerRadius(6);
         Background = new SolidColorBrush(Color.FromRgb(28, 43, 58));
         BorderBrush = new SolidColorBrush(Color.FromRgb(56, 76, 96)); BorderThickness = new Thickness(1);
         var grid = new Grid(); grid.Children.Add(_fallback); grid.Children.Add(_image); Child = grid;

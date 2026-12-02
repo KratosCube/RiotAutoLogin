@@ -27,9 +27,15 @@ public sealed class PerformanceAssetIcon : Border
     internal bool HasImage => _image.Source != null;
     internal ImageSource? AssetSource => _image.Source;
 
+    static PerformanceAssetIcon()
+    {
+        // Metadata defaults let DataTemplate dimensions win over constructor local values.
+        WidthProperty.OverrideMetadata(typeof(PerformanceAssetIcon), new FrameworkPropertyMetadata(32.0));
+        HeightProperty.OverrideMetadata(typeof(PerformanceAssetIcon), new FrameworkPropertyMetadata(32.0));
+    }
     public PerformanceAssetIcon()
     {
-        Width = Height = 32; CornerRadius = new CornerRadius(6);
+        CornerRadius = new CornerRadius(6);
         Background = new SolidColorBrush(Color.FromRgb(28, 43, 58));
         BorderBrush = new SolidColorBrush(Color.FromRgb(56, 76, 96)); BorderThickness = new Thickness(1);
         var grid = new Grid(); grid.Children.Add(_fallback); grid.Children.Add(_image); Child = grid;

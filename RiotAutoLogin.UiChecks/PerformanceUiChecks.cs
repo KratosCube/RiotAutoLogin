@@ -267,7 +267,15 @@ internal static class PerformanceUiChecks
             var bars = Field<ItemsControl>(field); bars.BringIntoView(); window.UpdateLayout();
             Check(bars.Items.Count == 10, "Every metric panel must include both teams.");
             var tracks = VisualChildren(bars).OfType<System.Windows.Controls.ProgressBar>().ToArray();
-            Check(VisualChildren(bars).OfType<ChampionPortrait>().Count(p => p.HasImage) == 10, "All-player comparison bars must have matching champion portraits.");
+            var rowPortraits = VisualChildren(bars).OfType<ChampionPortrait>().ToArray();
+            Check(rowPortraits.Count(p => p.HasImage) == 10 && rowPortraits.All(p => p.ActualWidth == 20 && p.ActualHeight == 20), "All-player portraits must load and respect compact DataTemplate dimensions.");
+            foreach (var portrait in rowPortraits)
+            {
+                var rowGrid = (Grid)System.Windows.Media.VisualTreeHelper.GetParent(portrait);
+                var label = rowGrid.Children.OfType<TextBlock>().First(t => Grid.GetColumn(t) == 1);
+                Check(portrait.TranslatePoint(new Point(portrait.ActualWidth, 0), bars).X + 1 <= label.TranslatePoint(new Point(), bars).X,
+                    "Champion artwork must not overlap player metric labels at minimum width.");
+            }
             Check(tracks.Length == 10 && tracks.All(bar => bar.ActualWidth > 80 && bar.Value > 0 && bar.Maximum >= bar.Value), "Small comparison bars must have visible shared tracks at minimum width.");
         }
         Field<ItemsControl>("PlayerBars").BringIntoView(); window.UpdateLayout();
