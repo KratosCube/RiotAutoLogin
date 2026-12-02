@@ -50,9 +50,9 @@ internal static class InteractionPerformanceChecks
                 var timer = Stopwatch.StartNew(); window.Width = 800 + i * 7; Flush(); samples[i] = timer.Elapsed.TotalMilliseconds;
             }
             allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
-            Check(charts.Skip(3).Select((c, i) => c.SceneBuildCount == before[i + 3]).All(v => v), "Resizing must not rebuild any warmed off-screen chart scene.");
+            Check(charts.Skip(3).Select((c, i) => c.SceneBuildCount == before[i + 3]).All(v => v), "Resizing must not rebuild any warmed off-screen chart scene. " + string.Join("; ", charts.Select((c, i) => $"{i}: {before[i]}->{c.SceneBuildCount}")));
             scroll.ScrollToBottom(); Flush();
-            Check(charts[^1].SceneBuildCount > before[^1] && charts[^1].PlotBounds.Width > 600, "Scrolling back to a skipped chart must rebuild it at the exact current viewport width.");
+            Check(charts[^1].SceneBuildCount > before[^1] && charts[^1].PlotBounds.Width > 600, "Scrolling back to a skipped chart must rebuild it at the exact current viewport width. " + $"builds {before[^1]}->{charts[^1].SceneBuildCount}, plot {charts[^1].PlotBounds}, size {charts[^1].RenderSize}, offset {scroll.VerticalOffset}");
             var exact = Pixels(Draw(charts[^1].DrawTo));
             Check(exact.SequenceEqual(Pixels(Draw(charts[^1].DrawTo, true))), "Revealed chart scenes must remain pixel-equivalent after viewport resize suppression.");
             Array.Sort(samples);

@@ -77,8 +77,10 @@ internal sealed class PerformanceChart : FrameworkElement
         Height = 282; MinWidth = 240; Focusable = true; ClipToBounds = true;
         AutomationProperties.SetName(this, "Interactive performance chart");
         AutomationProperties.SetHelpText(this, "Move over a point for exact values. Use Left and Right keys; Enter opens a game when available.");
-        MouseMove += (_, e) => { var p = e.GetPosition(this); int index = ContainsSample(p) ? Nearest(p.X) : -1; if (_hover != index) InspectPoint(index); };
-        MouseLeave += (_, _) => InspectPoint(-1);
+        void LeaveHover() { if (_hover >= 0) { _hover = -1; InvalidateVisual(); } }
+        // Retain the last inspected observation across scrolling and mouse leave.
+        MouseMove += (_, e) => { var p = e.GetPosition(this); if (ContainsSample(p)) { int index = Nearest(p.X); if (_hover != index) InspectPoint(index); } else LeaveHover(); };
+        MouseLeave += (_, _) => LeaveHover();
         MouseLeftButtonDown += (_, e) => { if (ChooseAt(e.GetPosition(this))) e.Handled = true; };
         KeyDown += (_, e) =>
         {

@@ -164,11 +164,14 @@ internal static class PerformanceUiChecks
         Check(bounds[3].Top > bounds[0].Bottom && Math.Abs(bounds[3].Top - bounds[5].Top) < 1, "The remaining metrics must form a second aligned row.");
         trendCharts[1].InspectPoint(7); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-hover-preview.png");
+        Check(trendCharts.Take(3).All(c => c.ReadoutBounds.Top > c.PlotBounds.Bottom && c.ReadoutText.Length > 0), "Visible chart footers must remain outside plotted data.");
+        trendCharts[1].RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = UIElement.MouseLeaveEvent });
+        Check(trendCharts.All(c => c.SelectedIndex == 7), "Mouse leave must preserve the shared observation for comparison across scrolling.");
         // Off-screen scenes intentionally defer drawing. Reveal the second row to
         // verify its exact synchronized footer, including viewport re-entry.
         trendCharts[3].BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-hover-secondary-preview.png");
-        Check(trendCharts.All(c => c.ReadoutBounds.Top > c.PlotBounds.Bottom && c.ReadoutText.Length > 0), "Inspected values must occupy a reserved footer outside every chart's plotted data, including after scrolling to the deferred row.");
+        Check(trendCharts.Skip(3).All(c => c.ReadoutBounds.Top > c.PlotBounds.Bottom && c.ReadoutText.Length > 0), "Deferred chart footers must appear outside plotted data on viewport re-entry. " + string.Join("; ", trendCharts.Select((c, i) => $"{i}: selected {c.SelectedIndex}, footer {c.ReadoutText.Length}, bounds {c.ReadoutBounds.Top}/{c.PlotBounds.Bottom}")));
         Check(trendCharts.All(c => c.SelectedIndex == 7), "Hovering a metric must inspect the same game across all six charts.");
         var results = Chart("WinTrendHost"); results.BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-form-results-preview.png");
@@ -265,7 +268,7 @@ internal static class PerformanceUiChecks
             Check(bars.Items.Count == 10, "Every metric panel must include both teams.");
             var tracks = VisualChildren(bars).OfType<System.Windows.Controls.ProgressBar>().ToArray();
             Check(VisualChildren(bars).OfType<ChampionPortrait>().Count(p => p.HasImage) == 10, "All-player comparison bars must have matching champion portraits.");
-            Check(tracks.Length == 10 && tracks.All(bar => bar.ActualWidth > 65 && bar.Value > 0 && bar.Maximum >= bar.Value), "Small comparison bars must have visible shared tracks at minimum width.");
+            Check(tracks.Length == 10 && tracks.All(bar => bar.ActualWidth > 80 && bar.Value > 0 && bar.Maximum >= bar.Value), "Small comparison bars must have visible shared tracks at minimum width.");
         }
         Field<ItemsControl>("PlayerBars").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-players-preview.png");
