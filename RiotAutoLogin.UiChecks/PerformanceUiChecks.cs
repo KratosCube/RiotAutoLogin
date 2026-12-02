@@ -266,7 +266,9 @@ internal static class PerformanceUiChecks
         Field<ComboBox>("EventWindow").SelectedIndex = 3;
         Check(Field<ListBox>("Events").Items.Count == 0, "Late-game filters cannot include early kills.");
         Field<ComboBox>("EventWindow").SelectedIndex = 0; Field<ComboBox>("EventKind").SelectedItem = "Items";
-        Check(Field<ListBox>("Events").Items.Count == 3, "Purchases, sales and undo events must remain available on the flat page.");
+        var itemRows = Field<ListBox>("Events").Items.Cast<object>().Select(e => e.ToString() ?? "").ToArray();
+        Check(itemRows.Length == 7 && itemRows.Any(e => e.Contains("bought", StringComparison.Ordinal)) && itemRows.Any(e => e.Contains("sold", StringComparison.Ordinal)) && itemRows.Any(e => e.Contains("undid", StringComparison.Ordinal)),
+            "All recorded purchases, sales and undo events must remain available on the flat page after adding starting-item fixtures.");
         Field<ListBox>("Events").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-events-preview.png");
         Field<System.Windows.Controls.TextBox>("MatchSearch").Text = "Ahri"; view.FlushLibrarySearch();

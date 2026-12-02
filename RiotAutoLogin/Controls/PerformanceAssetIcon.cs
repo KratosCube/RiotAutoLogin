@@ -43,7 +43,8 @@ public sealed class PerformanceAssetIcon : Border
         var key = (Patch: Patch ?? "", Kind: Kind ?? "", Id: AssetId);
         _image.Source = null; _fallback.Visibility = Visibility.Visible;
         _fallback.Text = key.Id > 0 ? key.Id.ToString() : "—"; _fallback.FontSize = 9;
-        System.Windows.Automation.AutomationProperties.SetName(this, key.Kind + " " + key.Id);
+        if (!System.Windows.Data.BindingOperations.IsDataBound(this, System.Windows.Automation.AutomationProperties.NameProperty))
+            System.Windows.Automation.AutomationProperties.SetName(this, key.Kind + " " + key.Id);
         if (!IsLoaded || !IsVisible || key.Id <= 0) return;
         var image = await LoadImage(key.Patch, key.Kind, key.Id).ConfigureAwait(false);
         // Always marshal explicitly: callers outside a dispatcher callback may have no synchronization context.
