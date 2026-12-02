@@ -37,7 +37,7 @@ internal static class InteractionPerformanceChecks
         foreach (var chart in charts) stack.Children.Add(chart);
         var scroll = new System.Windows.Controls.ScrollViewer { Content = stack, VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled };
         var window = new Window { Width = 900, Height = 500, Content = scroll, ShowInTaskbar = false, WindowStyle = WindowStyle.ToolWindow };
-        void Flush() { window.UpdateLayout(); window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle); }
+        void Flush() { window.UpdateLayout(); window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background); }
         try
         {
             window.Show(); Flush();
