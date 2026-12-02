@@ -43,7 +43,16 @@ public sealed class MatchEventIcon : System.Windows.Controls.Image
                 Shape("M5,5 L12,8 18,5 25,8 22,14 27,18 25,24 18,27 10,23 13,18 7,14Z M8,12 L3,15 7,19 12,17Z", gold);
                 Shape("M16,12 L21,11 19,15Z M20,20 L25,19 23,22Z", dark);
             }
-            else if (kind is "Baron" or "Herald" or "Atakhan" or "Void grubs")
+            else if (kind == "Void grubs")
+            {
+                foreach (var center in new[] { new Point(9,12), new Point(23,12), new Point(16,23) })
+                {
+                    dc.DrawEllipse(purple, null, center, 5,7);
+                    dc.DrawEllipse(dark, null, new Point(center.X, center.Y - 1), 2,3);
+                    dc.DrawEllipse(gold, null, new Point(center.X, center.Y - 2), 1,1);
+                }
+            }
+            else if (kind is "Baron" or "Herald" or "Atakhan")
             {
                 var tone = kind == "Atakhan" ? Color(220,121,112) : purple;
                 Shape("M5,5 L12,10 16,7 20,10 27,5 25,18 22,25 16,28 10,25 7,18Z", tone);

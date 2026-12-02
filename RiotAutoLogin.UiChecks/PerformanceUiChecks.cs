@@ -163,8 +163,12 @@ internal static class PerformanceUiChecks
         Check(bounds.Take(3).All(b => b.Bottom <= overview.ActualHeight + 1), "The first chart row must retain bottom axes at minimum window size.");
         Check(bounds[3].Top > bounds[0].Bottom && Math.Abs(bounds[3].Top - bounds[5].Top) < 1, "The remaining metrics must form a second aligned row.");
         trendCharts[1].InspectPoint(7); window.UpdateLayout();
-        Check(trendCharts.All(c => c.ReadoutBounds.Top > c.PlotBounds.Bottom && c.ReadoutText.Length > 0), "Inspected values must occupy a reserved footer outside every chart's plotted data.");
         AccountGridChecks.Capture(window, "performance-hover-preview.png");
+        // Off-screen scenes intentionally defer drawing. Reveal the second row to
+        // verify its exact synchronized footer, including viewport re-entry.
+        trendCharts[3].BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-hover-secondary-preview.png");
+        Check(trendCharts.All(c => c.ReadoutBounds.Top > c.PlotBounds.Bottom && c.ReadoutText.Length > 0), "Inspected values must occupy a reserved footer outside every chart's plotted data, including after scrolling to the deferred row.");
         Check(trendCharts.All(c => c.SelectedIndex == 7), "Hovering a metric must inspect the same game across all six charts.");
         var results = Chart("WinTrendHost"); results.BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-form-results-preview.png");
