@@ -14,6 +14,7 @@ namespace RiotAutoLogin.Controls;
 // chronological context list; dense rows never create thousands of UI elements.
 internal sealed class EventTimeline : FrameworkElement
 {
+    private readonly DrawingViewport _viewport;
     internal ReviewEvent[] Events { get; set; } = Array.Empty<ReviewEvent>();
     internal ReviewMoment[] Moments { get; set; } = Array.Empty<ReviewMoment>();
     internal int Duration { get; set; } = 1;
@@ -45,6 +46,7 @@ internal sealed class EventTimeline : FrameworkElement
     private static readonly string[] Rows = { "Highlights", "Fights", "Objectives", "Vision", "Build / skills" };
     internal EventTimeline()
     {
+        _viewport = new DrawingViewport(this);
         Height = 248; MinWidth = 280; Focusable = true; ClipToBounds = true;
         AutomationProperties.SetName(this, "Match event timeline with highlighted analysis intervals");
         AutomationProperties.SetHelpText(this, "Click a highlight or event cluster to inspect its context. Left/Right moves between recorded event times; Enter opens context. Details stay below the timeline.");
@@ -91,7 +93,7 @@ internal sealed class EventTimeline : FrameworkElement
     }
     protected override void OnRender(DrawingContext dc)
     {
-        base.OnRender(dc); DrawTo(dc);
+        base.OnRender(dc); if (_scene == null || _viewport.CanDraw()) DrawTo(dc);
     }
     internal void DrawTo(DrawingContext dc, bool rebuildScene = false)
     {

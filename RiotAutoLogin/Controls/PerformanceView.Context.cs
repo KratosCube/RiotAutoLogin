@@ -15,7 +15,7 @@ public partial class PerformanceView
     private ReviewMoment? _selectedContextMoment;
     private string _contextIdentity = "";
     private bool _changingContext;
-    private sealed record ContextEventRow(int Seconds, string Clock, string Title, string Detail, string Importance, string Timing, string Color)
+    private sealed record ContextEventRow(int Seconds, string Clock, string Title, string Detail, string Importance, string Timing, string Color, EventRow Visual)
     {
         public string ImportanceColor => Importance == "KEY EVENT" ? "#F4CA69" : Color;
     }
@@ -116,7 +116,7 @@ public partial class PerformanceView
             string timing = p.Seconds < moment.StartSeconds ? "Before" : p.Seconds > moment.EndSeconds ? "After" : "In interval";
             string side = p.Team == 100 ? "Blue" : p.Team == 200 ? "Red" : "";
             return new ContextEventRow(p.Seconds, row.Clock, row.Title, side + (side.Length > 0 ? " · " : "") + row.Detail,
-                important ? "KEY EVENT" : p.Category.ToUpperInvariant(), timing, p.Team == 100 ? "#5AC1F4" : p.Team == 200 ? "#F2A585" : "#A7B7CA");
+                important ? "KEY EVENT" : p.Category.ToUpperInvariant(), timing, p.Team == 100 ? "#5AC1F4" : p.Team == 200 ? "#F2A585" : "#A7B7CA", row);
         }).ToArray();
         ContextEventCount.Text = events.Length == 0 ? "No saved events match this time range and filter. Try All players / All categories." :
             $"{events.Length} events · chronological · KEY EVENT marks player/opponent combat or major objectives. Ward events describe time, not map proximity.";

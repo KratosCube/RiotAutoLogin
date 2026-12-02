@@ -17,6 +17,7 @@ internal sealed record ChartMarker(double X, string Label);
 // changes draw only an overlay. Raw samples remain intact for exact inspection.
 internal sealed class PerformanceChart : FrameworkElement
 {
+    private readonly DrawingViewport _viewport;
     internal string PrimaryChampion { get; set; } = "";
     internal string SecondaryChampion { get; set; } = "";
     internal ImageSource? PrimaryPortrait { get; set; }
@@ -72,6 +73,7 @@ internal sealed class PerformanceChart : FrameworkElement
     private readonly Brush _minor = new SolidColorBrush(Color.FromRgb(32, 47, 64));
     internal PerformanceChart()
     {
+        _viewport = new DrawingViewport(this);
         Height = 282; MinWidth = 240; Focusable = true; ClipToBounds = true;
         AutomationProperties.SetName(this, "Interactive performance chart");
         AutomationProperties.SetHelpText(this, "Move over a point for exact values. Use Left and Right keys; Enter opens a game when available.");
@@ -126,7 +128,7 @@ internal sealed class PerformanceChart : FrameworkElement
     }
     protected override void OnRender(DrawingContext dc)
     {
-        base.OnRender(dc); DrawTo(dc);
+        base.OnRender(dc); if (_scene == null || _viewport.CanDraw()) DrawTo(dc);
     }
     // Also used by the offline performance harness to compare retained and cold draws.
     internal void DrawTo(DrawingContext dc, bool rebuildScene = false)

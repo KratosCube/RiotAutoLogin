@@ -49,7 +49,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         Period.ItemsSource = new[] { new Option("Last 7 days", 7), new Option("Last 30 days", 30), new Option("Last 90 days", 90), new Option("Last 365 days", 365) };
         Period.DisplayMemberPath = "Label"; Period.SelectedIndex = 1;
         MatchOutcome.ItemsSource = new[] { "All results", "Wins", "Losses" }; MatchOutcome.SelectedIndex = 0;
-        EventKind.ItemsSource = new[] { "All events", "Combat", "Objectives", "Items", "Vision", "Skills" }; EventKind.SelectedIndex = 0;
+        EventKind.ItemsSource = new[] { "All events", "Combat", "Objectives", "Items", "Vision", "Skills", "Key events" }; EventKind.SelectedItem = "Key events";
         EventWindow.ItemsSource = new[] { "Whole game", "Early · 0–15", "Mid · 15–25", "Late · 25+", "Cursor ±2 min" }; EventWindow.SelectedIndex = 0;
         PickQueue.ItemsSource = new[] { new Option("Solo / Duo", 420), new Option("Flex", 440), new Option("Normal Draft", 400), new Option("Quickplay", 490), new Option("Ranked 5s", 710) }; PickQueue.SelectedIndex = 0;
         PickRole.ItemsSource = new[] { "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" }; PickRole.SelectedIndex = 2;
@@ -91,9 +91,11 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
 
     private void UpdateChartLayout()
     {
-        double chartHeight = Math.Clamp(210 + (ActualHeight - 580) * .25, 210, 280);
-        foreach (var chart in _overviewCharts) chart.Height = chartHeight;
-        foreach (var chart in TimeCharts) chart.Height = Math.Clamp(250 + (ActualWidth - 900) * .12, 250, 330);
+        // Stable height bands avoid relaying out the entire review stack for every resize pixel.
+        double chartHeight = ActualHeight >= 820 ? 270 : ActualHeight >= 700 ? 240 : 210;
+        foreach (var chart in _overviewCharts) if (chart.Height != chartHeight) chart.Height = chartHeight;
+        double reviewHeight = ActualWidth >= 1250 ? 310 : ActualWidth >= 1050 ? 280 : 250;
+        foreach (var chart in TimeCharts) if (chart.Height != reviewHeight) chart.Height = reviewHeight;
         // Scoreboards contain six columns: stack them when each half would clip.
         TeamGrid.Columns = ActualWidth >= 850 ? 2 : 1;
         DetailedGrid.Columns = ActualWidth >= 850 ? 2 : 1;

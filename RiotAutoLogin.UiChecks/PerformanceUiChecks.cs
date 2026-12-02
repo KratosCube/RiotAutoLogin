@@ -25,8 +25,16 @@ internal static class PerformanceUiChecks
         var previousAssets = PerformanceAssetIcon.LoadImage;
         PerformanceAssetIcon.LoadImage = (patch, kind, id) => Task.FromResult(FixtureAsset(kind, id));
         ChampionPortrait.LoadImage = name => Task.FromResult(FixturePortrait(name));
-        try { RunCore(window, tabs); MeasureLargeHistory(window, (PerformanceView)((ContentControl)window.FindName("performanceHost")).Content); InteractionPerformanceChecks.Run(); CheckPortraitRecycling(); }
+        try { CheckEventSymbols(); RunCore(window, tabs); MeasureLargeHistory(window, (PerformanceView)((ContentControl)window.FindName("performanceHost")).Content); InteractionPerformanceChecks.Run(); CheckPortraitRecycling(); }
         finally { ChampionPortrait.LoadImage = previousLoader; PerformanceAssetIcon.LoadImage = previousAssets; }
+    }
+    private static void CheckEventSymbols()
+    {
+        var codes = new[] { "DRAGON", "BARON_NASHOR", "RIFTHERALD", "HORDE", "ATAKHAN", "BUILDING_KILL TOP_LANE TOWER_BUILDING", "BUILDING_KILL INHIBITOR_BUILDING", "WARD_KILL", "SKILL_LEVEL_UP", "CHAMPION_KILL" };
+        var icons = codes.Select(code => new MatchEventIcon { Code = code }).ToArray();
+        Check(icons.Select(i => i.IconKind).Distinct().Count() == codes.Length && icons.All(i => i.Source.IsFrozen), "Objective and event illustrations must have distinct cached frozen artwork.");
+        Check(ReferenceEquals(icons[0].Source, new MatchEventIcon { Code = "ELITE_MONSTER_KILL DRAGON INFERNAL" }.Source), "Objective illustrations must reuse one drawing across virtualized event rows.");
+        Check(new MatchEventIcon { Code = "NEW_UNKNOWN_EVENT" }.IconKind == "Event", "Unknown saved events must retain a neutral fallback rather than pretending to be an objective.");
     }
     private static void MeasureLargeHistory(MainWindow window, PerformanceView view)
     {
@@ -220,6 +228,20 @@ internal static class PerformanceUiChecks
         Check(selectedPurchase != null && Field<System.Windows.Controls.Slider>("Replay").Value == selectedPurchase.Seconds, "Choosing an item change must seek all match charts to its recorded timestamp.");
         purchases.ChooseAt(new Point(purchaseHit.Left + 18, purchaseHit.Top + 22)); window.UpdateLayout();
         Check(purchases.SelectedEntry != selectedPurchase, "Stacked starting items must remain individually browsable rather than being silently dropped.");
+        Check(purchases.Entries.All(e => e.Kind == "ITEM_PURCHASED") && Field<ItemsControl>("PurchasePlayerItems").Items.Count >= 3,
+            "The default axis must separate purchases from removals and expose every starting item in its expanded time window.");
+        Field<ComboBox>("PurchaseMode").SelectedIndex = 1;
+        Check(purchases.Entries.Any(e => e.Kind == "ITEM_SOLD") && purchases.Entries.Any(e => e.Kind == "ITEM_UNDO"), "All item changes must restore sales and undo without losing duplicates.");
+        Field<System.Windows.Controls.Button>("PurchaseNext").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(purchases.FocusStart == 120 && purchases.FocusEnd == 240, "Purchase-window navigation must use the same two-minute interval for both players.");
+        Field<System.Windows.Controls.Button>("PurchasePrevious").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        window.UpdateLayout();
+        var purchaseCard = VisualChildren(Field<ItemsControl>("PurchasePlayerItems")).OfType<System.Windows.Controls.Button>().First();
+        purchaseCard.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(purchases.SelectedEntry != null && Field<System.Windows.Controls.Slider>("Replay").Value == purchases.SelectedEntry.Seconds, "Expanded purchase cards must select the exact original transaction and synchronize the charts.");
+        Field<ComboBox>("PurchaseMode").SelectedIndex = 0;
+        Field<FrameworkElement>("PurchaseWindowPanel").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-purchase-window-preview.png");
         string[] lanes = { "LaneHost", "CsLaneHost", "XpLaneHost" };
         Field<ContentControl>("LaneHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-lane-preview.png");
@@ -238,7 +260,8 @@ internal static class PerformanceUiChecks
             var bars = Field<ItemsControl>(field); bars.BringIntoView(); window.UpdateLayout();
             Check(bars.Items.Count == 10, "Every metric panel must include both teams.");
             var tracks = VisualChildren(bars).OfType<System.Windows.Controls.ProgressBar>().ToArray();
-            Check(tracks.Length == 10 && tracks.All(bar => bar.ActualWidth > 80 && bar.Value > 0 && bar.Maximum >= bar.Value), "Small comparison bars must have visible shared tracks at minimum width.");
+            Check(VisualChildren(bars).OfType<ChampionPortrait>().Count(p => p.HasImage) == 10, "All-player comparison bars must have matching champion portraits.");
+            Check(tracks.Length == 10 && tracks.All(bar => bar.ActualWidth > 65 && bar.Value > 0 && bar.Maximum >= bar.Value), "Small comparison bars must have visible shared tracks at minimum width.");
         }
         Field<ItemsControl>("PlayerBars").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-players-preview.png");
@@ -261,6 +284,11 @@ internal static class PerformanceUiChecks
         Check(Field<Expander>("MomentExplorer").IsExpanded && Field<TextBlock>("ContextTitle").Text.Length > 0, "Clicking a moment must reveal its event sequence and measured evidence.");
         Field<ComboBox>("EventWindow").SelectedIndex = 0;
         Field<ComboBox>("ReviewPlayer").SelectedIndex = 0;
+        Field<ComboBox>("EventKind").SelectedItem = "Key events"; Field<System.Windows.Controls.CheckBox>("OnlyPlayer").IsChecked = false;
+        Field<ListBox>("Events").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-objective-events-preview.png");
+        Check(VisualChildren(Field<ListBox>("Events")).OfType<MatchEventIcon>().Any(i => i.IconKind == "Dragon") && VisualChildren(Field<ListBox>("Events")).OfType<ChampionPortrait>().Any(i => i.HasImage),
+            "The key event feed must show recognizable objective symbols and the acting champions.");
         Field<ComboBox>("EventKind").SelectedItem = "Combat"; Field<System.Windows.Controls.CheckBox>("OnlyPlayer").IsChecked = true;
         Check(Field<ListBox>("Events").Items.Count == 2, "Player combat filters must include deaths and assists.");
         Field<ComboBox>("EventWindow").SelectedIndex = 3;
@@ -271,6 +299,10 @@ internal static class PerformanceUiChecks
             "All recorded purchases, sales and undo events must remain available on the flat page after adding starting-item fixtures.");
         Field<ListBox>("Events").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-events-preview.png");
+        Check(VisualChildren(Field<ListBox>("Events")).OfType<PerformanceAssetIcon>().Any(i => i.HasImage), "Item event rows must use cached item artwork.");
+        var fullEventButton = VisualChildren(Field<ListBox>("Events")).OfType<System.Windows.Controls.Button>().First();
+        fullEventButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(Field<System.Windows.Controls.Slider>("Replay").Value == (int)fullEventButton.Tag.GetType().GetProperty("Seconds")!.GetValue(fullEventButton.Tag)!, "Event cards must seek their exact recorded timestamp after icon loading.");
         Field<System.Windows.Controls.TextBox>("MatchSearch").Text = "Ahri"; view.FlushLibrarySearch();
         Check(matches.Items.Count == 10, "The history must search imported champions locally.");
         matches.SelectedIndex = 0; string filteredMatch = ((PerformanceMatch)matches.SelectedItem).Id;

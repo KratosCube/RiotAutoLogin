@@ -13,7 +13,23 @@ public partial class PerformanceView
 {
     private sealed record PlayerChoice(PerformancePlayer? Player, string Label);
     private sealed record BarRow(PerformancePlayer Player, string Label, string FullLabel, double Value, double Maximum, string Color);
-    private sealed record EventRow(string Clock, string Title, string Detail);
+    private sealed record EventRow(string Clock, string Title, string Detail)
+    {
+        public int? Seconds { get; init; }
+        public string Champion { get; init; } = "";
+        public string Victim { get; init; } = "";
+        public string Patch { get; init; } = "";
+        public int Item { get; init; }
+        public string Symbol { get; init; } = "";
+        public string Category { get; init; } = "";
+        public string Color { get; init; } = "#A7B7CA";
+        public Visibility ChampionVisibility => Champion.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility VictimVisibility => Victim.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility ItemVisibility => Item > 0 ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility SymbolVisibility => Item > 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+    private (PerformanceMatch Match, PerformanceTimeline Timeline, Dictionary<string, string> Catalog, int Count)? _eventIdentity;
+    private Dictionary<ReviewEvent, EventRow> _formattedEvents = new();
     private bool _changingPlayer, _searchPending;
     private readonly System.Windows.Threading.DispatcherTimer _librarySearch = new(System.Windows.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(140) };
     private Dictionary<string, string> _catalog = new();
@@ -314,7 +330,18 @@ public partial class PerformanceView
                 _ => $"{(p.Team == 100 ? "Blue team" : p.Team == 200 ? "Red team" : Name(p.Actor))} · {p.Detail.Trim().Replace('_', ' ')}"
             };
             string assists = p.Assists.Count > 0 ? " · assists: " + string.Join(", ", p.Assists.Select(Name)) : "";
-            return new EventRow(Clock(p.Seconds), action, p.Category + (p.Kind is "WARD_KILL" or "WARD_PLACED" ? " · " + p.Detail.Replace('_', ' ') : "") + assists);
+            return new EventRow(Clock(p.Seconds), action, (p.Kind is "WARD_KILL" or "WARD_PLACED" ? p.Detail.Replace('_', ' ') : "") + assists)
+            {
+                Seconds = p.Seconds, Champion = match.Players.FirstOrDefault(player => player.Id == p.Actor)?.Champion ?? "",
+                Victim = p.Kind == "CHAMPION_KILL" ? match.Players.FirstOrDefault(player => player.Id == p.Victim)?.Champion ?? "" : "",
+                Patch = match.Patch, Item = p.Category == "Items" ? (p.Kind == "ITEM_UNDO" && p.BeforeItem > 0 ? p.BeforeItem : p.Item) : 0,
+                Symbol = p.Kind + " " + p.Detail, Category = p.Category,
+                Color = p.Team == 100 ? "#5AC1F4" : p.Team == 200 ? "#F2A585" : "#A7B7CA"
+            };
+    }
+    private void MatchEvent_Click(object sender, RoutedEventArgs e)
+    {
+        if (((System.Windows.Controls.Button)sender).Tag is EventRow { Seconds: { } seconds }) { Replay.Value = seconds; RenderFrame(); }
     }
     private void RenderEvents()
     {
@@ -324,10 +351,16 @@ public partial class PerformanceView
             Events.ItemsSource = (_timeline?.Events ?? new()).Select(e => new EventRow("", e, "Saved event"));
             EventSummary.Text = "Complete match analysis to explore purchases, fights, objectives and wards."; return;
         }
+        var eventIdentity = (match, _timeline, _catalog, _timeline.Plays.Count);
+        if (_eventIdentity != eventIdentity)
+        {
+            _eventIdentity = eventIdentity;
+            _formattedEvents = _timeline.Plays.Distinct().ToDictionary(p => p, p => FormatEvent(match, p));
+        }
         bool InWindow(ReviewEvent p) => EventWindow.SelectedIndex switch { 1 => p.Seconds < 900, 2 => p.Seconds >= 900 && p.Seconds < 1500, 3 => p.Seconds >= 1500, 4 => Math.Abs(p.Seconds - Replay.Value) <= 120, _ => true };
-        var plays = _timeline.Plays.Where(p => (EventKind.SelectedIndex <= 0 || p.Category == EventKind.SelectedItem?.ToString()) &&
+        var plays = _timeline.Plays.Where(p => (EventKind.SelectedItem?.ToString() == "Key events" ? p.Category is "Combat" or "Objectives" : EventKind.SelectedIndex <= 0 || p.Category == EventKind.SelectedItem?.ToString()) &&
             (OnlyPlayer.IsChecked != true || Inspected is { } player && p.Involves(player.Id)) && InWindow(p)).ToArray();
-        Events.ItemsSource = plays.Select(p => FormatEvent(match, p)).ToArray();
-        EventSummary.Text = $"{plays.Length} of {_timeline.Plays.Count} saved events · chronological · {(OnlyPlayer.IsChecked == true ? "includes selected player's kills, deaths and assists" : "all players")}";
+        Events.ItemsSource = plays.Select(p => _formattedEvents[p]).ToArray();
+        EventSummary.Text = $"{plays.Length} of {_timeline.Plays.Count} saved events · chronological · click to inspect · {(OnlyPlayer.IsChecked == true ? "includes selected player's kills, deaths and assists" : "all players")}";
     }
 }

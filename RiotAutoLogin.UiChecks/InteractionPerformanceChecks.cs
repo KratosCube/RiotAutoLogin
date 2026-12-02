@@ -30,8 +30,42 @@ internal static class InteractionPerformanceChecks
         var bitmap = new RenderTargetBitmap(900, 300, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual);
         var bytes = new byte[900 * 300 * 4]; bitmap.CopyPixels(bytes, 900 * 4, 0); return bytes;
     }
+    private static void CheckResizeViewport()
+    {
+        var stack = new System.Windows.Controls.StackPanel();
+        var charts = Enumerable.Range(0, 12).Select(i => new PerformanceChart { Height = 250, Values = Enumerable.Range(0, 5000).Select(n => Math.Sin(n * .02) * 100).ToArray() }).ToArray();
+        foreach (var chart in charts) stack.Children.Add(chart);
+        var scroll = new System.Windows.Controls.ScrollViewer { Content = stack, VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled };
+        var window = new Window { Width = 900, Height = 500, Content = scroll, ShowInTaskbar = false, WindowStyle = WindowStyle.ToolWindow };
+        void Flush() { window.UpdateLayout(); window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle); }
+        try
+        {
+            window.Show(); Flush();
+            // Warm every scene, as if the user had already scrolled through the review.
+            foreach (var chart in charts) Draw(chart.DrawTo);
+            int[] before = charts.Select(c => c.SceneBuildCount).ToArray();
+            var samples = new double[16]; long allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < samples.Length; i++)
+            {
+                var timer = Stopwatch.StartNew(); window.Width = 800 + i * 7; Flush(); samples[i] = timer.Elapsed.TotalMilliseconds;
+            }
+            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            Check(charts.Skip(3).Select((c, i) => c.SceneBuildCount == before[i + 3]).All(v => v), "Resizing must not rebuild any warmed off-screen chart scene.");
+            scroll.ScrollToBottom(); Flush();
+            Check(charts[^1].SceneBuildCount > before[^1] && charts[^1].PlotBounds.Width > 600, "Scrolling back to a skipped chart must rebuild it at the exact current viewport width.");
+            var exact = Pixels(Draw(charts[^1].DrawTo));
+            Check(exact.SequenceEqual(Pixels(Draw(charts[^1].DrawTo, true))), "Revealed chart scenes must remain pixel-equivalent after viewport resize suppression.");
+            Array.Sort(samples);
+            Directory.CreateDirectory("build");
+            File.WriteAllText("build/performance-resize-benchmark.json", JsonSerializer.Serialize(new { Fixture = "native WPF window; 12 warmed charts x 5000 samples; 16 live resize steps", MedianMs = samples[8], P95Ms = samples[15], AllocatedBytesPerStep = allocated / 16, OffscreenRebuilds = 0 }));
+            Console.WriteLine($"Resize benchmark (offline native window): median {samples[8]:F2} ms, p95 {samples[15]:F2} ms; {allocated / 16} B/step; zero off-screen scene rebuilds.");
+            Check(samples[15] < 500, "Live resize steps must remain within a conservative Windows CI responsiveness budget.");
+        }
+        finally { window.Close(); }
+    }
     internal static void Run()
     {
+        CheckResizeViewport();
         var charts = Enumerable.Range(0, 6).Select(metric => new PerformanceChart
         {
             Width = 900, Height = 300, Unit = "Offline metric " + metric, Kind = metric == 5 ? PerformanceChartKind.Results : PerformanceChartKind.Points,

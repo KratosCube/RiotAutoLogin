@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Visual match review: champion portraits in comparison chart legends, patch-aware item/rune/spell loadout icons and a shared two-player item progression axis. Purchases, sales, removals and undo remain distinct; stacked same-second changes are browsable and seek the linked game cursor. Cached cosmetic assets and saved timeline data; no additional Riot API calls.' }}
+            ${{ inputs.notes || 'Clearer visual review: portraits in every player metric, illustrated champion/item/objective event cards, key-event defaults and a purchase-only overview with paired two-minute item details. Stable chart height bands and viewport-aware drawing reduce work during live resizing. Cached artwork, shared vector objective symbols and saved event data; no additional Riot API calls.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
