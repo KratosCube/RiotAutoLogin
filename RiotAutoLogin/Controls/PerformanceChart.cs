@@ -307,30 +307,48 @@ internal sealed class PerformanceChart : FrameworkElement
         _hasPlot = true;
     }
 
+    private static void Dot(StreamGeometryContext context, double x, double y, double radius)
+    {
+        context.BeginFigure(new Point(x - radius, y), true, true);
+        context.ArcTo(new Point(x + radius, y), new Size(radius, radius), 0, false, SweepDirection.Clockwise, true, false);
+        context.ArcTo(new Point(x - radius, y), new Size(radius, radius), 0, false, SweepDirection.Clockwise, true, false);
+    }
+    private static void Rectangle(StreamGeometryContext context, Rect rectangle)
+    {
+        context.BeginFigure(rectangle.TopLeft, true, true);
+        context.LineTo(rectangle.TopRight, true, false); context.LineTo(rectangle.BottomRight, true, false); context.LineTo(rectangle.BottomLeft, true, false);
+    }
     private void DrawPoints(DrawingContext dc, Func<double, double> x, Func<double, double> y)
     {
         var brush = new SolidColorBrush(Color.FromArgb(155, 90, 193, 244));
-        if (Values.Length <= _plot.Width * 2)
+        var dots = new StreamGeometry { FillRule = FillRule.Nonzero }; var ranges = new StreamGeometry();
+        using (var points = dots.Open()) using (var spans = ranges.Open())
         {
-            for (int i = 0; i < Values.Length; i++) if (double.IsFinite(Values[i])) dc.DrawEllipse(brush, null, new Point(x(At(i)), y(Values[i])), 2.5, 2.5);
-            return;
+            if (Values.Length <= _plot.Width * 2)
+            {
+                for (int i = 0; i < Values.Length; i++) if (double.IsFinite(Values[i])) Dot(points, x(At(i)), y(Values[i]), 2.5);
+            }
+            else
+            {
+                // Dense columns retain observed extrema. Batch them into one path rather than thousands of drawing objects.
+                int columns = Math.Max(1, (int)_plot.Width);
+                var low = Enumerable.Repeat(double.PositiveInfinity, columns).ToArray();
+                var high = Enumerable.Repeat(double.NegativeInfinity, columns).ToArray();
+                for (int i = 0; i < Values.Length; i++) if (double.IsFinite(Values[i]))
+                {
+                    int column = Math.Clamp((int)(x(At(i)) - _plot.Left), 0, columns - 1);
+                    low[column] = Math.Min(low[column], Values[i]); high[column] = Math.Max(high[column], Values[i]);
+                }
+                for (int i = 0; i < columns; i++) if (double.IsFinite(low[i]))
+                {
+                    double px = _plot.Left + i + .5; RangeColumnCount++;
+                    if (low[i] == high[i]) Dot(points, px, y(low[i]), 1.5);
+                    else { spans.BeginFigure(new Point(px, y(high[i])), false, false); spans.LineTo(new Point(px, y(low[i])), true, false); }
+                }
+            }
         }
-        // At dense zoom each pixel column retains the observed min/max, never an invented average.
-        int columns = Math.Max(1, (int)_plot.Width);
-        var low = Enumerable.Repeat(double.PositiveInfinity, columns).ToArray();
-        var high = Enumerable.Repeat(double.NegativeInfinity, columns).ToArray();
-        for (int i = 0; i < Values.Length; i++) if (double.IsFinite(Values[i]))
-        {
-            int column = Math.Clamp((int)(x(At(i)) - _plot.Left), 0, columns - 1);
-            low[column] = Math.Min(low[column], Values[i]); high[column] = Math.Max(high[column], Values[i]);
-        }
-        var pen = new Pen(brush, 1.5);
-        for (int i = 0; i < columns; i++) if (double.IsFinite(low[i]))
-        {
-            double px = _plot.Left + i + .5; RangeColumnCount++;
-            if (low[i] == high[i]) dc.DrawEllipse(brush, null, new Point(px, y(low[i])), 1.5, 1.5);
-            else dc.DrawLine(pen, new Point(px, y(low[i])), new Point(px, y(high[i])));
-        }
+        dots.Freeze(); ranges.Freeze();
+        dc.DrawGeometry(brush, null, dots); dc.DrawGeometry(null, new Pen(brush, 1.5), ranges);
     }
     private void DrawResults(DrawingContext dc, Func<double, double> x)
     {
@@ -344,21 +362,24 @@ internal sealed class PerformanceChart : FrameworkElement
             total[bin]++; if (Values[i] == 100) wins[bin]++; else if (Values[i] == 0) losses[bin]++;
         }
         double width = _plot.Width / ResultBucketCount;
-        var unknown = (Brush)FindResource("MutedTextBrush");
-        for (int i = 0; i < ResultBucketCount; i++) if (total[i] > 0)
-        {
-            double px = _plot.Left + i * width;
-            var cell = new Rect(px, ResultStripBounds.Top, Math.Max(1, width - 1), ResultStripBounds.Height);
-            dc.DrawRectangle(unknown, null, cell);
-            double winHeight = cell.Height * wins[i] / total[i], lossHeight = cell.Height * losses[i] / total[i];
-            if (winHeight > 0) dc.DrawRectangle(_primary, null, new Rect(cell.Left, cell.Top, cell.Width, winHeight));
-            if (lossHeight > 0) dc.DrawRectangle(_secondary, null, new Rect(cell.Left, cell.Bottom - lossHeight, cell.Width, lossHeight));
-            if (total[i] == 1 && width >= 12)
+        var background = new StreamGeometry(); var winCells = new StreamGeometry(); var lossCells = new StreamGeometry();
+        using (var bg = background.Open()) using (var w = winCells.Open()) using (var l = lossCells.Open())
+            for (int i = 0; i < ResultBucketCount; i++) if (total[i] > 0)
             {
-                var label = new FormattedText(wins[i] == 1 ? "W" : losses[i] == 1 ? "L" : "—", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                    new Typeface("Segoe UI"), 8, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-                dc.DrawText(label, new Point(cell.Left + (cell.Width - label.Width) / 2, cell.Top));
+                var cell = new Rect(_plot.Left + i * width, ResultStripBounds.Top, Math.Max(1, width - 1), ResultStripBounds.Height);
+                Rectangle(bg, cell);
+                double winHeight = cell.Height * wins[i] / total[i], lossHeight = cell.Height * losses[i] / total[i];
+                if (winHeight > 0) Rectangle(w, new Rect(cell.Left, cell.Top, cell.Width, winHeight));
+                if (lossHeight > 0) Rectangle(l, new Rect(cell.Left, cell.Bottom - lossHeight, cell.Width, lossHeight));
             }
+        foreach (var geometry in new[] { background, winCells, lossCells }) geometry.Freeze();
+        dc.DrawGeometry((Brush)FindResource("MutedTextBrush"), null, background);
+        dc.DrawGeometry(_primary, null, winCells); dc.DrawGeometry(_secondary, null, lossCells);
+        if (width >= 12) for (int i = 0; i < ResultBucketCount; i++) if (total[i] == 1)
+        {
+            var label = new FormattedText(wins[i] == 1 ? "W" : losses[i] == 1 ? "L" : "—", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"), 8, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            dc.DrawText(label, new Point(_plot.Left + i * width + (Math.Max(1, width - 1) - label.Width) / 2, ResultStripBounds.Top));
         }
     }
     private void DrawLead(DrawingContext dc, Func<double, double> x, Func<double, double> y)

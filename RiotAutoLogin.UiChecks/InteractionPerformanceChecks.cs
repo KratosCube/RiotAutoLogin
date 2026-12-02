@@ -48,6 +48,7 @@ internal static class InteractionPerformanceChecks
         }
         Frame(1, false); // Warm font and JIT paths before either timing series.
         var cold = Measure(Frame, true, 12);
+        Check(cold.AllocatedBytesPerFrame < 8_000_000, "Dense chart construction must batch vector primitives rather than allocate thousands of WPF drawing objects.");
         int builds = charts.Sum(c => c.SceneBuildCount);
         var retained = Measure(Frame, false, 40);
         Check(charts.Sum(c => c.SceneBuildCount) == builds, "Linked chart cursor sweeps must not reconstruct axes or series for 5,000 raw samples.");
