@@ -83,11 +83,25 @@ internal static class PerformanceUiChecks
         try
         {
             preview.Show(); preview.UpdateLayout();
-            portrait.Champion = "Ahri"; second.SetResult(source);
-            preview.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            void PumpUntil(Func<bool> ready)
+            {
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(5) };
+                var timeout = System.Diagnostics.Stopwatch.StartNew();
+                timer.Tick += (_, _) => { if (ready() || timeout.Elapsed.TotalSeconds > 2) frame.Continue = false; };
+                timer.Start(); try { System.Windows.Threading.Dispatcher.PushFrame(frame); } finally { timer.Stop(); }
+                Check(ready(), "The asynchronous portrait completion must return to the owning dispatcher.");
+            }
+            // Deliberately omit a synchronization context as direct callers and background fixtures can do.
+            var context = System.Threading.SynchronizationContext.Current;
+            System.Threading.SynchronizationContext.SetSynchronizationContext(null);
+            try { portrait.Champion = "Ahri"; } finally { System.Threading.SynchronizationContext.SetSynchronizationContext(context); }
+            second.SetResult(source);
+            PumpUntil(() => ReferenceEquals(portrait.PortraitSource, source));
             Check(ReferenceEquals(portrait.PortraitSource, source), "A newly selected champion must receive its own completed portrait.");
+            int completed = portrait.CompletedImageRequests;
             first.SetResult(FixturePortrait("Orianna"));
-            preview.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            PumpUntil(() => portrait.CompletedImageRequests > completed);
             Check(ReferenceEquals(portrait.PortraitSource, source), "A delayed old request must not overwrite a recycled row or changed player.");
             portrait.Champion = "Unknown champion"; preview.UpdateLayout();
             Check(!portrait.HasImage && portrait.ActualWidth == 36 && portrait.ActualHeight == 36 && System.Windows.Automation.AutomationProperties.GetName(portrait).Contains("Unknown champion"),

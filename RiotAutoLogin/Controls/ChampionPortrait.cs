@@ -19,6 +19,7 @@ public sealed class ChampionPortrait : Border
     private readonly TextBlock _fallback = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(155, 176, 196)), IsHitTestVisible = false };
     private int _generation;
+    internal int CompletedImageRequests { get; private set; }
     internal bool HasImage => _image.Source != null;
     internal ImageSource? PortraitSource => _image.Source;
 
@@ -40,8 +41,20 @@ public sealed class ChampionPortrait : Border
         _fallback.Text = string.IsNullOrWhiteSpace(name) ? "—" : new string(name.Where(char.IsLetterOrDigit).Take(2).Select(char.ToUpperInvariant).ToArray());
         System.Windows.Automation.AutomationProperties.SetName(this, string.IsNullOrWhiteSpace(name) ? "No champion selected" : name + " portrait");
         if (!IsLoaded || !IsVisible || string.IsNullOrWhiteSpace(name)) return;
-        var image = await LoadImage(name);
-        // Recycled history rows and rapid player changes must not show a stale portrait.
-        if (generation == _generation && IsLoaded && Champion == name) { _image.Source = image; _fallback.Visibility = image == null ? Visibility.Visible : Visibility.Hidden; }
+        var image = await LoadImage(name).ConfigureAwait(false);
+        // Always marshal explicitly: callers outside a dispatcher callback may have no synchronization context.
+        void Apply()
+        {
+            CompletedImageRequests++;
+            // Recycled history rows and rapid player changes must not show a stale portrait.
+            if (generation == _generation && IsLoaded && Champion == name) { _image.Source = image; _fallback.Visibility = image == null ? Visibility.Visible : Visibility.Hidden; }
+        }
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (Dispatcher.CheckAccess()) Apply();
+        else
+        {
+            try { await Dispatcher.InvokeAsync(Apply).Task.ConfigureAwait(false); }
+            catch (TaskCanceledException) when (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) { }
+        }
     }
 }
