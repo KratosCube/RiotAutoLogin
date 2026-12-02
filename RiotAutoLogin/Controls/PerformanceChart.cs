@@ -11,8 +11,8 @@ namespace RiotAutoLogin.Controls;
 
 internal sealed record ChartMarker(double X, string Label);
 
-// Native vector chart. Keeps raw data for hit testing and uses a single retained
-// path per series. Missing values break lines rather than invent observations.
+// Native vector chart. Retains the expensive static scene while cursor/readout
+// changes draw only an overlay. Raw samples remain intact for exact inspection.
 internal sealed class PerformanceChart : FrameworkElement
 {
     internal double[] Values { get; set; } = Array.Empty<double>();
@@ -41,6 +41,14 @@ internal sealed class PerformanceChart : FrameworkElement
     internal Rect PlotBounds => _plot;
     internal ChartScale? Scale { get; private set; }
     internal int SelectedIndex { get; private set; } = -1;
+    private readonly record struct SceneKey(Size Size, double Dpi, string Culture, Brush Foreground, Brush Muted,
+        double[] Values, double[] Average, double[] XValues, ChartMarker[] Markers, double[] Ticks,
+        string Unit, string Series, string AverageName, string XLabel, double? Start, double? End,
+        bool Integer, bool Centered, bool IncludeZero, bool Stepped, double? Minimum, double? Maximum);
+    private SceneKey? _sceneKey;
+    private DrawingGroup? _scene;
+    private bool _hasPlot;
+    internal int SceneBuildCount { get; private set; }
     private Rect _plot;
     private double _xMin, _xMax;
     private int _hover = -1;
@@ -70,6 +78,7 @@ internal sealed class PerformanceChart : FrameworkElement
     internal void InspectPoint(int index)
     {
         int bounded = index >= 0 && index < Values.Length ? index : -1;
+        if (SelectedIndex == bounded && _hover == bounded) return;
         SelectPoint(bounded, false);
         _hover = bounded;
         CursorChanged?.Invoke(bounded);
@@ -77,10 +86,14 @@ internal sealed class PerformanceChart : FrameworkElement
     internal void SelectPoint(int index, bool open)
     {
         int bounded = index >= 0 && index < Values.Length ? index : -1;
-        if (SelectedIndex != bounded) _hover = -1;
-        SelectedIndex = bounded;
-        InvalidateVisual();
+        if (SelectedIndex != bounded) { _hover = -1; SelectedIndex = bounded; InvalidateVisual(); }
         if (open && SelectedIndex >= 0) PointSelected?.Invoke(SelectedIndex);
+    }
+    internal void SelectAtOrBefore(double time)
+    {
+        int low = 0, high = Values.Length;
+        while (low < high) { int middle = (low + high) / 2; if (At(middle) <= time + .000001) low = middle + 1; else high = middle; }
+        SelectPoint(low - 1, false);
     }
     private double At(int i) => XValues.Length == Values.Length ? XValues[i] : i + 1;
     private int Nearest(double x)
@@ -93,10 +106,57 @@ internal sealed class PerformanceChart : FrameworkElement
     }
     protected override void OnRender(DrawingContext dc)
     {
-        base.OnRender(dc);
-        HighlightBounds = null;
-        ReadoutText = ""; AutomationProperties.SetItemStatus(this, "");
+        base.OnRender(dc); DrawTo(dc);
+    }
+    // Also used by the offline performance harness to compare retained and cold draws.
+    internal void DrawTo(DrawingContext dc, bool rebuildScene = false)
+    {
+        ReadoutText = "";
         if (ActualWidth < 150 || ActualHeight < 120) return;
+        Brush foreground = (Brush)FindResource("TextColorBrush"), muted = (Brush)FindResource("MutedTextBrush");
+        FormattedText Text(string text, Brush? brush = null, double size = 11) => new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface("Segoe UI"), size, brush ?? muted, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var key = new SceneKey(RenderSize, VisualTreeHelper.GetDpi(this).PixelsPerDip, CultureInfo.CurrentCulture.Name, foreground, muted,
+            Values, Average, XValues, Markers, TickValues, Unit, SeriesName, AverageName, XLabel, HighlightStart, HighlightEnd,
+            IntegerAxis, CenteredZero, IncludeZero, Stepped, FixedMinimum, FixedMaximum);
+        if (rebuildScene || _scene == null || key != _sceneKey)
+        {
+            _scene = new DrawingGroup(); _sceneKey = key; _hasPlot = false; HighlightBounds = null;
+            using (var scene = _scene.Open()) DrawScene(scene);
+            SceneBuildCount++;
+        }
+        dc.DrawDrawing(_scene);
+        if (!_hasPlot) { AutomationProperties.SetItemStatus(this, ""); return; }
+        double X(double value) => _plot.Left + (value - _xMin) / (_xMax - _xMin) * _plot.Width;
+        double Y(double value) => _plot.Bottom - (value - Scale!.Minimum) / (Scale.Maximum - Scale.Minimum) * _plot.Height;
+        dc.PushClip(new RectangleGeometry(_plot));
+        int selected = _hover >= 0 ? _hover : SelectedIndex;
+        if (selected >= 0 && selected < Values.Length)
+        {
+            double x = X(At(selected)); dc.DrawLine(new Pen(foreground, 1) { DashStyle = DashStyles.Dash }, new Point(x, _plot.Top), new Point(x, _plot.Bottom));
+            if (double.IsFinite(Values[selected])) dc.DrawEllipse(_primary, new Pen(foreground, 1), new Point(x, Y(Values[selected])), 5, 5);
+        }
+        dc.Pop();
+        // A dedicated footer is outside the axes: inspecting never obscures data.
+        ReadoutBounds = new Rect(0, ActualHeight - 42, ActualWidth, 40);
+        ReadoutText = "";
+        if (selected >= 0 && selected < Values.Length)
+        {
+            string Value(double value) => double.IsFinite(value) ? value.ToString(Math.Abs(value) >= 100 ? "N0" : "0.##") : "—";
+            string label = Labels.Length > selected ? Labels[selected] : "Game " + (selected + 1);
+            string values = SeriesName + ": " + Value(Values[selected]);
+            if (Average.Length == Values.Length) values += " · " + AverageName + ": " + Value(Average[selected]);
+            ReadoutText = label + "\n" + values;
+            var caption = Text(label, muted, 10); caption.MaxTextWidth = Math.Max(30, ActualWidth - 4); caption.MaxTextHeight = 14; caption.Trimming = TextTrimming.CharacterEllipsis;
+            var exact = Text(values, foreground, 11); exact.MaxTextWidth = Math.Max(30, ActualWidth - 4); exact.MaxTextHeight = 18; exact.Trimming = TextTrimming.CharacterEllipsis;
+            dc.DrawText(caption, new Point(2, ReadoutBounds.Top));
+            dc.DrawText(exact, new Point(2, ReadoutBounds.Top + 15));
+            AutomationProperties.SetItemStatus(this, ReadoutText);
+        }
+        else AutomationProperties.SetItemStatus(this, "");
+    }
+    private void DrawScene(DrawingContext dc)
+    {
         Brush foreground = (Brush)FindResource("TextColorBrush"), muted = (Brush)FindResource("MutedTextBrush");
         FormattedText Text(string text, Brush? brush = null, double size = 11) => new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface("Segoe UI"), size, brush ?? muted, VisualTreeHelper.GetDpi(this).PixelsPerDip);
@@ -182,31 +242,9 @@ internal sealed class PerformanceChart : FrameworkElement
         if (Average.Length == Values.Length) Series(Average, _secondary, true);
         foreach (var marker in Markers.Where(m => m.X >= _xMin && m.X <= _xMax).Take(100))
             dc.DrawLine(new Pen(_secondary, 1) { DashStyle = DashStyles.Dot }, new Point(X(marker.X), _plot.Top), new Point(X(marker.X), _plot.Top + 7));
-        int selected = _hover >= 0 ? _hover : SelectedIndex;
-        if (selected >= 0 && selected < Values.Length)
-        {
-            double x = X(At(selected)); dc.DrawLine(new Pen(foreground, 1) { DashStyle = DashStyles.Dash }, new Point(x, _plot.Top), new Point(x, _plot.Bottom));
-            if (double.IsFinite(Values[selected])) dc.DrawEllipse(_primary, new Pen(foreground, 1), new Point(x, Y(Values[selected])), 5, 5);
-        }
         dc.Pop();
-        // A dedicated footer is outside the axes: inspecting never obscures data.
-        ReadoutBounds = new Rect(0, ActualHeight - 42, ActualWidth, 40);
-        ReadoutText = "";
-        if (selected >= 0 && selected < Values.Length)
-        {
-            string Value(double value) => double.IsFinite(value) ? value.ToString(Math.Abs(value) >= 100 ? "N0" : "0.##") : "—";
-            string label = Labels.Length > selected ? Labels[selected] : "Game " + (selected + 1);
-            string values = SeriesName + ": " + Value(Values[selected]);
-            if (Average.Length == Values.Length) values += " · " + AverageName + ": " + Value(Average[selected]);
-            ReadoutText = label + "\n" + values;
-            var caption = Text(label, muted, 10); caption.MaxTextWidth = Math.Max(30, ActualWidth - 4); caption.MaxTextHeight = 14; caption.Trimming = TextTrimming.CharacterEllipsis;
-            var exact = Text(values, foreground, 11); exact.MaxTextWidth = Math.Max(30, ActualWidth - 4); exact.MaxTextHeight = 18; exact.Trimming = TextTrimming.CharacterEllipsis;
-            dc.DrawText(caption, new Point(2, ReadoutBounds.Top));
-            dc.DrawText(exact, new Point(2, ReadoutBounds.Top + 15));
-            AutomationProperties.SetItemStatus(this, ReadoutText);
-        }
-        else AutomationProperties.SetItemStatus(this, "");
         var title = Text(XLabel, muted, 10); title.MaxTextWidth = Math.Max(40, _plot.Width); title.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(title, new Point(_plot.Left + Math.Max(0, (_plot.Width - title.Width) / 2), _plot.Bottom + 28));
+        _hasPlot = true;
     }
 }

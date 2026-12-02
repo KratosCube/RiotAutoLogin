@@ -45,6 +45,17 @@ internal static class PerformanceChecks
         string directory = Path.Combine(Path.GetTempPath(), "performance-checks-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         try
         {
+            var input = new[] { double.NaN, 1.0, 2.0, double.PositiveInfinity, 4.0, 1e20, 1.0, double.NaN };
+            foreach (int window in new[] { 0, 1, 3, 5, 20 })
+            {
+                var actual = PerformanceAnalysis.Rolling(input, window);
+                for (int i = 0; i < input.Length; i++)
+                {
+                    var known = input.Skip(Math.Max(0, i - window + 1)).Take(Math.Min(window, i + 1)).Where(double.IsFinite).ToArray();
+                    double expected = known.Length == 0 ? double.NaN : known.Average();
+                    Check(double.IsNaN(expected) ? double.IsNaN(actual[i]) : actual[i] == expected, "Allocation-free rolling means must preserve missing samples, window bounds and arithmetic order.");
+                }
+            }
             var match = PerformanceParser.Match(MatchJson("EUW1_1"), "EUW1_1", "self");
             Check(match.Own.Champion == "Ahri" && match.Players.Count == 10 && match.Own.Cs == 180 && match.CsPerMinute == 6, "Match parsing must preserve all ten participants, jungle CS and duration.");
             Check(match.Own.Items.SequenceEqual(new[] { 3020 }) && match.Own.Runes.SequenceEqual(new[] { 8112, 8139 }), "Builds and perk selections must be parsed without zero slots.");

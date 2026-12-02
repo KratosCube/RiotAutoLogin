@@ -221,3 +221,11 @@ The context chart heading separates the moment title, analysis window and surrou
 ### Champion artwork in Analytics Studio
 
 Compact rounded champion portraits identify history rows, recent games, champion pool and pick evidence, player selectors, the reviewed champion, both scoreboards and local gold comparisons. Text labels stay visible and graphs keep plain backgrounds. Portraits load asynchronously when visible, share in-flight requests, limit CDN downloads to four at once, and reuse the app's disk/memory image cache. A cached champion catalog supports offline revisits; failures back off for five minutes and preserve a fixed-size named fallback. Artwork comes from official Data Dragon and does not use a Riot API key or trigger match prefetch.
+
+### Analytics interaction performance
+
+Charts retain vector scenes (series, axes, grid, legends and interval shading) while cursor and exact-value footers draw separately. The event atlas similarly retains its event clusters and hit targets. New data, comparison settings, interval, size, DPI, culture or theme-brush replacement rebuild the scene; raw samples and missing-data gaps remain unchanged. Arrays assigned to chart/atlas data properties are immutable snapshots.
+
+History search coalesces typing for 140 ms and applies immediately on Enter or a result-filter change. Linked time selection uses binary search; chart labels are shared across the six trends and pick recommendations refresh when the Picks workspace is opened. Aggregate calculations avoid intermediate per-window collections. Imports, parsing and checkpoint writes execute off the UI thread, including synchronous cache hits. JSON persistence streams directly to/from files and retains atomic replacement and rollback behavior; the saved format is unchanged.
+
+Windows CI runs offline stress checks with six charts of 5,000 raw samples, an atlas of 5,000 events and a 5,000-game virtualized history. It records median/p95 drawing time, thread allocations, realized rows, history open/search timings and a memory snapshot in `performance-*-benchmark.json` artifacts. Retained and cold chart renders must be pixel-identical; cursor sweeps must reuse scenes and allocate less than half of cold reconstruction. Timings describe the CI fixtures and drawing-command preparation, not GPU frame rate or a guarantee on every device.

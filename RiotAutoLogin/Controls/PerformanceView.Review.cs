@@ -14,17 +14,25 @@ public partial class PerformanceView
     private sealed record PlayerChoice(PerformancePlayer? Player, string Label);
     private sealed record BarRow(PerformancePlayer Player, string Label, string FullLabel, double Value, double Maximum, string Color);
     private sealed record EventRow(string Clock, string Title, string Detail);
-    private bool _changingPlayer;
+    private bool _changingPlayer, _searchPending;
+    private readonly System.Windows.Threading.DispatcherTimer _librarySearch = new(System.Windows.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(140) };
     private Dictionary<string, string> _catalog = new();
     private PerformancePlayer? _buildPlayer;
     private string _catalogMatch = "";
     private PerformancePlayer? Inspected => (ReviewPlayer.SelectedItem as PlayerChoice)?.Player;
     private PerformancePlayer? Opponent => (ReviewOpponent.SelectedItem as PlayerChoice)?.Player;
 
-    private void Library_Changed(object sender, TextChangedEventArgs e) { if (!_initializing && !_rendering) RenderLibrary(); }
-    private void Outcome_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_rendering) RenderLibrary(); }
+    private void Library_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (!_initializing && !_rendering) { _searchPending = true; _librarySearch.Stop(); _librarySearch.Start(); }
+    }
+    internal void FlushLibrarySearch() { _librarySearch.Stop(); RenderLibrary(); }
+    private void Outcome_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_rendering) FlushLibrarySearch(); }
+    internal int LibraryBuildCount { get; private set; }
     private void RenderLibrary()
     {
+        LibraryBuildCount++;
+        _librarySearch.Stop(); _searchPending = false;
         string? selected = (Matches.SelectedItem as PerformanceMatch)?.Id;
         string search = MatchSearch.Text.Trim();
         var library = _filtered.Where(g => (MatchOutcome.SelectedIndex != 1 || g.Own.Win) && (MatchOutcome.SelectedIndex != 2 || !g.Own.Win) &&
@@ -54,7 +62,9 @@ public partial class PerformanceView
     }
     private void History_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.Enter && Matches.SelectedItem is PerformanceMatch match) { OpenMatch(match); e.Handled = true; }
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        FlushLibrarySearch();
+        if (Matches.SelectedItem is PerformanceMatch match) { OpenMatch(match); e.Handled = true; }
     }
     private void Recent_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_rendering && RecentMatches.SelectedItem is PerformanceMatch match) OpenMatch(match); }
     private void OpenMatch(PerformanceMatch match)
@@ -63,9 +73,11 @@ public partial class PerformanceView
         // only clears those filters when they would hide its exact match ID.
         if (!Matches.Items.Cast<PerformanceMatch>().Any(g => g.Id == match.Id))
         {
-            MatchSearch.Text = ""; MatchOutcome.SelectedIndex = 0;
+            MatchSearch.Text = ""; MatchOutcome.SelectedIndex = 0; FlushLibrarySearch();
         }
+        _rendering = true;
         Matches.SelectedItem = Matches.Items.Cast<PerformanceMatch>().FirstOrDefault(g => g.Id == match.Id);
+        _rendering = false;
         _reviewOpen = true; HistoryPanel.Visibility = Visibility.Collapsed; ReviewPanel.Visibility = Visibility.Visible;
         Workspace.SelectedItem = ReviewTab;
         RenderMatch(match); UpdateWorkspace(); ReviewScroll.ScrollToTop();
@@ -263,8 +275,7 @@ public partial class PerformanceView
     private void RenderFrame()
     {
         var frames = _timeline?.Frames ?? new();
-        foreach (var chart in TimeCharts)
-            chart.SelectPoint(Array.FindLastIndex(chart.XValues, minute => minute * 60 <= Replay.Value + .001), false);
+        foreach (var chart in TimeCharts) chart.SelectAtOrBefore(Replay.Value / 60.0);
         var frame = frames.LastOrDefault(f => f.Seconds <= Replay.Value + .001);
         _eventTimeline.CursorSeconds = Replay.Value; _eventTimeline.InvalidateVisual();
         GameTime.Text = Clock((int)Replay.Value);

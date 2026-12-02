@@ -23,8 +23,45 @@ internal static class PerformanceUiChecks
     {
         var previousLoader = ChampionPortrait.LoadImage;
         ChampionPortrait.LoadImage = name => Task.FromResult(FixturePortrait(name));
-        try { RunCore(window, tabs); CheckPortraitRecycling(); }
+        try { RunCore(window, tabs); MeasureLargeHistory(window, (PerformanceView)((ContentControl)window.FindName("performanceHost")).Content); InteractionPerformanceChecks.Run(); CheckPortraitRecycling(); }
         finally { ChampionPortrait.LoadImage = previousLoader; }
+    }
+    private static void MeasureLargeHistory(MainWindow window, PerformanceView view)
+    {
+        T Field<T>(string name) => (T)view.FindName(name);
+        var history = new PerformanceHistory { Puuid = "fixture" };
+        var examples = Fixture().Games.Values.Take(2).ToArray();
+        for (int i = 0; i < 5000; i++)
+        {
+            var example = examples[i % 2];
+            var game = new PerformanceMatch { Id = "OFFLINE_" + i, DetailVersion = 2, OwnId = 1, Seconds = 1800, Started = DateTimeOffset.UtcNow.AddMinutes(-i - 1).ToUnixTimeSeconds(), Queue = 420, Patch = "16.23", Players = example.Players.Select(p => new PerformancePlayer
+            { Id = p.Id, Team = p.Team, Puuid = p.Puuid, Name = p.Name, Champion = p.Champion, Role = p.Role, Win = p.Win,
+              Kills = p.Kills, Deaths = p.Deaths, Assists = p.Assists, Cs = p.Cs, Damage = p.Damage, Gold = p.Gold, Vision = p.Vision,
+              Items = new(p.Items), Runes = new(p.Runes) }).ToList() };
+            history.Games[game.Id] = game;
+        }
+        Field<ComboBox>("Queue").SelectedIndex = 0; Field<ComboBox>("Role").SelectedIndex = 0;
+        Field<ComboBox>("Champion").SelectedIndex = 0; Field<ComboBox>("MatchOutcome").SelectedIndex = 0;
+        Field<TabControl>("Workspace").SelectedItem = view.FindName("ReviewTab");
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        view.ShowFixture(new Account { GameName = "Fixture", TagLine = "TEST", Region = "euw1" }, history);
+        window.UpdateLayout(); window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+        double openMs = timer.Elapsed.TotalMilliseconds;
+        var matches = Field<DataGrid>("Matches");
+        Check(matches.Items.Count == 5000 && VisualChildren(matches).OfType<DataGridRow>().Count() < 60, "A 5,000-game library must keep row virtualization rather than realize the whole history.");
+        int builds = view.LibraryBuildCount;
+        var search = Field<System.Windows.Controls.TextBox>("MatchSearch");
+        foreach (string text in new[] { "A", "Ah", "Ahr", "Ahri" }) search.Text = text;
+        Check(view.LibraryBuildCount == builds, "Typing a search must not synchronously rebuild history on every keystroke.");
+        timer.Restart(); view.FlushLibrarySearch(); window.UpdateLayout();
+        double searchMs = timer.Elapsed.TotalMilliseconds;
+        Check(view.LibraryBuildCount == builds + 1 && matches.Items.Count == 2500, "The final debounced query must apply once and retain the correct full sample.");
+        Check(openMs < 3000 && searchMs < 1500, "Large-history navigation must remain inside conservative CI responsiveness guards.");
+        Directory.CreateDirectory("build");
+        File.WriteAllText("build/performance-history-benchmark.json", System.Text.Json.JsonSerializer.Serialize(new { Games = 5000, OpenMs = openMs, SearchMs = searchMs, RealizedRows = VisualChildren(matches).OfType<DataGridRow>().Count(), ManagedBytes = GC.GetTotalMemory(false), WorkingSetBytes = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 }));
+        Console.WriteLine($"History benchmark (offline): 5000 games; open {openMs:F1} ms; search {searchMs:F1} ms; realized rows {VisualChildren(matches).OfType<DataGridRow>().Count()}.");
+        search.Text = ""; view.FlushLibrarySearch();
+        view.ShowFixture(new Account { GameName = "Fixture", TagLine = "TEST", Region = "euw1" }, Fixture());
     }
     private static System.Windows.Media.ImageSource? FixturePortrait(string name)
     {
@@ -180,7 +217,7 @@ internal static class PerformanceUiChecks
         Check(Field<ListBox>("Events").Items.Count == 3, "Purchases, sales and undo events must remain available on the flat page.");
         Field<ListBox>("Events").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-events-preview.png");
-        Field<System.Windows.Controls.TextBox>("MatchSearch").Text = "Ahri";
+        Field<System.Windows.Controls.TextBox>("MatchSearch").Text = "Ahri"; view.FlushLibrarySearch();
         Check(matches.Items.Count == 10, "The history must search imported champions locally.");
         matches.SelectedIndex = 0; string filteredMatch = ((PerformanceMatch)matches.SelectedItem).Id;
         matches.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.Enter)
@@ -188,7 +225,7 @@ internal static class PerformanceUiChecks
         Field<System.Windows.Controls.Button>("BackToHistory").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Check(Field<System.Windows.Controls.TextBox>("MatchSearch").Text == "Ahri" && matches.Items.Count == 10 && ((PerformanceMatch)matches.SelectedItem).Id == filteredMatch,
             "Opening a filtered game and returning must preserve search, results and the selected match.");
-        Field<System.Windows.Controls.TextBox>("MatchSearch").Text = ""; Field<ComboBox>("MatchOutcome").SelectedIndex = 1;
+        Field<System.Windows.Controls.TextBox>("MatchSearch").Text = ""; view.FlushLibrarySearch(); Field<ComboBox>("MatchOutcome").SelectedIndex = 1;
         Check(matches.Items.Count == 14, "Result filters must use the account's win/loss result.");
         Field<ComboBox>("MatchOutcome").SelectedIndex = 0; matches.SelectedIndex = 19;
         matches.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.Enter)

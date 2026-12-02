@@ -7,12 +7,13 @@ namespace RiotAutoLogin.Controls;
 
 public partial class PerformanceView
 {
-    private bool _pickChoices;
+    private bool _pickChoices, _picksDirty = true;
     private void PickContext_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_pickChoices) RenderPicks(true); }
     private void PickEnemy_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_pickChoices) RenderPicks(false); }
     private void RenderPicks(bool choices)
     {
         if (_initializing) return;
+        _picksDirty = false;
         int queue = (PickQueue.SelectedItem as Option)?.Value ?? 420;
         string role = PickRole.SelectedItem?.ToString() ?? "MIDDLE";
         var filter = Filter() with { Queue = queue, Role = role, Champion = "" };

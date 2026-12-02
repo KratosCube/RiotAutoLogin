@@ -125,19 +125,34 @@ public static class PerformanceAnalysis
     public static PerformanceTotals Totals(IReadOnlyCollection<PerformanceMatch> games)
     {
         if (games.Count == 0) return new(0, 0, 0, 0, 0, null, 0);
-        double minutes = games.Sum(g => (long)g.Seconds) / 60.0;
-        var kp = games.Where(g => g.KillParticipation.HasValue).ToArray();
-        return new(games.Count, games.Count(g => g.Own.Win) * 100.0 / games.Count,
-            games.Sum(g => g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, games.Sum(g => g.Own.Deaths)),
-            games.Sum(g => g.Own.Cs) / minutes, games.Sum(g => g.Own.Damage) / minutes,
-            kp.Length == 0 ? null : kp.Average(g => g.KillParticipation!.Value), games.Sum(g => g.Own.Vision) / minutes);
+        long seconds = 0, kills = 0, assists = 0, deaths = 0, cs = 0, damage = 0, vision = 0;
+        int wins = 0, kpCount = 0; double kpTotal = 0;
+        foreach (var game in games)
+        {
+            var own = game.Own;
+            seconds += game.Seconds; kills += own.Kills; assists += own.Assists; deaths += own.Deaths;
+            cs += own.Cs; damage += own.Damage; vision += own.Vision; if (own.Win) wins++;
+            int teamKills = 0; foreach (var player in game.Players) if (player.Team == own.Team) teamKills += player.Kills;
+            if (teamKills > 0) { kpTotal += (own.Kills + own.Assists) * 100.0 / teamKills; kpCount++; }
+        }
+        double minutes = seconds / 60.0;
+        return new(games.Count, wins * 100.0 / games.Count, (kills + assists) / (double)Math.Max(1L, deaths),
+            cs / minutes, damage / minutes, kpCount == 0 ? null : kpTotal / kpCount, vision / minutes);
     }
+
     public static ChampionPerformance[] Champions(IEnumerable<PerformanceMatch> games) => games.GroupBy(g => (g.Own.Champion, g.Own.Role))
         .Select(group => { var t = Totals(group.ToArray()); return new ChampionPerformance(group.Key.Champion, group.Key.Role, t.Games, t.WinRate, t.Kda, t.Cs, t.Damage); })
         .OrderByDescending(c => c.Games).ThenBy(c => c.Champion).ToArray();
-    public static double[] Rolling(IReadOnlyList<double> values, int window = 5) => values.Select((_, i) =>
+    public static double[] Rolling(IReadOnlyList<double> values, int window = 5)
     {
-        var known = values.Skip(Math.Max(0, i - window + 1)).Take(Math.Min(window, i + 1)).Where(double.IsFinite).ToArray();
-        return known.Length == 0 ? double.NaN : known.Average();
-    }).ToArray();
+        var result = new double[values.Count];
+        for (int i = 0; i < values.Count; i++)
+        {
+            double sum = 0; int known = 0;
+            if (window > 0) for (int j = Math.Max(0, i - window + 1); j <= i; j++)
+                if (double.IsFinite(values[j])) { sum += values[j]; known++; }
+            result[i] = known == 0 ? double.NaN : sum / known;
+        }
+        return result;
+    }
 }

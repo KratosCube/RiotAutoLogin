@@ -36,6 +36,11 @@ internal sealed class EventTimeline : FrameworkElement
     private readonly List<Hit> _hits = new();
     private int _hover = -1;
     private Point? _hoverPoint;
+    private readonly record struct SceneKey(Size Size, double Dpi, string Culture, Brush Foreground, Brush Muted,
+        ReviewEvent[] Events, ReviewMoment[] Moments, int Duration, int Player, int Opponent, int? Start, int? End, ReviewMoment? Selected);
+    private SceneKey? _sceneKey;
+    private DrawingGroup? _scene;
+    internal int SceneBuildCount { get; private set; }
     private int[] _times = Array.Empty<int>();
     private static readonly string[] Rows = { "Highlights", "Fights", "Objectives", "Vision", "Build / skills" };
     internal EventTimeline()
@@ -86,13 +91,40 @@ internal sealed class EventTimeline : FrameworkElement
     }
     protected override void OnRender(DrawingContext dc)
     {
-        base.OnRender(dc); _hits.Clear();
+        base.OnRender(dc); DrawTo(dc);
+    }
+    internal void DrawTo(DrawingContext dc, bool rebuildScene = false)
+    {
         if (ActualWidth < 220) return;
         Brush foreground = (Brush)FindResource("TextColorBrush"), muted = (Brush)FindResource("MutedTextBrush");
-        var blue = new SolidColorBrush(Color.FromRgb(90, 193, 244)); var red = new SolidColorBrush(Color.FromRgb(242, 165, 133));
-        var gold = new SolidColorBrush(Color.FromRgb(244, 202, 105)); var grid = new SolidColorBrush(Color.FromRgb(55, 74, 94));
         FormattedText Text(string value, Brush brush, int size = 10) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var key = new SceneKey(RenderSize, VisualTreeHelper.GetDpi(this).PixelsPerDip, CultureInfo.CurrentCulture.Name, foreground, muted,
+            Events, Moments, Duration, PlayerId, OpponentId, RangeStart, RangeEnd, SelectedMoment);
+        if (rebuildScene || _scene == null || key != _sceneKey)
+        {
+            _scene = new DrawingGroup(); _sceneKey = key; _hits.Clear();
+            using (var scene = _scene.Open()) DrawScene(scene);
+            SceneBuildCount++;
+        }
+        dc.DrawDrawing(_scene);
+        double X(double seconds) => PlotBounds.Left + Math.Clamp(seconds / Math.Max(1, Duration), 0, 1) * PlotBounds.Width;
+        dc.DrawLine(new Pen(foreground, 1) { DashStyle = DashStyles.Dash }, new Point(X(CursorSeconds), PlotBounds.Top), new Point(X(CursorSeconds), PlotBounds.Bottom));
+        _hover = _hoverPoint is { } hoverAt ? _hits.FindIndex(h => h.Bounds.Contains(hoverAt)) : -1;
+        string readout = _hover >= 0 && _hover < _hits.Count ? _hits[_hover] is { Moment: { } hoveredMoment } ? $"{hoveredMoment.Clock} · {hoveredMoment.Title}" + (_hits[_hover].Highlights?.Length > 1 ? $" · {_hits[_hover].Highlights!.Length} highlights; click to cycle" : "") :
+            $"{_hits[_hover].Events.Length} event(s) · {ContextAnalysis.Clock(_hits[_hover].Events.Min(e => e.Seconds))}–{ContextAnalysis.Clock(_hits[_hover].Events.Max(e => e.Seconds))} · click to inspect" :
+            $"{Events.Length} events · {Moments.Length} highlights · click to inspect; Left / Right / Enter for keyboard";
+        var label = Text(readout, foreground); label.MaxTextWidth = Math.Max(50, ActualWidth - 4); label.Trimming = TextTrimming.CharacterEllipsis;
+        dc.DrawText(label, new Point(2, 204));
+        AutomationProperties.SetItemStatus(this, readout);
+    }
+    private void DrawScene(DrawingContext dc)
+    {
+        Brush foreground = (Brush)FindResource("TextColorBrush"), muted = (Brush)FindResource("MutedTextBrush");
+        FormattedText Text(string value, Brush brush, int size = 10) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var blue = new SolidColorBrush(Color.FromRgb(90, 193, 244)); var red = new SolidColorBrush(Color.FromRgb(242, 165, 133));
+        var gold = new SolidColorBrush(Color.FromRgb(244, 202, 105)); var grid = new SolidColorBrush(Color.FromRgb(55, 74, 94));
         void Write(string value, double x, double y, Brush brush, int size = 10) => dc.DrawText(Text(value, brush, size), new Point(x, y));
         PlotBounds = new Rect(92, 26, Math.Max(10, ActualWidth - 110), 150);
         double X(double seconds) => PlotBounds.Left + Math.Clamp(seconds / Math.Max(1, Duration), 0, 1) * PlotBounds.Width;
@@ -143,16 +175,8 @@ internal sealed class EventTimeline : FrameworkElement
             if (important && events.Length > 1) Write(events.Length > 9 ? "+" : events.Length.ToString(), x - 2.8, y - 6, Brushes.Black, 8);
             _hits.Add(new(new Rect(x - 5, y - 10, 10, 20), null, events));
         }
-        dc.DrawLine(new Pen(foreground, 1) { DashStyle = DashStyles.Dash }, new Point(X(CursorSeconds), PlotBounds.Top), new Point(X(CursorSeconds), PlotBounds.Bottom));
         _times = Events.Select(e => e.Seconds).Concat(Moments.Select(m => m.Seconds)).Distinct().OrderBy(x => x).ToArray();
-        _hover = _hoverPoint is { } hoverAt ? _hits.FindIndex(h => h.Bounds.Contains(hoverAt)) : -1;
-        string readout = _hover >= 0 && _hover < _hits.Count ? _hits[_hover] is { Moment: { } hoveredMoment } ? $"{hoveredMoment.Clock} · {hoveredMoment.Title}" + (_hits[_hover].Highlights?.Length > 1 ? $" · {_hits[_hover].Highlights!.Length} highlights; click to cycle" : "") :
-            $"{_hits[_hover].Events.Length} event(s) · {ContextAnalysis.Clock(_hits[_hover].Events.Min(e => e.Seconds))}–{ContextAnalysis.Clock(_hits[_hover].Events.Max(e => e.Seconds))} · click to inspect" :
-            $"{Events.Length} events · {Moments.Length} highlights · click to inspect; Left / Right / Enter for keyboard";
-        var label = Text(readout, foreground); label.MaxTextWidth = Math.Max(50, ActualWidth - 4); label.Trimming = TextTrimming.CharacterEllipsis;
-        dc.DrawText(label, new Point(2, 204));
         Write("Blue team", 2, 226, blue); Write("Red team", 70, 226, red);
         Write("Gold outline: key event · numbered diamond: multiple highlights · band: selected interval", 138, 226, muted);
-        AutomationProperties.SetItemStatus(this, readout);
     }
 }

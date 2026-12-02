@@ -22,7 +22,8 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     private readonly PerformanceChart _lane = new() { Height = 250 }, _csLane = new() { Height = 250 }, _xpLane = new() { Height = 250 },
         _teamGold = new() { Height = 250 }, _teamLead = new() { Height = 250 },
         _level = new() { Height = 250, Stepped = true, TickValues = new double[] { 1, 3, 6, 9, 12, 15, 18 }, IncludeZero = false, FixedMinimum = 1, FixedMaximum = 18 }, _experience = new() { Height = 250 };
-    private PerformanceChart[] TimeCharts => new[] { _teamGold, _teamLead, _lane, _csLane, _xpLane, _level, _experience, _contextGold, _contextCs, _contextXp };
+    private PerformanceChart[]? _timeCharts;
+    private PerformanceChart[] TimeCharts => _timeCharts ??= new[] { _teamGold, _teamLead, _lane, _csLane, _xpLane, _level, _experience, _contextGold, _contextCs, _contextXp };
     private readonly RecommendationChart _intervals = new();
     private PerformanceHistory _history = new();
     private PerformanceMatch[] _filtered = Array.Empty<PerformanceMatch>(), _trendGames = Array.Empty<PerformanceMatch>();
@@ -35,6 +36,8 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     internal PerformanceView(Func<IReadOnlyList<Account>> accounts, CancellationToken lifetime)
     {
         _accounts = accounts; _lifetime = lifetime; InitializeComponent();
+        _librarySearch.Tick += (_, _) => FlushLibrarySearch();
+        Loaded += (_, _) => { if (_searchPending) FlushLibrarySearch(); };
         var hosts = new[] { TrendHost, DamageTrendHost, VisionTrendHost, KpTrendHost, KdaTrendHost, WinTrendHost };
         for (int i = 0; i < hosts.Length; i++) hosts[i].Content = _overviewCharts[i];
         LaneHost.Content = _lane; CsLaneHost.Content = _csLane; XpLaneHost.Content = _xpLane;
@@ -82,7 +85,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         InitializeMomentContext();
         _initializing = false; RefreshAccounts();
         UpdateWorkspace();
-        Unloaded += (_, _) => _work?.Cancel();
+        Unloaded += (_, _) => { _work?.Cancel(); _librarySearch.Stop(); };
     }
 
     private void UpdateChartLayout()
@@ -154,6 +157,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         RenderLibrary();
         _trendGames = _filtered;
         string[] units = { "CS / min", "Damage / min", "Vision / min", "Kill participation %", "KDA", "Win % · 100 W / 0 L" };
+        var labels = _trendGames.Select(g => $"{g.Own.Champion} · {DateTimeOffset.FromUnixTimeSeconds(g.Started).LocalDateTime:dd MMM} · {g.ResultLabel}").ToArray();
         for (int metric = 0; metric < _overviewCharts.Length; metric++)
         {
             double Value(PerformanceMatch g) => metric switch { 1 => g.DamagePerMinute, 2 => g.VisionPerMinute, 3 => g.KillParticipation ?? double.NaN, 4 => (g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, g.Own.Deaths), 5 => g.Own.Win ? 100 : 0, _ => g.CsPerMinute };
@@ -162,15 +166,17 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
             chart.SeriesName = metric == 5 ? "Result" : "Game"; chart.AverageName = "Mean (5)";
             chart.FixedMinimum = metric is 3 or 5 ? 0 : null; chart.FixedMaximum = metric is 3 or 5 ? 100 : null;
             chart.Unit = units[metric]; chart.XLabel = "Game · oldest → newest";
-            chart.Labels = _trendGames.Select(g => $"{g.Own.Champion} · {DateTimeOffset.FromUnixTimeSeconds(g.Started).LocalDateTime:dd MMM} · {g.ResultLabel}").ToArray();
+            chart.Labels = labels;
             chart.SelectPoint(-1, false); chart.InvalidateVisual();
         }
-        RenderPicks(true);
+        _picksDirty = true;
+        if (Workspace.SelectedItem == PicksTab) RenderPicks(true);
     }
     private void Workspace_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_initializing || !ReferenceEquals(e.Source, Workspace)) return;
         UpdateWorkspace();
+        if (Workspace.SelectedItem == PicksTab && _picksDirty) RenderPicks(true);
 
     }
     private void UpdateWorkspace()
@@ -198,8 +204,13 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
             if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("Save a Riot API key in Settings first. Cached statistics remain available.");
             var service = new PerformanceService(RiotApiClient.Shared.GetAsync, _store);
             Status.Text = timeline ? "Completing this match analysis. Saved data is checked first…" : "Syncing up to 20 games. Each completed game is saved…";
-            if (timeline) await service.CompleteAnalysisAsync(choice.Account, _history, selectedMatch!, key, source.Token);
-            else await service.SyncAsync(choice.Account, _history, key, older, message => Dispatcher.BeginInvoke(() => Status.Text = message), source.Token);
+            var history = _history;
+            // Cache hits can complete synchronously. Keep parsing and checkpoint writes off the UI thread too.
+            await Task.Run(async () =>
+            {
+                if (timeline) await service.CompleteAnalysisAsync(choice.Account, history, selectedMatch!, key, source.Token);
+                else await service.SyncAsync(choice.Account, history, key, older, message => Dispatcher.BeginInvoke(() => Status.Text = message), source.Token);
+            }, source.Token);
             Status.Text = $"{_history.Games.Count} games · {_history.Timelines.Count} timelines · analysis and recommendations use saved data";
         }
         catch (OperationCanceledException) { Status.Text = "Import paused. Saved games are retained; sync again to resume."; }

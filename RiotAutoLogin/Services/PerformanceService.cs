@@ -18,7 +18,8 @@ internal sealed class PerformanceStore(string directory)
     {
         string path = PathFor(identity);
         if (!File.Exists(path)) return new();
-        var data = JsonSerializer.Deserialize<PerformanceHistory>(File.ReadAllText(path)) ?? throw new IOException("Saved statistics are empty. Restore the history file before syncing.");
+        using var input = File.OpenRead(path);
+        var data = JsonSerializer.Deserialize<PerformanceHistory>(input) ?? throw new IOException("Saved statistics are empty. Restore the history file before syncing.");
         if (data.Games == null || data.Timelines == null || data.Games.Any(p => p.Value == null || p.Key != p.Value.Id || p.Value.Seconds <= 0 ||
             p.Value.Players == null || p.Value.Players.Any(x => x == null) || p.Value.Players.Count(x => x.Id == p.Value.OwnId) != 1) ||
             data.Timelines.Values.Any(t => t == null || t.Lane == null || t.Events == null || t.Frames == null || t.Plays == null ||
@@ -31,7 +32,11 @@ internal sealed class PerformanceStore(string directory)
     {
         Directory.CreateDirectory(directory);
         string path = PathFor(identity), temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.WriteAllText(temp, JsonSerializer.Serialize(history)); File.Move(temp, path, true); }
+        try
+        {
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) JsonSerializer.Serialize(output, history);
+            File.Move(temp, path, true);
+        }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }
