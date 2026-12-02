@@ -17,6 +17,10 @@ internal sealed record ChartMarker(double X, string Label);
 // changes draw only an overlay. Raw samples remain intact for exact inspection.
 internal sealed class PerformanceChart : FrameworkElement
 {
+    internal string PrimaryChampion { get; set; } = "";
+    internal string SecondaryChampion { get; set; } = "";
+    internal ImageSource? PrimaryPortrait { get; set; }
+    internal ImageSource? SecondaryPortrait { get; set; }
     internal PerformanceChartKind Kind { get; set; }
     internal string PositiveName { get; set; } = "Player ahead";
     internal string NegativeName { get; set; } = "Opponent ahead";
@@ -54,7 +58,7 @@ internal sealed class PerformanceChart : FrameworkElement
     private readonly record struct SceneKey(Size Size, double Dpi, string Culture, Brush Foreground, Brush Muted,
         double[] Values, double[] Average, double[] XValues, ChartMarker[] Markers, double[] Ticks,
         string Unit, string Series, string AverageName, string XLabel, double? Start, double? End,
-        bool Integer, bool Centered, bool IncludeZero, bool Stepped, double? Minimum, double? Maximum, PerformanceChartKind Kind, string Positive, string Negative);
+        bool Integer, bool Centered, bool IncludeZero, bool Stepped, double? Minimum, double? Maximum, PerformanceChartKind Kind, string Positive, string Negative, string PrimaryChampion, string SecondaryChampion, ImageSource? PrimaryPortrait, ImageSource? SecondaryPortrait);
     private SceneKey? _sceneKey;
     private DrawingGroup? _scene;
     private bool _hasPlot;
@@ -134,7 +138,7 @@ internal sealed class PerformanceChart : FrameworkElement
             new Typeface("Segoe UI"), size, brush ?? muted, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         var key = new SceneKey(RenderSize, VisualTreeHelper.GetDpi(this).PixelsPerDip, CultureInfo.CurrentCulture.Name, foreground, muted,
             Values, Average, XValues, Markers, TickValues, Unit, SeriesName, AverageName, XLabel, HighlightStart, HighlightEnd,
-            IntegerAxis, CenteredZero, IncludeZero, Stepped, FixedMinimum, FixedMaximum, Kind, PositiveName, NegativeName);
+            IntegerAxis, CenteredZero, IncludeZero, Stepped, FixedMinimum, FixedMaximum, Kind, PositiveName, NegativeName, PrimaryChampion, SecondaryChampion, PrimaryPortrait, SecondaryPortrait);
         if (rebuildScene || _scene == null || key != _sceneKey)
         {
             _scene = new DrawingGroup(); _sceneKey = key; _hasPlot = false; HighlightBounds = null; ResultStripBounds = Rect.Empty; ResultBucketCount = RangeColumnCount = PositiveAreaSegments = NegativeAreaSegments = 0;
@@ -219,13 +223,23 @@ internal sealed class PerformanceChart : FrameworkElement
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(12, 20, 29)), null, _plot, 5, 5);
         Write(Unit, 0, 0, foreground, 12);
         double legendX = 0;
-        double legendWidth = Math.Max(35, (ActualWidth - 66) / 2);
-        void Legend(string label, Brush brush, bool dash, bool point = false)
+        bool portraits = PrimaryChampion.Length > 0 || SecondaryChampion.Length > 0;
+        double legendWidth = Math.Max(28, (ActualWidth - (portraits ? 108 : 66)) / 2);
+        void Legend(string label, Brush brush, bool dash, bool point = false, ImageSource? image = null, string champion = "")
         {
+            double origin = legendX;
+            if (portraits)
+            {
+                var icon = new Rect(legendX, 18, 20, 20);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(28, 43, 58)), null, icon, 4, 4);
+                if (image != null) { dc.PushClip(new RectangleGeometry(icon, 4, 4)); dc.DrawImage(image, icon); dc.Pop(); }
+                else Write(champion.Length > 0 ? champion[..1].ToUpperInvariant() : "—", legendX + 6, 21, muted, 9);
+                legendX += 24;
+            }
             if (point) dc.DrawEllipse(brush, null, new Point(legendX + 10, 29), 3, 3);
             else dc.DrawLine(new Pen(brush, 2) { DashStyle = dash ? DashStyles.Dash : DashStyles.Solid }, new Point(legendX, 29), new Point(legendX + 21, 29));
             var name = Text(label, foreground); name.MaxTextWidth = legendWidth; name.Trimming = TextTrimming.CharacterEllipsis;
-            dc.DrawText(name, new Point(legendX + 27, 21)); legendX += legendWidth + 34;
+            dc.DrawText(name, new Point(legendX + 27, 21)); legendX = origin + legendWidth + (portraits ? 54 : 34);
         }
         if (Kind == PerformanceChartKind.Results)
         {
@@ -233,8 +247,8 @@ internal sealed class PerformanceChart : FrameworkElement
             dc.DrawRectangle(_primary, null, new Rect(legendX, 24, 9, 9)); Write("W", legendX + 13, 21, foreground);
             dc.DrawRectangle(_secondary, null, new Rect(legendX + 36, 24, 9, 9)); Write("L", legendX + 49, 21, foreground);
         }
-        else if (Kind == PerformanceChartKind.Lead) { Legend(PositiveName, _primary, false); Legend(NegativeName, _secondary, false); }
-        else { Legend(SeriesName, _primary, false, Kind == PerformanceChartKind.Points); if (Average.Length == Values.Length && Average.Length > 0) Legend(AverageName, _secondary, true); }
+        else if (Kind == PerformanceChartKind.Lead) { Legend(PositiveName, _primary, false, false, PrimaryPortrait, PrimaryChampion); Legend(NegativeName, _secondary, false, false, SecondaryPortrait, SecondaryChampion); }
+        else { Legend(SeriesName, _primary, false, Kind == PerformanceChartKind.Points, PrimaryPortrait, PrimaryChampion); if (Average.Length == Values.Length && Average.Length > 0) Legend(AverageName, _secondary, true, false, SecondaryPortrait, SecondaryChampion); }
         if (Values.Length == 0 || !Values.Concat(Average).Any(double.IsFinite))
         {
             var empty = Text(Values.Length == 0 ? "No saved data" : "No recorded values for this comparison");

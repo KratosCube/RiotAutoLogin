@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../RiotAutoLogin/Models/PurchaseHistory.cs" Link="PurchaseHistory.cs" />
     <Compile Include="../RiotAutoLogin/Models/ContextAnalysis.cs" Link="ContextAnalysis.cs" />
     <Compile Include="../RiotAutoLogin/Models/GameplayReview.cs" Link="GameplayReview.cs" />
     <Compile Include="../RiotAutoLogin/Models/MatchReview.cs" Link="MatchReview.cs" />

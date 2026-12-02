@@ -22,6 +22,7 @@ await AnnualCsChecks.Run();
 await PerformanceChecks.Run();
 GameplayReviewChecks.Run();
 ContextAnalysisChecks.Run();
+PurchaseHistoryChecks.Run();
 await RiotSwitchChecks.Run();
 await MatchRefreshChecks.Run();
 await RemoteLobbyChecks.Run();

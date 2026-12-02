@@ -22,9 +22,11 @@ internal static class PerformanceUiChecks
     internal static void Run(MainWindow window, TabControl tabs)
     {
         var previousLoader = ChampionPortrait.LoadImage;
+        var previousAssets = PerformanceAssetIcon.LoadImage;
+        PerformanceAssetIcon.LoadImage = (patch, kind, id) => Task.FromResult(FixtureAsset(kind, id));
         ChampionPortrait.LoadImage = name => Task.FromResult(FixturePortrait(name));
         try { RunCore(window, tabs); MeasureLargeHistory(window, (PerformanceView)((ContentControl)window.FindName("performanceHost")).Content); InteractionPerformanceChecks.Run(); CheckPortraitRecycling(); }
-        finally { ChampionPortrait.LoadImage = previousLoader; }
+        finally { ChampionPortrait.LoadImage = previousLoader; PerformanceAssetIcon.LoadImage = previousAssets; }
     }
     private static void MeasureLargeHistory(MainWindow window, PerformanceView view)
     {
@@ -64,6 +66,13 @@ internal static class PerformanceUiChecks
         Console.WriteLine($"History benchmark (offline): 5000 games; open {openMs:F1} ms; search {searchMs:F1} ms; realized rows {VisualChildren(matches).OfType<DataGridRow>().Count()}.");
         search.Text = ""; view.FlushLibrarySearch();
         view.ShowFixture(new Account { GameName = "Fixture", TagLine = "TEST", Region = "euw1" }, Fixture());
+    }
+    private static System.Windows.Media.ImageSource? FixtureAsset(string kind, int id)
+    {
+        string file = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Artwork", kind + "-" + id + ".png");
+        if (!File.Exists(file)) return null;
+        var image = new System.Windows.Media.Imaging.BitmapImage(); image.BeginInit(); image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        image.UriSource = new Uri(file); image.EndInit(); image.Freeze(); return image;
     }
     private static System.Windows.Media.ImageSource? FixturePortrait(string name)
     {
@@ -175,7 +184,7 @@ internal static class PerformanceUiChecks
         AccountGridChecks.Capture(window, "performance-review-preview.png");
         Check(VisualChildren(view).OfType<TabControl>().Count() == 1, "Match review must have no nested tab navigation.");
         Check(Field<DataGrid>("BlueTeam").Items.Count == 5 && Field<DataGrid>("RedTeam").Items.Count == 5 && Field<TextBlock>("DetailStats").Text.Contains("65:00"), "Both teams and the selected match must remain available on the same page.");
-        Check(Field<TextBlock>("BuildDetails").Text.Contains("3020") && Field<DataGrid>("ReviewStats").Items.Count >= 15, "Loadout and detailed metrics must be present without opening a subtab.");
+        Check(Field<ItemsControl>("BuildItems").Items.Count == 2 && Field<ItemsControl>("BuildRunes").Items.Count == 6 && Field<DataGrid>("ReviewStats").Items.Count >= 15, "Loadout and detailed metrics must be present without opening a subtab.");
         Check(!Field<Expander>("MomentExplorer").IsExpanded, "The detailed event explorer must be optional on first opening a match.");
         Check(!Field<System.Windows.Controls.Button>("LoadTimeline").IsEnabled, "Opening enriched saved data must not request the timeline again.");
         Field<ContentControl>("TeamGoldHost").BringIntoView(); window.UpdateLayout();
@@ -194,6 +203,23 @@ internal static class PerformanceUiChecks
         levels.InspectPoint(2); window.UpdateLayout();
         Check(levels.ReadoutBounds.Top > levels.PlotBounds.Bottom && levels.ReadoutText.Contains("Orianna"), "Timeline hover must remain outside the plot, with champion-specific values.");
         AccountGridChecks.Capture(window, "performance-progression-preview.png");
+        Check(levels.PrimaryChampion == "Orianna" && levels.SecondaryChampion == "Syndra" && levels.PrimaryPortrait != null && levels.SecondaryPortrait != null,
+            "Paired level/XP legends must identify both compared champions with real portraits.");
+        Field<FrameworkElement>("BuildItems").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-loadout-icons-preview.png");
+        Check(VisualChildren(Field<ItemsControl>("BuildItems")).OfType<PerformanceAssetIcon>().Any(i => i.HasImage) && VisualChildren(Field<ItemsControl>("BuildRunes")).OfType<PerformanceAssetIcon>().Count(i => i.HasImage) == 6,
+            "Saved item/rune rows must display local artwork while unknown item IDs retain their fallback.");
+        Field<FrameworkElement>("PurchasePanel").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-purchase-axis-preview.png");
+        var purchases = (PurchaseTimeline)Field<ContentControl>("PurchaseTimelineHost").Content;
+        Check(purchases.Entries.Any(e => e.PlayerId == 1) && purchases.Entries.Any(e => e.PlayerId == 6) && purchases.Entries.Count(e => e.Seconds == 31 && e.Item == 2003) == 2 && !purchases.Entries.Any(e => e.PlayerId == 2),
+            "The two-player axis must retain same-second duplicate purchases and omit unrelated teammates.");
+        var purchaseHit = purchases.HitBounds.First();
+        purchases.ChooseAt(new Point(purchaseHit.Left + 18, purchaseHit.Top + 22)); window.UpdateLayout();
+        var selectedPurchase = purchases.SelectedEntry;
+        Check(selectedPurchase != null && Field<System.Windows.Controls.Slider>("Replay").Value == selectedPurchase.Seconds, "Choosing an item change must seek all match charts to its recorded timestamp.");
+        purchases.ChooseAt(new Point(purchaseHit.Left + 18, purchaseHit.Top + 22)); window.UpdateLayout();
+        Check(purchases.SelectedEntry != selectedPurchase, "Stacked starting items must remain individually browsable rather than being silently dropped.");
         string[] lanes = { "LaneHost", "CsLaneHost", "XpLaneHost" };
         Field<ContentControl>("LaneHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-lane-preview.png");
@@ -453,7 +479,7 @@ internal static class PerformanceUiChecks
                 Win = p <= 5 ? i % 3 != 0 : i % 3 == 0, Cs = 170 + i + p, Damage = 18000 + i * 100 + p * 500, Gold = 11000 + p * 320, Vision = 15 + p,
                 Kills = 4, Deaths = 2, Assists = 8, PhysicalDamage = 3000, MagicDamage = 15000, TrueDamage = 500, DamageTaken = i == 20 ? null : 12000 + p * 500,
                 ObjectiveDamage = 3000, TurretDamage = 1000, Healing = 0, Shielding = 200, WardsPlaced = 12, WardsKilled = 4, ControlWards = 2,
-                DeadSeconds = 43, CcSeconds = 20, Level = 16, Spell1 = 4, Spell2 = 14, Items = new() { 3020, 6655 }, Runes = new() { 8112 } }).ToList();
+                DeadSeconds = 43, CcSeconds = 20, Level = 16, Spell1 = 4, Spell2 = 14, Items = new() { 3020, 6655 }, Runes = new() { 8112, 8126, 8106, 8226, 8210, 8237 } }).ToList();
             match.Objectives.Add("Blue team: 3 dragons · 1 baron · 7 towers"); match.Objectives.Add("Red team: 1 dragon · 0 barons · 3 towers");
             history.Games[match.Id] = match;
             var timeline = new PerformanceTimeline { DetailVersion = i == 20 ? 0 : 2, Lane = new() { new() { Minute = 10, Seconds = 601, Gold = 500, Cs = 8, Xp = 200 }, new() { Minute = 15, Seconds = 900, Gold = 750, Cs = 12, Xp = 300 } },
@@ -467,6 +493,15 @@ internal static class PerformanceUiChecks
                     timeline.Frames.Add(frame);
                 }
                 timeline.Plays.AddRange(new[] {
+                    new ReviewEvent { Seconds = 30, Kind = "ITEM_PURCHASED", Actor = 1, Item = 1056 },
+                    new ReviewEvent { Seconds = 31, Kind = "ITEM_PURCHASED", Actor = 1, Item = 2003 },
+                    new ReviewEvent { Seconds = 31, Kind = "ITEM_PURCHASED", Actor = 1, Item = 2003 },
+                    new ReviewEvent { Seconds = 300, Kind = "ITEM_PURCHASED", Actor = 1, Item = 1001 },
+                    new ReviewEvent { Seconds = 30, Kind = "ITEM_PURCHASED", Actor = 6, Item = 1056 },
+                    new ReviewEvent { Seconds = 35, Kind = "ITEM_PURCHASED", Actor = 6, Item = 2003 },
+                    new ReviewEvent { Seconds = 390, Kind = "ITEM_PURCHASED", Actor = 6, Item = 1001 },
+                    new ReviewEvent { Seconds = 660, Kind = "ITEM_PURCHASED", Actor = 6, Item = 3108 },
+                    new ReviewEvent { Seconds = 1200, Kind = "ITEM_PURCHASED", Actor = 6, Item = 3020 },
                     new ReviewEvent { Seconds = 603, Kind = "CHAMPION_KILL", Actor = 1, Victim = 6, Team = 100, Assists = new() { 3 } },
                     new ReviewEvent { Seconds = 720, Kind = "CHAMPION_KILL", Actor = 6, Victim = 1, Team = 200, Assists = new() { 7 } },
                     new ReviewEvent { Seconds = 610, Kind = "ITEM_PURCHASED", Actor = 1, Item = 3020 },

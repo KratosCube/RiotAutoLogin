@@ -161,7 +161,7 @@ public partial class PerformanceView
     private void RenderPlayers()
     {
         if (Matches.SelectedItem is not PerformanceMatch match || Inspected is not { } player) return;
-        DetailPortrait.Champion = player.Champion;
+        DetailPortrait.Champion = player.Champion; UpdateComparisonArtwork(player, Opponent);
         DetailTitle.Text = (player.Id == match.OwnId ? "You · " : "") + player.Champion + " · " + GameplayReview.RoleName(player.Role);
         MatchResult.Text = (player.Win ? "VICTORY" : "DEFEAT") + " · " + DateTimeOffset.FromUnixTimeSeconds(match.Started).LocalDateTime.ToString("g");
         MatchResult.Foreground = new SolidColorBrush(player.Win ? Color.FromRgb(90, 193, 244) : Color.FromRgb(242, 165, 133));
@@ -191,11 +191,16 @@ public partial class PerformanceView
     private string CatalogName(int id, string kind) => id == 0 ? "none" : _catalog.TryGetValue(kind + id, out var name) ? $"{name} ({id})" : id.ToString();
     private void WriteBuild(PerformancePlayer player)
     {
-        string Names(IEnumerable<int> ids, string kind) => string.Join(" · ", ids.Select(id => CatalogName(id, kind)));
-        BuildDetails.Text = $"{player.Champion} · {player.Name}\nFinal build: {(player.Items.Count == 0 ? "No items" : Names(player.Items, "item:"))}\nRunes: {(player.Runes.Count == 0 ? "Unavailable" : Names(player.Runes, "rune:"))}";
-        if (player.Spell1.HasValue || player.Spell2.HasValue)
-            BuildDetails.Text += $"\nSummoner spells: {(player.Spell1.HasValue ? CatalogName(player.Spell1.Value, "spell:") : "—")} · {(player.Spell2.HasValue ? CatalogName(player.Spell2.Value, "spell:") : "—")}";
-        BuildDetails.Text += "\nPurchases and skill choices appear in the event list when analysis is complete.";
+        if (Matches.SelectedItem is not PerformanceMatch match) return;
+        AssetTile[] Tiles(IEnumerable<int> ids, string kind) => ids.Where(id => id > 0).Select(id => new AssetTile(match.Patch, kind, id, CatalogName(id, kind + ":"))).ToArray();
+        BuildPortrait.Champion = player.Champion;
+        BuildDetails.Text = player.Champion + " · " + player.Name;
+        BuildItems.ItemsSource = Tiles(player.Items, "item"); BuildRunes.ItemsSource = Tiles(player.Runes, "rune");
+        BuildSpells.ItemsSource = Tiles(new[] { player.Spell1 ?? 0, player.Spell2 ?? 0 }, "spell");
+        ItemLoadoutHint.Text = player.Items.Count == 0 ? "No recorded final items" : "Final items · hover for names";
+        RuneLoadoutHint.Text = player.Runes.Count == 0 ? "No recorded runes" : "Recorded runes";
+        SpellLoadoutHint.Text = player.Spell1.HasValue || player.Spell2.HasValue ? "Summoner spells" : "No recorded summoner spells";
+        RenderPurchases(match, player, Opponent);
     }
     private void DisplayTimeline()
     {
@@ -277,6 +282,7 @@ public partial class PerformanceView
         var frames = _timeline?.Frames ?? new();
         foreach (var chart in TimeCharts) chart.SelectAtOrBefore(Replay.Value / 60.0);
         var frame = frames.LastOrDefault(f => f.Seconds <= Replay.Value + .001);
+        _purchaseTimeline.CursorSeconds = Replay.Value; _purchaseTimeline.InvalidateVisual();
         _eventTimeline.CursorSeconds = Replay.Value; _eventTimeline.InvalidateVisual();
         GameTime.Text = Clock((int)Replay.Value);
         if (frame == null) { FrameStatus.Text = "No saved sample at this time."; return; }

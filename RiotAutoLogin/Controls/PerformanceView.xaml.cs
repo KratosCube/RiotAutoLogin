@@ -83,7 +83,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         }
         _intervals.Selected += recommendation => { PickGrid.SelectedItem = recommendation; PickGrid.ScrollIntoView(recommendation); };
         SizeChanged += (_, _) => UpdateChartLayout();
-        InitializeMomentContext();
+        InitializeMomentContext(); InitializePurchaseTimeline();
         _initializing = false; RefreshAccounts();
         UpdateWorkspace();
         Unloaded += (_, _) => { _work?.Cancel(); _librarySearch.Stop(); };

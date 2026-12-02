@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Charts matched to the data: independent game observations with rolling form, categorical W/L cells with rolling win rate and explicit sample counts, and signed gold/CS/XP advantage areas around zero. Exact game navigation, missing-data gaps and retained-scene performance remain covered by full Windows checks. No extra Riot API calls.' }}
+            ${{ inputs.notes || 'Visual match review: champion portraits in comparison chart legends, patch-aware item/rune/spell loadout icons and a shared two-player item progression axis. Purchases, sales, removals and undo remain distinct; stacked same-second changes are browsable and seek the linked game cursor. Cached cosmetic assets and saved timeline data; no additional Riot API calls.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
