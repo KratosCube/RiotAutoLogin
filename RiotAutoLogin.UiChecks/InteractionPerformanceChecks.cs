@@ -34,12 +34,13 @@ internal static class InteractionPerformanceChecks
     {
         var charts = Enumerable.Range(0, 6).Select(metric => new PerformanceChart
         {
-            Width = 900, Height = 300, Unit = "Offline metric " + metric,
-            Values = Enumerable.Range(0, 5000).Select(i => i % 177 == 0 ? double.NaN : 100 + Math.Sin(i * .02) * 50 + metric).ToArray(),
+            Width = 900, Height = 300, Unit = "Offline metric " + metric, Kind = metric == 5 ? PerformanceChartKind.Results : PerformanceChartKind.Points,
+            Values = Enumerable.Range(0, 5000).Select(i => metric == 5 ? (i % 3 == 0 ? 0.0 : 100.0) : i % 177 == 0 ? double.NaN : 100 + Math.Sin(i * .02) * 50 + metric).ToArray(),
             Average = Enumerable.Range(0, 5000).Select(i => 100 + Math.Cos(i * .02) * 20).ToArray(),
             Labels = Enumerable.Range(0, 5000).Select(i => "Recorded game " + i).ToArray(),
             XValues = Enumerable.Range(0, 5000).Select(i => i / 60.0).ToArray()
         }).ToArray();
+        foreach (var chart in charts) chart.Average = PerformanceAnalysis.Rolling(chart.Values);
         foreach (var chart in charts) { chart.Measure(new Size(900, 300)); chart.Arrange(new Rect(0, 0, 900, 300)); Draw(chart.DrawTo); }
         void Frame(int i, bool fresh)
         {
@@ -52,6 +53,16 @@ internal static class InteractionPerformanceChecks
         Check(charts.Sum(c => c.SceneBuildCount) == builds, "Linked chart cursor sweeps must not reconstruct axes or series for 5,000 raw samples.");
         Check(retained.AllocatedBytesPerFrame < cold.AllocatedBytesPerFrame * .5, "Retained linked-chart draws must allocate less than half of cold reconstruction.");
         Check(retained.P95Ms < 100, "Cached six-chart cursor draws must stay within the generous CI responsiveness guard.");
+        foreach (var chart in charts) Check(Pixels(Draw(chart.DrawTo)).SequenceEqual(Pixels(Draw(chart.DrawTo, true))), "Every overview chart kind must be pixel-identical between retained and cold draws.");
+        Check(charts.Take(5).All(c => c.RangeColumnCount > 0 && c.RangeColumnCount <= c.PlotBounds.Width) && charts[5].ResultBucketCount < 5000,
+            "Dense scatter columns and W/L cells must stay bounded by plot width while retaining all raw games.");
+        Check(charts[5].ResultStripBounds.Top > charts[5].PlotBounds.Bottom && charts[5].ResultStripBounds.Bottom < charts[5].ReadoutBounds.Top,
+            "The categorical result strip must sit outside the percentage plot and leave the exact footer clear.");
+        charts[5].SelectPoint(1, false); Draw(charts[5].DrawTo);
+        Check(charts[5].ReadoutText.Contains("1/2 wins") && charts[5].ReadoutText.Contains("50%"), "The initial rolling win rate must disclose its actual partial-window denominator.");
+        var singleResult = new PerformanceChart { Width = 900, Height = 300, Kind = PerformanceChartKind.Results, Values = new[] { 100.0 }, Average = new[] { 100.0 }, FixedMinimum = 0, FixedMaximum = 100 };
+        singleResult.Measure(new Size(900, 300)); singleResult.Arrange(new Rect(0, 0, 900, 300)); singleResult.SelectPoint(0, false); Draw(singleResult.DrawTo);
+        Check(singleResult.ResultBucketCount == 1 && singleResult.ReadoutText.Contains("1/1 wins") && singleResult.ReadoutText.Contains("100%"), "A one-game result must remain visible and disclose its one-game denominator.");
         var first = charts[0]; first.SelectPoint(177, false);
         Check(Pixels(Draw(first.DrawTo)).SequenceEqual(Pixels(Draw(first.DrawTo, true))), "Retained and freshly rebuilt scenes must render identical pixels, including gaps and cursor overlays.");
         Check(first.ReadoutText.Contains("—"), "Exact readouts must preserve missing raw observations.");
@@ -65,6 +76,15 @@ internal static class InteractionPerformanceChecks
         first.SelectAtOrBefore(10); Check(first.SelectedIndex == 0, "Time selection must not invent an observation before its recorded timestamp.");
         first.SelectAtOrBefore(10.0166666667); Check(first.SelectedIndex == 1, "Binary lookup must select the exact irregular sample, even if its value is unknown.");
         first.SelectAtOrBefore(-1); Check(first.SelectedIndex == -1, "Time before the first sample must remain unselected.");
+        var advantage = new PerformanceChart { Width = 900, Height = 300, Kind = PerformanceChartKind.Lead, CenteredZero = true, IntegerAxis = true,
+            Values = new[] { -100.0, 100.0, double.NaN, -50.0, -25.0, 0.0, 50.0 } };
+        advantage.Measure(new Size(900, 300)); advantage.Arrange(new Rect(0, 0, 900, 300)); Draw(advantage.DrawTo);
+        Check(advantage.PositiveAreaSegments == 2 && advantage.NegativeAreaSegments == 3 && advantage.Scale!.Minimum == -advantage.Scale.Maximum,
+            "Diverging lead areas must split zero crossings, leave missing intervals unfilled and use symmetric signed axes.");
+        Check(Pixels(Draw(advantage.DrawTo)).SequenceEqual(Pixels(Draw(advantage.DrawTo, true))), "Signed areas must also retain pixel-equivalent scenes.");
+        advantage.SelectPoint(0, false); Draw(advantage.DrawTo); Check(advantage.ReadoutText.Contains("-100"), "A negative advantage must remain a signed exact observation.");
+        int advantageBuilds = advantage.SceneBuildCount; advantage.Kind = PerformanceChartKind.Line; Draw(advantage.DrawTo);
+        Check(advantage.SceneBuildCount == advantageBuilds + 1, "Changing chart kind must invalidate cached artwork.");
         var atlas = new EventTimeline { Width = 900, Duration = 1800, PlayerId = 1,
             Events = Enumerable.Range(0, 5000).Select(i => new ReviewEvent { Seconds = i * 1800 / 5000, Kind = i % 11 == 0 ? "CHAMPION_KILL" : "WARD_PLACED", Actor = i % 10 + 1, Team = i % 2 == 0 ? 100 : 200 }).ToArray() };
         atlas.Measure(new Size(900, 248)); atlas.Arrange(new Rect(0, 0, 900, 248)); Draw(atlas.DrawTo);

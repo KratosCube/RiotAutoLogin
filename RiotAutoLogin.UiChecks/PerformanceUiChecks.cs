@@ -136,6 +136,8 @@ internal static class PerformanceUiChecks
         AccountGridChecks.Capture(window, "performance-overview-preview.png");
         Check(trendCharts.All(c => c.IsVisible && c.Values.Length == 20 && c.PlotBounds.Width > 100), "All six overview graphs must exist together with readable plot areas.");
         Check(Chart("WinTrendHost").Scale?.Minimum == 0 && Chart("WinTrendHost").Scale?.Maximum == 100, "Win-rate axes must stay at 0–100 percent.");
+        Check(trendCharts.Take(5).All(c => c.Kind == PerformanceChartKind.Points) && Chart("WinTrendHost").Kind == PerformanceChartKind.Results && Chart("WinTrendHost").ResultBucketCount == 20,
+            "Per-game metrics must use points while binary outcomes use categorical W/L cells and a rolling percentage.");
         Check(Chart("KpTrendHost").Scale?.Maximum == 100, "KP must retain a percent scale.");
         var overview = Field<ScrollViewer>("OverviewScroll");
         var bounds = trendCharts.Select(c => c.TransformToAncestor(overview).TransformBounds(new Rect(c.RenderSize))).ToArray();
@@ -147,6 +149,11 @@ internal static class PerformanceUiChecks
         Check(trendCharts.All(c => c.ReadoutBounds.Top > c.PlotBounds.Bottom && c.ReadoutText.Length > 0), "Inspected values must occupy a reserved footer outside every chart's plotted data.");
         AccountGridChecks.Capture(window, "performance-hover-preview.png");
         Check(trendCharts.All(c => c.SelectedIndex == 7), "Hovering a metric must inspect the same game across all six charts.");
+        var results = Chart("WinTrendHost"); results.BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-form-results-preview.png");
+        Check(results.ChooseAt(new Point(results.ResultStripBounds.Left + .2, results.ResultStripBounds.Top + 5)) && ((PerformanceMatch)matches.SelectedItem).Id == "EUW1_20",
+            "Clicking the W/L strip must open that exact raw game, even though its cells are outside the percentage plot.");
+        workspace.SelectedItem = view.FindName("OverviewTab"); window.UpdateLayout();
         void ChartKey(System.Windows.Input.Key key) => trendCharts[0].RaiseEvent(new System.Windows.Input.KeyEventArgs(
             System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, key)
             { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent });
@@ -174,6 +181,8 @@ internal static class PerformanceUiChecks
         Field<ContentControl>("TeamGoldHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-economy-preview.png");
         var gold = Chart("TeamGoldHost"); var lead = Chart("TeamLeadHost");
+        Check(lead.Kind == PerformanceChartKind.Lead && lead.PositiveName == "Blue ahead" && lead.NegativeName == "Red ahead" && lead.Scale!.Minimum == -lead.Scale.Maximum,
+            "Team lead must be a signed area with explicitly named teams and a centered zero baseline.");
         Check(gold.Values[2] - gold.Average[2] == 2500 && lead.Values[2] == 2500 && lead.Scale?.Minimum <= 0, "Absolute team gold and the zero-based gold lead must use the same complete team frames.");
         var economyLeft = Field<ContentControl>("TeamGoldHost").TranslatePoint(new Point(), view);
         var economyRight = Field<ContentControl>("TeamLeadHost").TranslatePoint(new Point(), view);
@@ -188,6 +197,7 @@ internal static class PerformanceUiChecks
         string[] lanes = { "LaneHost", "CsLaneHost", "XpLaneHost" };
         Field<ContentControl>("LaneHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-lane-preview.png");
+        Check(lanes.All(n => Chart(n).Kind == PerformanceChartKind.Lead && Chart(n).Scale!.Minimum == -Chart(n).Scale!.Maximum), "Lane resource differences must use comparable signed-area grammar around zero.");
         Check(lanes.All(n => Chart(n).Values.Length == gold.Values.Length), "Gold, CS and XP must retain the same saved frame domain.");
         var lanePositions = lanes.Select(n => Field<ContentControl>(n).TranslatePoint(new Point(), view)).ToArray();
         Check(lanePositions[0].X < lanePositions[1].X && lanePositions[1].X < lanePositions[2].X && Math.Abs(lanePositions[0].Y - lanePositions[2].Y) < 1, "Lane gold, CS and XP must be directly comparable on one row.");

@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Smoother Analytics Studio: retained chart/event scenes, lightweight linked cursors, debounced history search, shared labels, deferred pick calculations and background parsing/checkpoint writes. Offline stress and pixel-equivalence checks cover 5000 games, samples and events; benchmark artifacts are retained. Saved data format and Riot API budgets are unchanged.' }}
+            ${{ inputs.notes || 'Charts matched to the data: independent game observations with rolling form, categorical W/L cells with rolling win rate and explicit sample counts, and signed gold/CS/XP advantage areas around zero. Exact game navigation, missing-data gaps and retained-scene performance remain covered by full Windows checks. No extra Riot API calls.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'

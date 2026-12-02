@@ -65,7 +65,8 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
             chart.PointSelected += index => { if (index >= 0 && index < _trendGames.Length) OpenMatch(_trendGames[index]); };
             chart.CursorChanged += index => { foreach (var other in _overviewCharts) if (!ReferenceEquals(other, chart)) other.SelectPoint(index, false); };
         }
-        foreach (var chart in new[] { _lane, _csLane, _xpLane, _teamLead, _contextGold, _contextCs, _contextXp }) chart.CenteredZero = true;
+        foreach (var chart in new[] { _lane, _csLane, _xpLane, _teamLead, _contextGold, _contextCs, _contextXp }) { chart.CenteredZero = true; chart.Kind = PerformanceChartKind.Lead; }
+        _teamLead.PositiveName = "Blue ahead"; _teamLead.NegativeName = "Red ahead";
         foreach (var chart in TimeCharts)
         {
             chart.IntegerAxis = true;
@@ -156,13 +157,14 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         _rendering = true; RecentMatches.ItemsSource = _filtered.Reverse().Take(6).ToArray(); _rendering = false;
         RenderLibrary();
         _trendGames = _filtered;
-        string[] units = { "CS / min", "Damage / min", "Vision / min", "Kill participation %", "KDA", "Win % · 100 W / 0 L" };
+        string[] units = { "CS / min", "Damage / min", "Vision / min", "Kill participation %", "KDA", "Win rate & results" };
         var labels = _trendGames.Select(g => $"{g.Own.Champion} · {DateTimeOffset.FromUnixTimeSeconds(g.Started).LocalDateTime:dd MMM} · {g.ResultLabel}").ToArray();
         for (int metric = 0; metric < _overviewCharts.Length; metric++)
         {
             double Value(PerformanceMatch g) => metric switch { 1 => g.DamagePerMinute, 2 => g.VisionPerMinute, 3 => g.KillParticipation ?? double.NaN, 4 => (g.Own.Kills + g.Own.Assists) / (double)Math.Max(1, g.Own.Deaths), 5 => g.Own.Win ? 100 : 0, _ => g.CsPerMinute };
             var chart = _overviewCharts[metric];
             chart.Values = _trendGames.Select(Value).ToArray(); chart.Average = PerformanceAnalysis.Rolling(chart.Values);
+            chart.Kind = metric == 5 ? PerformanceChartKind.Results : PerformanceChartKind.Points;
             chart.SeriesName = metric == 5 ? "Result" : "Game"; chart.AverageName = "Mean (5)";
             chart.FixedMinimum = metric is 3 or 5 ? 0 : null; chart.FixedMaximum = metric is 3 or 5 ? 100 : null;
             chart.Unit = units[metric]; chart.XLabel = "Game · oldest → newest";
