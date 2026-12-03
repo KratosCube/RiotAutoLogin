@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Clearer visual review: portraits in every player metric, illustrated champion/item/objective event cards, key-event defaults and a purchase-only overview with paired two-minute item details. Stable chart height bands and viewport-aware drawing reduce work during live resizing. Cached artwork, shared vector objective symbols and saved event data; no additional Riot API calls.' }}
+            ${{ inputs.notes || 'Stable-to-dev account copying now works when the dev settings folder already exists. Dev Settings can add missing stable accounts and copy only a missing API key. Existing dev credentials are retained, the previous dev account file is backed up, and stable data is read-only. Independent copies remain separate after future saves. Includes real developer-build UI/DPAPI checks and full CI.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'

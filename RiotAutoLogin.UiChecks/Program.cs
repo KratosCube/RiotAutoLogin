@@ -70,6 +70,11 @@ internal static class Program
             System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
             return;
         }
+        if (args.Length == 1 && args[0] == "--dev-profile-copy")
+        {
+            var copyApp = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown }; copyApp.InitializeComponent();
+            PreviewAccountCopyUiChecks.Run(); return;
+        }
         if (PreviewSwitchChecks.RunTarget()) return;
         if (StartupWatcherChecks.RunTargetStub()) return;
         ProcessSwitchChecks.RunAsync().GetAwaiter().GetResult();
@@ -274,6 +279,8 @@ internal static class Program
             if (!previewButton.IsVisible || !previewButton.IsEnabled || ((TextBlock)window.FindName("txtPreviewHint")).Text.Length == 0 ||
                 ((System.Windows.Controls.CheckBox)window.FindName("chkCopyPreviewProfile")).IsChecked != true)
                 throw new Exception("The opt-in developer preview controls are missing.");
+            if (!BuildChannel.IsDevelopment && ((System.Windows.Controls.Button)window.FindName("btnCopyStableAccounts")).Visibility != Visibility.Collapsed)
+                throw new Exception("Stable builds must not expose dev account importing.");
             AccountGridChecks.Capture(window, "preview-switch-settings-preview.png");
             CheckAvatarThumbnail();
         }
