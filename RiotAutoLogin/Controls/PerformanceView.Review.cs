@@ -200,9 +200,12 @@ public partial class PerformanceView
     {
         _buildPlayer = player; WriteBuild(player);
         if (_fixture) return;
-        var names = await PerformanceAssets.NamesAsync(match.Patch);
-        if (!ReferenceEquals(_buildPlayer, player) || _lifetime.IsCancellationRequested || (Matches.SelectedItem as PerformanceMatch)?.ReviewKey != match.ReviewKey) return;
-        _catalog = names; WriteBuild(player); RenderEvents(); RenderMomentContext();
+        var names = await PerformanceAssets.NamesAsync(match.Patch).ConfigureAwait(false);
+        await OnArtworkDispatcher(() =>
+        {
+            if (!ReferenceEquals(_buildPlayer, player) || _lifetime.IsCancellationRequested || (Matches.SelectedItem as PerformanceMatch)?.ReviewKey != match.ReviewKey) return;
+            _catalog = names; WriteBuild(player); RenderEvents(); RenderMomentContext();
+        });
     }
     private string CatalogName(int id, string kind) => id == 0 ? "none" : _catalog.TryGetValue(kind + id, out var name) ? $"{name} ({id})" : id.ToString();
     private void WriteBuild(PerformancePlayer player)
