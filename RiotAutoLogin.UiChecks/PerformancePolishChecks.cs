@@ -10,6 +10,7 @@ using TabControl = System.Windows.Controls.TabControl;
 using DataGrid = System.Windows.Controls.DataGrid;
 using Point = System.Windows.Point;
 using Size = System.Windows.Size;
+using Brush = System.Windows.Media.Brush;
 
 internal static partial class PerformanceUiChecks
 {

@@ -184,10 +184,10 @@ internal sealed class PerformanceChart : FrameworkElement
                 values = wins + losses == 0 ? "Result: " + outcome : $"{outcome} · {wins}/{wins + losses} wins · {wins * 100.0 / (wins + losses):0.#}%";
             }
             ReadoutText = label + "\n" + values;
-            var caption = Text(label, muted, 10); caption.MaxTextWidth = Math.Max(30, ActualWidth - 4); caption.MaxTextHeight = 14; caption.Trimming = TextTrimming.CharacterEllipsis;
+            var caption = Text(label, muted, 11); caption.MaxTextWidth = Math.Max(30, ActualWidth - 4); caption.MaxTextHeight = 16; caption.Trimming = TextTrimming.CharacterEllipsis;
             var exact = Text(values, foreground, 11); exact.MaxTextWidth = Math.Max(30, ActualWidth - 4); exact.MaxTextHeight = 18; exact.Trimming = TextTrimming.CharacterEllipsis;
             dc.DrawText(caption, new Point(2, ReadoutBounds.Top));
-            dc.DrawText(exact, new Point(2, ReadoutBounds.Top + 15));
+            dc.DrawText(exact, new Point(2, ReadoutBounds.Top + 18));
             AutomationProperties.SetItemStatus(this, ReadoutText);
         }
         else
@@ -196,7 +196,7 @@ internal sealed class PerformanceChart : FrameworkElement
                 Kind == PerformanceChartKind.Points && RangeColumnCount > 0 ? $"{Values.Length} games · columns show min–max" : "";
             if (hint.Length > 0)
             {
-                var caption = Text(hint, muted, 10); caption.MaxTextWidth = Math.Max(30, ActualWidth - 4); caption.Trimming = TextTrimming.CharacterEllipsis;
+                var caption = Text(hint, muted, 11); caption.MaxTextWidth = Math.Max(30, ActualWidth - 4); caption.MaxTextHeight = 16; caption.Trimming = TextTrimming.CharacterEllipsis;
                 dc.DrawText(caption, new Point(2, ReadoutBounds.Top));
             }
             AutomationProperties.SetItemStatus(this, hint);

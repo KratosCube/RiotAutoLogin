@@ -309,14 +309,8 @@ public partial class PerformanceView
         _eventTimeline.CursorSeconds = Replay.Value; _eventTimeline.InvalidateVisual();
         GameTime.Text = Clock((int)Replay.Value);
         if (frame == null) { FrameStatus.Text = "No saved sample at this time."; return; }
-        string Stats(PerformancePlayer? player)
-        {
-            var f = frame.Players.FirstOrDefault(p => p.Id == player?.Id);
-            string Number(int? value) => value.HasValue ? value.Value.ToString("N0") : "—";
-            return player == null ? "No opponent selected" : $"{player.Champion}: {Number(f?.Gold)} gold · {Number(f?.Cs)} CS · {Number(f?.Xp)} XP · level {Number(f?.Level)}";
-        }
-        FrameStatus.Text = $"{Stats(Inspected)}\n{Stats(Opponent)}";
-        if (Math.Abs(frame.Seconds - Replay.Value) >= 1) FrameStatus.Text += $" · sampled at {Clock(frame.Seconds)}";
+        // Exact player values already live beneath their linked graphs.
+        FrameStatus.Text = $"Resources sampled at {Clock(frame.Seconds)}";
 
     }
     private void EventFilter_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing) RenderEvents(); }

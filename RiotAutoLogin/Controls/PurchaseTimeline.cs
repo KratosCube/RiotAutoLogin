@@ -92,11 +92,11 @@ internal sealed class PurchaseTimeline : FrameworkElement
         string detail = entry == null ? "+ bought   − sold   ↶ undo   × used/replaced" :
             $"{Clock(entry.Seconds)} · {(entry.PlayerId == PlayerId ? PlayerName : OpponentName)} · {entry.Action}: " +
             (entry.Kind == "ITEM_UNDO" ? $"{Name(entry.BeforeItem)} → {Name(entry.Item)}" : entry.Item > 0 ? Name(entry.Item) : "unknown item");
-        var label = Text(detail, text, 11); label.MaxTextWidth = Math.Max(50, ActualWidth - 4); label.Trimming = TextTrimming.CharacterEllipsis;
+        var label = Text(detail, text, 11); label.MaxTextWidth = Math.Max(50, ActualWidth - 4); label.MaxTextHeight = 16; label.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(label, new Point(2, 150));
         int position = active == null ? 0 : Math.Max(0, Array.IndexOf(active.Entries, entry));
-        string guide = active?.Entries.Length > 1 ? $"{position + 1}/{active.Entries.Length} {CountLabel} · click to inspect / cycle" : "Select a marker to see every item in that time window below · arrows browse events";
-        var help = Text(guide, muted); help.MaxTextWidth = Math.Max(50, ActualWidth - 4); help.Trimming = TextTrimming.CharacterEllipsis; dc.DrawText(help, new Point(2, 173));
+        string guide = active?.Entries.Length > 1 ? $"{position + 1}/{active.Entries.Length} {CountLabel} · select to cycle" : "Select a marker to inspect its items below";
+        var help = Text(guide, muted, 11); help.MaxTextWidth = Math.Max(50, ActualWidth - 4); help.MaxTextHeight = 16; help.Trimming = TextTrimming.CharacterEllipsis; dc.DrawText(help, new Point(2, 173));
         AutomationProperties.SetItemStatus(this, detail + ". " + guide);
     }
     private void DrawScene(DrawingContext dc)
@@ -106,7 +106,7 @@ internal sealed class PurchaseTimeline : FrameworkElement
         FormattedText Text(string value, Brush brush, int size = 10) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         void Write(string value, double x, double y, Brush brush, int size = 10, double? width = null)
         { var t = Text(value, brush, size); if (width.HasValue) { t.MaxTextWidth = Math.Max(10, width.Value); t.Trimming = TextTrimming.CharacterEllipsis; } dc.DrawText(t, new Point(x, y)); }
-        PlotBounds = new Rect(116, 10, Math.Max(10, ActualWidth - 134), 104);
+        PlotBounds = new Rect(128, 10, Math.Max(10, ActualWidth - 146), 104);
         double X(double seconds) => PlotBounds.Left + Math.Clamp(seconds / Math.Max(1, Duration), 0, 1) * PlotBounds.Width;
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(12, 20, 29)), null, PlotBounds, 5, 5);
@@ -119,8 +119,8 @@ internal sealed class PurchaseTimeline : FrameworkElement
             double y = PlotBounds.Top + 26 + row * 52; int? id = row == 0 ? PlayerId : OpponentId;
             var color = row == 0 ? blue : red; var portrait = row == 0 ? PlayerPortrait : OpponentPortrait;
             if (portrait != null) dc.DrawImage(portrait, new Rect(0, y - 16, 28, 28));
-            Write(row == 0 ? PlayerName : OpponentId.HasValue ? OpponentName : "No opponent", 36, y - 18, color, 11, 90);
-            Write(Entries.Count(e => e.PlayerId == id) + " " + CountLabel, 36, y + 1, muted, 9);
+            Write(row == 0 ? PlayerName : OpponentId.HasValue ? OpponentName : "No opponent", 36, y - 18, color, 11, 82);
+            Write(Entries.Count(e => e.PlayerId == id) + " " + CountLabel, 36, y + 1, muted, 11, 82);
             dc.DrawLine(new Pen(border, .7), new Point(PlotBounds.Left, y + 26), new Point(PlotBounds.Right, y + 26));
         }
         dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(25, 90, 193, 244)), null, new Rect(X(FocusStart), PlotBounds.Top, Math.Max(1, X(FocusEnd) - X(FocusStart)), PlotBounds.Height));

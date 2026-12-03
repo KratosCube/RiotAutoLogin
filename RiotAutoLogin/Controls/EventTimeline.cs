@@ -47,7 +47,7 @@ internal sealed class EventTimeline : FrameworkElement
     internal EventTimeline()
     {
         _viewport = new DrawingViewport(this);
-        Height = 248; MinWidth = 280; Focusable = true; ClipToBounds = true;
+        Height = 266; MinWidth = 280; Focusable = true; ClipToBounds = true;
         AutomationProperties.SetName(this, "Match event timeline with highlighted analysis intervals");
         AutomationProperties.SetHelpText(this, "Click a highlight or event cluster to inspect its context. Left/Right moves between recorded event times; Enter opens context. Details stay below the timeline.");
         MouseMove += (_, e) => { var p = e.GetPosition(this); _hoverPoint = p; int next = _hits.FindIndex(h => h.Bounds.Contains(p)); if (next != _hover) { _hover = next; InvalidateVisual(); } };
@@ -99,7 +99,7 @@ internal sealed class EventTimeline : FrameworkElement
     {
         if (ActualWidth < 220) return;
         Brush foreground = (Brush)FindResource("TextColorBrush"), muted = (Brush)FindResource("MutedTextBrush");
-        FormattedText Text(string value, Brush brush, int size = 10) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+        FormattedText Text(string value, Brush brush, int size = 11) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         var key = new SceneKey(RenderSize, VisualTreeHelper.GetDpi(this).PixelsPerDip, CultureInfo.CurrentCulture.Name, foreground, muted,
             Events, Moments, Duration, PlayerId, OpponentId, RangeStart, RangeEnd, SelectedMoment);
@@ -115,19 +115,23 @@ internal sealed class EventTimeline : FrameworkElement
         _hover = _hoverPoint is { } hoverAt ? _hits.FindIndex(h => h.Bounds.Contains(hoverAt)) : -1;
         string readout = _hover >= 0 && _hover < _hits.Count ? _hits[_hover] is { Moment: { } hoveredMoment } ? $"{hoveredMoment.Clock} · {hoveredMoment.Title}" + (_hits[_hover].Highlights?.Length > 1 ? $" · {_hits[_hover].Highlights!.Length} highlights; click to cycle" : "") :
             $"{_hits[_hover].Events.Length} event(s) · {ContextAnalysis.Clock(_hits[_hover].Events.Min(e => e.Seconds))}–{ContextAnalysis.Clock(_hits[_hover].Events.Max(e => e.Seconds))} · click to inspect" :
-            $"{Events.Length} events · {Moments.Length} highlights · click to inspect; Left / Right / Enter for keyboard";
-        var label = Text(readout, foreground); label.MaxTextWidth = Math.Max(50, ActualWidth - 4); label.Trimming = TextTrimming.CharacterEllipsis;
+            $"{Events.Length} events · {Moments.Length} highlights · select to inspect";
+        var label = Text(readout, foreground); label.MaxTextWidth = Math.Max(50, ActualWidth - 4); label.MaxTextHeight = 16; label.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(label, new Point(2, 204));
         AutomationProperties.SetItemStatus(this, readout);
     }
     private void DrawScene(DrawingContext dc)
     {
         Brush foreground = (Brush)FindResource("TextColorBrush"), muted = (Brush)FindResource("MutedTextBrush");
-        FormattedText Text(string value, Brush brush, int size = 10) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+        FormattedText Text(string value, Brush brush, int size = 11) => new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface("Segoe UI"), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         var blue = new SolidColorBrush(Color.FromRgb(90, 193, 244)); var red = new SolidColorBrush(Color.FromRgb(242, 165, 133));
         var gold = new SolidColorBrush(Color.FromRgb(244, 202, 105)); var grid = new SolidColorBrush(Color.FromRgb(55, 74, 94));
-        void Write(string value, double x, double y, Brush brush, int size = 10) => dc.DrawText(Text(value, brush, size), new Point(x, y));
+        void Write(string value, double x, double y, Brush brush, int size = 11)
+        {
+            var label = Text(value, brush, size); label.MaxTextWidth = Math.Max(10, ActualWidth - x - 4); label.MaxTextHeight = 16;
+            label.Trimming = TextTrimming.CharacterEllipsis; dc.DrawText(label, new Point(x, y));
+        }
         PlotBounds = new Rect(92, 26, Math.Max(10, ActualWidth - 110), 150);
         double X(double seconds) => PlotBounds.Left + Math.Clamp(seconds / Math.Max(1, Duration), 0, 1) * PlotBounds.Width;
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
@@ -178,7 +182,8 @@ internal sealed class EventTimeline : FrameworkElement
             _hits.Add(new(new Rect(x - 5, y - 10, 10, 20), null, events));
         }
         _times = Events.Select(e => e.Seconds).Concat(Moments.Select(m => m.Seconds)).Distinct().OrderBy(x => x).ToArray();
-        Write("Blue team", 2, 226, blue); Write("Red team", 70, 226, red);
-        Write("Gold outline: key event · numbered diamond: multiple highlights · band: selected interval", 138, 226, muted);
+        Write("Blue team", 2, 226, blue); Write("Red team", 80, 226, red);
+        Write("Shading: analysis interval", 158, 226, muted);
+        Write("Gold outline: key event · numbered diamond: grouped highlights", 2, 245, muted);
     }
 }

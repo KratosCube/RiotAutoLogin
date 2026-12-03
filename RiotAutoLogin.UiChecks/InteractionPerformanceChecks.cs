@@ -122,7 +122,7 @@ internal static class InteractionPerformanceChecks
         Check(advantage.SceneBuildCount == advantageBuilds + 1, "Changing chart kind must invalidate cached artwork.");
         var atlas = new EventTimeline { Width = 900, Duration = 1800, PlayerId = 1,
             Events = Enumerable.Range(0, 5000).Select(i => new ReviewEvent { Seconds = i * 1800 / 5000, Kind = i % 11 == 0 ? "CHAMPION_KILL" : "WARD_PLACED", Actor = i % 10 + 1, Team = i % 2 == 0 ? 100 : 200 }).ToArray() };
-        atlas.Measure(new Size(900, 248)); atlas.Arrange(new Rect(0, 0, 900, 248)); Draw(atlas.DrawTo);
+        atlas.Measure(new Size(900, 266)); atlas.Arrange(new Rect(0, 0, 900, 266)); Draw(atlas.DrawTo);
         void AtlasFrame(int i, bool fresh) { atlas.CursorSeconds = i * 23; Draw(atlas.DrawTo, fresh); }
         var atlasCold = Measure(AtlasFrame, true, 12); before = atlas.SceneBuildCount;
         var atlasRetained = Measure(AtlasFrame, false, 40);

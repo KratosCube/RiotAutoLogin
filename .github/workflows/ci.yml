@@ -142,6 +142,7 @@ jobs:
             build/settings-*-preview.png
             build/preview-switch-*-preview.png
             build/performance-*-preview.png
+            build/polish-*.png
             build/performance-*-benchmark.json
             build/remote-*-preview.png
           if-no-files-found: ignore
