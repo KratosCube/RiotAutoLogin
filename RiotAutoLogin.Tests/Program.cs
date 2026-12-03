@@ -21,6 +21,7 @@ await PublicOpponentRankChecks.Run();
 await AnnualCsChecks.Run();
 await PerformanceChecks.Run();
 GameplayReviewChecks.Run();
+VisionReviewChecks.Run();
 ContextAnalysisChecks.Run();
 PurchaseHistoryChecks.Run();
 await RiotSwitchChecks.Run();

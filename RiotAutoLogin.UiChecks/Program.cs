@@ -94,6 +94,10 @@ internal static class Program
             if (!CanRegisterQuickLogin(shortcut))
                 throw new Exception("The configured Quick Login shortcut was already in use before the test.");
             new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
+            // Existing dense fixtures retain their 1120×760 reference size.
+            // PerformanceUiChecks separately exercises the smaller native shell
+            // and DPI-aware render roots at multiple content widths.
+            window.MinWidth = 1120; window.MinHeight = 760;
             if (CanRegisterQuickLogin(shortcut))
                 throw new Exception("Quick Login was unavailable when the main window handle was created.");
             Console.WriteLine("Windows registered the configured Quick Login shortcut before the first layout.");

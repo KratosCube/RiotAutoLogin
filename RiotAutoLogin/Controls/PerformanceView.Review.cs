@@ -56,7 +56,7 @@ public partial class PerformanceView
             g.Players.Any(p => p.Champion.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase))))
             .Reverse().ToArray();
         _rendering = true; Matches.ItemsSource = library; Matches.SelectedItem = library.FirstOrDefault(g => g.ReviewKey == selected); _rendering = false;
-        LibraryCount.Text = $"{library.Length} saved games · newest first" + (_selectedAccounts.Count > 1 ? $" · {library.Select(g => g.Id).Distinct().Count()} unique matches · account shown under champion" : "");
+        LibraryCount.Text = $"{library.Length} saved games · newest first" + (_selectedAccounts.Count > 1 ? $" · {library.Select(g => g.Id).Distinct().Count()} unique matches" : "");
         ReviewEmpty.Visibility = library.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_reviewOpen && Matches.SelectedItem is PerformanceMatch match) RenderMatch(match);
         else if (_reviewOpen) ShowHistory();
@@ -183,7 +183,9 @@ public partial class PerformanceView
         MatchResult.Foreground = new SolidColorBrush(player.Win ? Color.FromRgb(90, 193, 244) : Color.FromRgb(242, 165, 133));
         DetailStats.Text = $"{player.KdaLabel} · {match.DurationLabel} · {match.QueueLabel} · patch {match.Patch}";
         DetailStats.ToolTip = match.Id;
-        PlayerContext.Text = match.SourceLabel + " · " + player.Name + (Opponent is { } enemy ? $" · compared with {enemy.Name} · {enemy.Champion} ({GameplayReview.RoleName(enemy.Role)})" : " · No unique role opponent. Choose an enemy to compare.");
+        PlayerContext.Text = match.SourceLabel + (player.Id != match.OwnId ? " · inspecting " + player.Name + " (" + GameplayReview.RoleName(player.Role) + ")" : "")
+            + (Opponent == null ? " · Choose an opponent to compare" : "");
+        PlayerContext.ToolTip = player.Name + (Opponent is { } enemy ? $" vs {enemy.Name} · {enemy.Champion} ({GameplayReview.RoleName(enemy.Role)})" : " · No unique role opponent");
         ResetPlayer.Visibility = player.Id == match.OwnId ? Visibility.Collapsed : Visibility.Visible;
         RoleFocus.Text = GameplayReview.Focus(match, player);
         GameplayCards.ItemsSource = GameplayReview.Cards(match, player, Opponent, _timeline);
@@ -194,7 +196,7 @@ public partial class PerformanceView
         BlueTeam.SelectedItem = player.Team == 100 ? player : null; RedTeam.SelectedItem = player.Team == 200 ? player : null;
         _changingPlayer = false;
         ReviewStats.ItemsSource = MatchReview.Stats(match, player, Opponent);
-        RenderBars(); ShowBuild(match, player);
+        RenderBars(); RenderVision(match, player, Opponent); ShowBuild(match, player);
     }
     private async void ShowBuild(PerformanceMatch match, PerformancePlayer player)
     {
@@ -207,16 +209,17 @@ public partial class PerformanceView
             _catalog = names; WriteBuild(player); RenderEvents(); RenderMomentContext();
         });
     }
-    private string CatalogName(int id, string kind) => id == 0 ? "none" : _catalog.TryGetValue(kind + id, out var name) ? $"{name} ({id})" : id.ToString();
+    private string CatalogName(int id, string kind) => id == 0 ? "none" : _catalog.TryGetValue(kind + id, out var name) ? name :
+        (kind == "item:" ? "Item " : kind == "rune:" ? "Rune " : "Spell ") + id;
     private void WriteBuild(PerformancePlayer player)
     {
         if (Matches.SelectedItem is not PerformanceMatch match) return;
-        AssetTile[] Tiles(IEnumerable<int> ids, string kind) => ids.Where(id => id > 0).Select(id => new AssetTile(match.Patch, kind, id, CatalogName(id, kind + ":"))).ToArray();
+        AssetTile[] Tiles(IEnumerable<int> ids, string kind) => ids.Where(id => id > 0).Select(id => new AssetTile(match.Patch, kind, id, CatalogName(id, kind + ":") + " · ID " + id)).ToArray();
         BuildPortrait.Champion = player.Champion;
         BuildDetails.Text = player.Champion + " · " + player.Name;
         BuildItems.ItemsSource = Tiles(player.Items, "item"); BuildRunes.ItemsSource = Tiles(player.Runes, "rune");
         BuildSpells.ItemsSource = Tiles(new[] { player.Spell1 ?? 0, player.Spell2 ?? 0 }, "spell");
-        ItemLoadoutHint.Text = player.Items.Count == 0 ? "No recorded final items" : "Final items · hover for names";
+        ItemLoadoutHint.Text = player.Items.Count == 0 ? "No recorded final items" : "Final items";
         RuneLoadoutHint.Text = player.Runes.Count == 0 ? "No recorded runes" : "Recorded runes";
         SpellLoadoutHint.Text = player.Spell1.HasValue || player.Spell2.HasValue ? "Summoner spells" : "No recorded summoner spells";
         RenderPurchases(match, player, Opponent);
@@ -226,12 +229,13 @@ public partial class PerformanceView
         bool enriched = _timeline?.DetailVersion >= 2;
         var match = Matches.SelectedItem as PerformanceMatch;
         bool complete = enriched && match?.DetailVersion >= 2;
-        EarlyStatus.Text = complete ? "Analysis saved · works offline" : _timeline == null ? "Basic match stats are available. Complete the analysis to see progress over time and key events." : "This game has an older saved summary. Complete the analysis to add missing charts and events.";
+        EarlyStatus.Text = complete ? "Saved analysis" : _timeline == null ? "Timeline not downloaded" : "Older summary · complete the analysis for missing details";
+        EarlyStatus.ToolTip = complete ? "Charts and events are saved locally and work offline." : "Complete match analysis downloads this game's missing timeline or match details and reuses them on later visits.";
         LoadTimeline.IsEnabled = !complete && _work == null;
         DetailActions.Visibility = complete ? Visibility.Collapsed : Visibility.Visible;
         TimelineSection.Visibility = _timeline == null ? Visibility.Collapsed : Visibility.Visible;
         ProgressionGrid.Visibility = enriched ? Visibility.Visible : Visibility.Collapsed;
-        LaneHelp.Text = Inspected?.Role == "JUNGLE" ? "Comparison with the opposing jungler. This describes resources, not a lane matchup." : !GameplayReview.HasLane(match!) ? "Manual player comparison; this mode has no standard lane matchup." : "Selected player and opponent on the same time axis. Values appear below each chart; positive differences mean a player lead.";
+        LaneHelp.Text = Inspected?.Role == "JUNGLE" ? "Resources vs opposing jungler" : !GameplayReview.HasLane(match!) ? "Player comparison · no standard lanes in this mode" : "Positive differences = player ahead · one shared game clock";
         Replay.IsEnabled = _timeline?.Frames.Count > 0;
         Replay.Maximum = (Matches.SelectedItem as PerformanceMatch)?.Seconds ?? 1; Replay.SmallChange = 60; Replay.LargeChange = 300;
         var frames = _timeline?.Frames ?? new();

@@ -77,7 +77,25 @@ namespace RiotAutoLogin
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+            // Screen.WorkingArea is in physical pixels; WPF sizes are DIPs.
+            // Keep the first window inside the current monitor even at high DPI.
+            var work = Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle).WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            MinWidth = Math.Min(MinWidth, work.Width / dpi.DpiScaleX);
+            MinHeight = Math.Min(MinHeight, work.Height / dpi.DpiScaleY);
+            Width = Math.Min(Width, work.Width / dpi.DpiScaleX);
+            Height = Math.Min(Height, work.Height / dpi.DpiScaleY);
             InitializeHotkeyService();
+        }
+
+        protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+        {
+            base.OnRenderSizeChanged(sizeInfo);
+            if (mainTabs != null)
+            {
+                var placement = ActualWidth < 1100 ? Dock.Top : Dock.Left;
+                if (mainTabs.TabStripPlacement != placement) mainTabs.TabStripPlacement = placement;
+            }
         }
             
         private void RefreshUI()

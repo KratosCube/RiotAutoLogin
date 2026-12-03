@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Combined analytics from checked accounts: staged checkbox selection, remembered choices, shared overview/history/pick evidence and explicit source-account labels. Duplicate player observations are removed; different selected players in the same game remain distinct with unique-match counts. Selection reads saved data only. Explicit imports stay sequential with at most 20 game entries total per click, independent checkpoints, shared API cache/budget and selected-game ownership.' }}
+            ${{ inputs.notes || 'Responsive UI polish: consistent spacing and readable secondary labels, adaptive chart/KPI/comparison layouts, compact native navigation, per-monitor DPI awareness and shorter text with optional guides/event details. New vision evidence compares ward placements and clears in five-minute intervals, and links the preceding 90 seconds of ward events to epic-monster takedowns. Timing is not map coverage: historical ward coordinates and lifetimes are unavailable. Uses saved analysis without extra Riot API calls. Includes native compact-window checks and WPF rendering at 100/125/150/200 percent DPI.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'

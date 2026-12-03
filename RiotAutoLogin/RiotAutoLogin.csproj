@@ -25,6 +25,7 @@
 
     <!-- Application Icon -->
     <ApplicationIcon>resources\logoAcc.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

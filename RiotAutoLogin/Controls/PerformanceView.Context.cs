@@ -39,7 +39,7 @@ public partial class PerformanceView
         ReviewMoments.ItemsSource = _contextMoments.OrderByDescending(m => m.Priority).Take(4).OrderBy(m => m.Seconds).ToArray();
         MomentsPanel.Visibility = _timeline?.DetailVersion >= 2 ? Visibility.Visible : Visibility.Collapsed;
         MomentsHint.Text = _contextMoments.Length == 0 ? "No automatic highlights in this sample. Explore the saved event timeline below." :
-            $"{ReviewMoments.Items.Count} of {_contextMoments.Length} highlights · click to inspect the surrounding sequence and before / after values. All highlights are available below.";
+            $"{ReviewMoments.Items.Count} of {_contextMoments.Length} highlights · select to explore";
         string identity = match.ReviewKey + "/" + player.Id + "/" + Opponent?.Id;
         bool reset = identity != _contextIdentity;
         _contextIdentity = identity;
@@ -119,7 +119,8 @@ public partial class PerformanceView
                 important ? "KEY EVENT" : p.Category.ToUpperInvariant(), timing, p.Team == 100 ? "#5AC1F4" : p.Team == 200 ? "#F2A585" : "#A7B7CA", row);
         }).ToArray();
         ContextEventCount.Text = events.Length == 0 ? "No saved events match this time range and filter. Try All players / All categories." :
-            $"{events.Length} events · chronological · KEY EVENT marks player/opponent combat or major objectives. Ward events describe time, not map proximity.";
+            $"{events.Length} events · chronological · key events highlighted";
+        ContextEventCount.ToolTip = "Key events include player/opponent combat and major objectives. Ward events show timing, not map proximity.";
         _eventTimeline.Events = ContextAnalysis.Events(match, player, Opponent, _timeline, 0, match.Seconds, scope, category);
         _eventTimeline.Moments = _contextMoments; _eventTimeline.SelectedMoment = moment; _eventTimeline.Duration = match.Seconds;
         _eventTimeline.PlayerId = player.Id; _eventTimeline.OpponentId = Opponent?.Id ?? 0; _eventTimeline.PlayerTeam = player.Team;

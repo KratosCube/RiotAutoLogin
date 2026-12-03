@@ -10,7 +10,7 @@ using DataGrid = System.Windows.Controls.DataGrid;
 using ListBox = System.Windows.Controls.ListBox;
 using Point = System.Windows.Point;
 
-internal static class PerformanceUiChecks
+internal static partial class PerformanceUiChecks
 {
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct NativeRect { public int Left, Top, Right, Bottom; }
@@ -25,7 +25,7 @@ internal static class PerformanceUiChecks
         var previousAssets = PerformanceAssetIcon.LoadImage;
         PerformanceAssetIcon.LoadImage = (patch, kind, id) => Task.FromResult(FixtureAsset(kind, id));
         ChampionPortrait.LoadImage = name => Task.FromResult(FixturePortrait(name));
-        try { CheckEventSymbols(); RunCore(window, tabs); CheckMultipleAccounts(window); MeasureLargeHistory(window, (PerformanceView)((ContentControl)window.FindName("performanceHost")).Content); InteractionPerformanceChecks.Run(); CheckPortraitRecycling(); }
+        try { CheckEventSymbols(); RunCore(window, tabs); CheckResponsivePolish(window, tabs); CheckMultipleAccounts(window); MeasureLargeHistory(window, (PerformanceView)((ContentControl)window.FindName("performanceHost")).Content); InteractionPerformanceChecks.Run(); CheckPortraitRecycling(); }
         finally { ChampionPortrait.LoadImage = previousLoader; PerformanceAssetIcon.LoadImage = previousAssets; }
     }
     private static void CheckEventSymbols()
@@ -380,6 +380,7 @@ internal static class PerformanceUiChecks
         Field<ComboBox>("EventWindow").SelectedIndex = 0;
         Field<ComboBox>("ReviewPlayer").SelectedIndex = 0;
         Field<ComboBox>("EventKind").SelectedItem = "Key events"; Field<System.Windows.Controls.CheckBox>("OnlyPlayer").IsChecked = false;
+        Field<Expander>("EventLog").IsExpanded = true;
         Field<ListBox>("Events").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-objective-events-preview.png");
         Check(VisualChildren(Field<ListBox>("Events")).OfType<MatchEventIcon>().Any(i => i.IconKind == "Dragon") && VisualChildren(Field<ListBox>("Events")).OfType<ChampionPortrait>().Any(i => i.HasImage),

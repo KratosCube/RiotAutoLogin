@@ -95,9 +95,10 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         foreach (var chart in _overviewCharts) if (chart.Height != chartHeight) chart.Height = chartHeight;
         double reviewHeight = ActualWidth >= 1250 ? 310 : ActualWidth >= 1050 ? 280 : 250;
         foreach (var chart in TimeCharts) if (chart.Height != reviewHeight) chart.Height = reviewHeight;
-        // Scoreboards contain six columns: stack them when each half would clip.
-        TeamGrid.Columns = ActualWidth >= 850 ? 2 : 1;
-        DetailedGrid.Columns = ActualWidth >= 850 ? 2 : 1;
+        // AdaptiveGrid measures each section's real inner width independently.
+        // Tables retain their full columns, with a local scrollbar when needed.
+        bool compact = ActualWidth < 850;
+        Matches.Columns[3].Visibility = Matches.Columns[6].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void UpdateChoices()
@@ -121,15 +122,17 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         var current = PerformanceAnalysis.Totals(_filtered);
         var previous = PerformanceAnalysis.Totals(PerformanceAnalysis.Select(_history.Games, filter, now, true));
         Summary.Text = current.Games == 0 ? "No imported games match these filters" : _selectedAccounts.Count > 1
-            ? $"{current.Games} account performances · {_filtered.Select(g => g.Id).Distinct().Count()} unique matches · {_sources.Count} accounts · last {filter.Days} days · each player counted once per match"
-            : $"{current.Games} games · last {filter.Days} days · imported sample";
+            ? $"{current.Games} account performances · {_filtered.Select(g => g.Id).Distinct().Count()} unique matches · {_sources.Count} accounts · last {filter.Days} days"
+            : $"{current.Games} games · last {filter.Days} days";
         WinsValue.Text = current.Games > 0 ? $"{current.WinRate:F1}%" : "—";
         KdaValue.Text = current.Games > 0 ? $"{current.Kda:F2}" : "—";
         CsValue.Text = current.Games > 0 ? $"{current.Cs:F1}" : "—";
         DamageValue.Text = current.Games > 0 ? $"{current.Damage:F0}" : "—";
         KpValue.Text = current.Kp is { } participation ? $"{participation:F1}%" : "—";
         VisionValue.Text = current.Games > 0 ? $"{current.Vision:F2}" : "—";
-        Comparison.Text = current.Games > 0 && previous.Games > 0 ? $"Previous {filter.Days} days · {previous.Games} games: {previous.WinRate:F1}% wins · {previous.Kda:F2} KDA · {previous.Cs:F1} CS/min · {previous.Damage:F0} DMG/min · {previous.Vision:F2} vision/min. Win rate Δ {current.WinRate - previous.WinRate:+0.0;-0.0;0.0} pp." : $"Previous equal period: {previous.Games} imported games. Import older games to compare. All values describe your imported sample.";
+        Comparison.Text = current.Games > 0 && previous.Games > 0 ? $"vs previous {filter.Days} days ({previous.Games} games) · win rate {current.WinRate - previous.WinRate:+0.0;-0.0;0.0} pp · KDA {current.Kda - previous.Kda:+0.00;-0.00;0.00} · CS/min {current.Cs - previous.Cs:+0.0;-0.0;0.0}"
+            : $"Previous {filter.Days} days: {previous.Games} saved games · import older games to compare";
+        Comparison.ToolTip = $"Previous period: {previous.WinRate:F1}% wins · {previous.Kda:F2} KDA · {previous.Cs:F1} CS/min · {previous.Damage:F0} damage/min · {previous.Vision:F2} vision/min. Only imported games are included.";
         ChampionGrid.ItemsSource = PerformanceAnalysis.Champions(_filtered);
         _rendering = true; RecentMatches.ItemsSource = _filtered.Reverse().Take(6).ToArray(); _rendering = false;
         RenderLibrary();

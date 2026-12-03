@@ -46,19 +46,19 @@ public static class GameplayReview
         string Rate(int value) => (value / minutes).ToString("F1");
         string Versus(Func<PerformancePlayer, int> value, string unit) => opponent == null ? "Choose an opponent to compare." : $"{opponent.Champion}: {Rate(value(opponent))} {unit}.";
         var participation = Participation(match, player);
-        var combat = new GameplayCard("Fight participation", participation.HasValue ? $"{participation:F0}%" : "—", $"{player.Kills} kills + {player.Assists} assists · {player.Deaths} deaths. Share of your team's kills; not a performance grade.");
+        var combat = new GameplayCard("Fight participation", participation.HasValue ? $"{participation:F0}%" : "—", $"{player.Kills} kills + {player.Assists} assists · {player.Deaths} deaths. Share of team kills.");
         var vision = new GameplayCard("Vision / min", (player.Vision / minutes).ToString("F2"), $"{Number(player.WardsPlaced)} wards placed · {Number(player.WardsKilled)} cleared · {Number(player.ControlWards)} control wards bought. {Versus(p => p.Vision, "vision/min")}");
         var farm = new GameplayCard("Farm / min", Rate(player.Cs), $"{player.Cs:N0} CS including jungle monsters. {Versus(p => p.Cs, "CS/min")}");
         var damage = new GameplayCard("Champion damage / min", Rate(player.Damage), $"{player.Damage:N0} total champion damage. {Versus(p => p.Damage, "damage/min")}");
-        var survival = new GameplayCard("Deaths and downtime", $"{player.Deaths} deaths", $"Time dead: {Number(player.DeadSeconds)} s. Review the death timestamps below; the data does not explain why a death happened.");
+        var survival = new GameplayCard("Deaths and downtime", $"{player.Deaths} deaths", $"Time dead: {Number(player.DeadSeconds)} s. Select a death in the event log to review its context.");
         var lane = Checkpoint(match, player, opponent, timeline, 15);
         if (!HasLane(match)) return new[] { combat, damage, survival };
-        if (player.Role == "UTILITY") return new[] { vision, combat, new GameplayCard("Ally protection", $"{Number(player.Healing)} heal · {Number(player.Shielding)} shield", "Totals on teammates. Champion kit and game length affect them; farming is not used as a support grade.") };
+        if (player.Role == "UTILITY") return new[] { vision, combat, new GameplayCard("Ally protection", $"{Number(player.Healing)} heal · {Number(player.Shielding)} shield", "Healing and shielding on teammates.") };
         if (player.Role == "JUNGLE")
         {
             var objectives = timeline?.DetailVersion >= 2 ? timeline.Plays.Where(p => p.Kind == "ELITE_MONSTER_KILL" && p.Team == player.Team).ToArray() : null;
             var involvement = objectives == null ? new GameplayCard("Epic monster involvement", "—", "Download match analysis to inspect recorded monster takedowns.") :
-                new GameplayCard("Epic monster involvement", $"{objectives.Count(p => p.Actor == player.Id || p.Assists.Contains(player.Id))} / {objectives.Length}", "Recorded team epic monster takedowns with you as killer or listed assistant. This does not measure smite accuracy or all objective setup.");
+                new GameplayCard("Epic monster involvement", $"{objectives.Count(p => p.Actor == player.Id || p.Assists.Contains(player.Id))} / {objectives.Length}", "Team epic monster takedowns with you as killer or listed assistant.");
             return new[] { involvement, farm, combat };
         }
         return player.Role == "BOTTOM" ? new[] { farm, damage, survival } : new[] { farm, lane, combat };
