@@ -14,14 +14,17 @@ public sealed class PerformanceSelection
     public PerformanceMatch[] Games { get; private init; } = Array.Empty<PerformanceMatch>();
     public Dictionary<string, PerformanceTimeline> Timelines { get; private init; } = new();
     public int UniqueMatches => Games.Select(g => g.Id).Distinct(StringComparer.Ordinal).Count();
-    public static PerformanceSelection Build(IEnumerable<PerformanceAccountHistory> sources)
+    public static PerformanceSelection Build(IEnumerable<PerformanceAccountHistory> sources, IReadOnlyDictionary<string, PerformanceTimeline>? availableTimelines = null)
     {
         var all = sources.GroupBy(s => s.Identity, StringComparer.Ordinal).Select(g => g.First()).ToArray();
         var observations = new Dictionary<string, (PerformanceAccountHistory Source, PerformanceMatch Match)>();
         var shared = new Dictionary<string, PerformanceTimeline>(StringComparer.Ordinal);
+        if (availableTimelines != null)
+            foreach (var pair in availableTimelines.Where(p => p.Value.DetailVersion >= 2)) shared[pair.Key] = pair.Value;
         foreach (var source in all)
         {
-            foreach (var pair in source.History.Timelines.Where(p => p.Value.DetailVersion >= 2)) shared.TryAdd(pair.Key, pair.Value);
+            foreach (var pair in source.History.Timelines.Where(p => p.Value.DetailVersion >= 2))
+                if (!shared.TryGetValue(pair.Key, out var previousTimeline) || pair.Value.DetailVersion >= previousTimeline.DetailVersion) shared[pair.Key] = pair.Value;
             foreach (var match in source.History.Games.Values)
             {
                 string key = match.ReviewKey;

@@ -209,8 +209,9 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         catch (Exception ex) { Status.Text = ex.Message; }
         finally
         {
-            var snapshots = _sources.Values.ToArray();
-            var refreshed = await Task.Run(() => PerformanceSelection.Build(snapshots));
+            var snapshots = _sources.Values.ToArray(); RememberTimelines(snapshots);
+            var known = new Dictionary<string, PerformanceTimeline>(_knownTimelines, StringComparer.Ordinal);
+            var refreshed = await Task.Run(() => PerformanceSelection.Build(snapshots, known));
             _work = null;
             foreach (var control in new System.Windows.Controls.Control[] { Queue, Role, Champion, Patch, Period }) control.IsEnabled = true;
             Accounts.IsEnabled = Workspace.IsEnabled = true; Cancel.Visibility = Visibility.Collapsed;

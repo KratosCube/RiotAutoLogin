@@ -22,6 +22,10 @@ internal static class PerformanceSelectionChecks
         Check(view.Games.Length == 3 && view.UniqueMatches == 2, "Same-player duplicates must collapse while two selected players in one match remain separate observations.");
         Check(view.Games.Single(g => g.ReviewKey == "EUW1_same/6").SourceIdentity == "second" && view.Games.Single(g => g.ReviewKey == "EUW1_same/1").SourceIdentity == "first", "Each observation must retain the correct owning account and the best saved detail.");
         Check(view.Timelines["EUW1_same/6"].Frames[0].Players.Single(p => p.Id == 6).Xp == 200 && ReferenceEquals(view.Timelines["EUW1_only/1"], legacy), "Full shared timelines can be reused; legacy lane-only data must remain attached to its owning perspective.");
+        var carried = PerformanceSelection.Build(new[] { inputs[1] }, first.Timelines);
+        Check(carried.Timelines.ContainsKey("EUW1_same/6") && !carried.Timelines.ContainsKey("EUW1_only/6"), "Known complete timelines must remain usable after the other account is deselected, without inventing account observations.");
+        var laneOnly = PerformanceSelection.Build(new[] { inputs[1] }, new Dictionary<string, PerformanceTimeline> { ["EUW1_same"] = legacy });
+        Check(laneOnly.Timelines.Count == 0, "A legacy lane-only timeline must never be reused for another account perspective.");
         var totals = PerformanceAnalysis.Totals(view.Games);
         Check(totals.Games == 3 && Math.Abs(totals.WinRate - 200.0/3) < .001 && Math.Abs(totals.Cs - 400.0/60) < .001, "Combined statistics must use player observations and duration weighting rather than averaging account percentages.");
         Check(MatchReview.Recommend(view.Games, 420, "BOTTOM").Sum(p => p.Games) == 3, "Pick evidence must include both selected participants instead of deduplicating only by match ID.");

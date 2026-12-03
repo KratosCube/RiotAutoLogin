@@ -31,6 +31,17 @@ public partial class PerformanceView
     private bool _hasSelection, _loadingAccounts, _refreshAccountsPending;
     private CancellationTokenSource? _loadWork;
     private int _batchCursor;
+    private readonly Dictionary<string, PerformanceTimeline> _knownTimelines = new(StringComparer.Ordinal);
+    private readonly Queue<string> _timelineOrder = new();
+    private void RememberTimelines(IEnumerable<PerformanceAccountHistory> sources)
+    {
+        foreach (var pair in sources.SelectMany(s => s.History.Timelines).Where(p => p.Value.DetailVersion >= 2))
+        {
+            if (!_knownTimelines.ContainsKey(pair.Key)) _timelineOrder.Enqueue(pair.Key);
+            _knownTimelines[pair.Key] = pair.Value;
+            while (_knownTimelines.Count > 64) _knownTimelines.Remove(_timelineOrder.Dequeue());
+        }
+    }
 
     internal void RefreshAccounts()
     {
@@ -98,7 +109,8 @@ public partial class PerformanceView
         _loadWork?.Cancel(); int generation = ++_generation;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime); _loadWork = source;
         var wanted = _accountChoices.Where(c => _selectedAccounts.Contains(c.Identity)).ToArray();
-        var cached = new Dictionary<string, PerformanceAccountHistory>(_sources, StringComparer.Ordinal);
+        var cached = _sources.Where(p => _selectedAccounts.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        var known = new Dictionary<string, PerformanceTimeline>(_knownTimelines, StringComparer.Ordinal);
         _loadingAccounts = true; _loadFailed = false; _history = new(); _sources.Clear(); _accountErrors.Clear();
         ShowHistory(); UpdateChoices(); Render(); UpdateAccountPicker(); UpdateImportButtons(); Cancel.Visibility = Visibility.Visible;
         Status.Text = wanted.Length > 0 ? "Opening selected accounts' saved histories…" : "Choose accounts to combine saved statistics. Selecting accounts makes no Riot API calls.";
@@ -118,11 +130,12 @@ public partial class PerformanceView
                     catch (Exception ex) { errors[choice.Identity] = ex.Message + " Original history kept; uncheck/reselect after repair."; }
                 }
                 source.Token.ThrowIfCancellationRequested();
-                return (Histories: histories, Errors: errors, View: PerformanceSelection.Build(histories.Values));
+                return (Histories: histories, Errors: errors, View: PerformanceSelection.Build(histories.Values, known));
             }, source.Token);
             if (generation != _generation || source.IsCancellationRequested) return;
             foreach (var pair in loaded.Histories) _sources[pair.Key] = pair.Value;
             foreach (var pair in loaded.Errors) _accountErrors[pair.Key] = pair.Value;
+            RememberTimelines(_sources.Values);
             _history = loaded.View; _loadFailed = wanted.Length > 0 && _sources.Count == 0;
             foreach (var choice in _accountChoices) choice.Coverage = _sources.TryGetValue(choice.Identity, out var saved) ? $"{saved.History.Games.Count} saved games" : _accountErrors.ContainsKey(choice.Identity) ? "History unavailable · original kept" : "Saved history opens on Apply";
             UpdateChoices(); Render(); Status.Text = wanted.Length == 0 ? "Choose accounts to combine saved statistics." : ScopeStatus();
@@ -140,12 +153,12 @@ public partial class PerformanceView
     internal void ShowFixtures(params (Account Account, PerformanceHistory History)[] accounts)
     {
         _loadWork?.Cancel(); _loadWork = null; ++_generation; _fixture = true; _loadingAccounts = false; _loadFailed = false; _hasSelection = true;
-        _sources.Clear(); _accountErrors.Clear();
+        _sources.Clear(); _accountErrors.Clear(); _knownTimelines.Clear(); _timelineOrder.Clear();
         _accountChoices = accounts.Select(a => new Choice(a.Account) { IsSelected = true }).ToArray();
         _fixtureHistories = accounts.ToDictionary(a => AnnualCsStore.Identity(a.Account), a => a.History, StringComparer.Ordinal);
         _selectedAccounts = _accountChoices.Select(c => c.Identity).ToHashSet(StringComparer.Ordinal);
         foreach (var choice in _accountChoices) _sources[choice.Identity] = new(choice.Identity, choice.Label, _fixtureHistories[choice.Identity]);
-        AccountOptions.ItemsSource = _accountChoices; _history = PerformanceSelection.Build(_sources.Values);
+        AccountOptions.ItemsSource = _accountChoices; RememberTimelines(_sources.Values); _history = PerformanceSelection.Build(_sources.Values);
         UpdateAccountPicker(); UpdateChoices(); Render(); UpdateImportButtons(); Cancel.Visibility = Visibility.Collapsed; Status.Text = "UI fixture · no API calls";
     }
 }
