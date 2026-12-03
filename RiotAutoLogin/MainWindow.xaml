@@ -273,7 +273,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- Draggable Header -->
-                <Border Grid.Row="0" Margin="16,16,16,0" Padding="18,14" CornerRadius="14" Background="#101620" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" MouseLeftButtonDown="DragHeader_MouseLeftButtonDown">
+                <Border x:Name="AppHeader" Grid.Row="0" Margin="16,16,16,0" Padding="18,14" CornerRadius="14" Background="#101620" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" MouseLeftButtonDown="DragHeader_MouseLeftButtonDown">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -282,7 +282,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="0" Width="42" Height="42" Margin="0,0,13,0" CornerRadius="12" Padding="5" Background="{StaticResource SecondaryBackgroundBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                        <Border x:Name="HeaderLogo" Grid.Column="0" Width="42" Height="42" Margin="0,0,13,0" CornerRadius="12" Padding="5" Background="{StaticResource SecondaryBackgroundBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
                             <Image Source="pack://application:,,,/RiotAutoLogin;component/resources/logoAcc.ico" Stretch="Uniform"/>
                         </Border>
 

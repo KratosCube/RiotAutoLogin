@@ -94,7 +94,16 @@ namespace RiotAutoLogin
             if (mainTabs != null)
             {
                 var placement = ActualWidth < 1100 ? Dock.Top : Dock.Left;
-                if (mainTabs.TabStripPlacement != placement) mainTabs.TabStripPlacement = placement;
+                if (mainTabs.TabStripPlacement != placement)
+                {
+                    mainTabs.TabStripPlacement = placement;
+                    bool compact = placement == Dock.Top;
+                    AppHeader.Padding = compact ? new Thickness(12, 8, 12, 8) : new Thickness(18, 14, 18, 14);
+                    AppHeader.Margin = compact ? new Thickness(12, 12, 12, 0) : new Thickness(16, 16, 16, 0);
+                    HeaderLogo.Width = HeaderLogo.Height = compact ? 34 : 42;
+                    txtAppName.FontSize = compact ? 20 : 21;
+                    mainTabs.Margin = compact ? new Thickness(12, 8, 12, 12) : new Thickness(16, 14, 16, 16);
+                }
             }
         }
             

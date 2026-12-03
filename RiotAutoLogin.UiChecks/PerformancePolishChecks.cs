@@ -27,8 +27,8 @@ internal static partial class PerformanceUiChecks
             ((System.Windows.Controls.Button)live.FindName("BackToHistory")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             window.UpdateLayout();
             var table = (DataGrid)live.FindName("Matches");
-            Check(table.ActualWidth > 800 && table.ActualHeight > 160, "The narrow shell must retain usable history space with filters and navigation visible.");
             AccountGridChecks.Capture(window, "polish-native-960-preview.png");
+            Check(table.ActualWidth > 800 && table.ActualHeight > 160, $"The narrow shell must retain usable history space with filters and navigation visible: table {table.ActualWidth:F0}×{table.ActualHeight:F0}, window {window.ActualWidth:F0}×{window.ActualHeight:F0}.");
             tabs.SelectedItem = window.FindName("AccountsTab"); window.UpdateLayout();
             var form = (ScrollViewer)window.FindName("accountFormScroll");
             Check(form.ScrollableWidth <= 1, "The account editor must fit horizontally in a compact shell.");
