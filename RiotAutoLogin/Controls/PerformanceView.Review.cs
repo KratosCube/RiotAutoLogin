@@ -230,6 +230,7 @@ public partial class PerformanceView
         var match = Matches.SelectedItem as PerformanceMatch;
         bool complete = enriched && match?.DetailVersion >= 2;
         EarlyStatus.Text = complete ? "Saved analysis" : _timeline == null ? "Timeline not downloaded" : "Older summary · complete the analysis for missing details";
+        EarlyStatus.Visibility = complete ? Visibility.Collapsed : Visibility.Visible;
         EarlyStatus.ToolTip = complete ? "Charts and events are saved locally and work offline." : "Complete match analysis downloads this game's missing timeline or match details and reuses them on later visits.";
         LoadTimeline.IsEnabled = !complete && _work == null;
         DetailActions.Visibility = complete ? Visibility.Collapsed : Visibility.Visible;

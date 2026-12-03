@@ -49,10 +49,15 @@ internal static partial class PerformanceUiChecks
         T Field<T>(string name) => (T)view.FindName(name);
         var scope = new Account { GameName = "Fixture", TagLine = "TEST", Region = "euw1" };
         var sizes = new[] { (620, 420, 1.0), (720, 460, 1.25), (860, 520, 1.5), (1020, 560, 2.0), (1260, 680, 1.25), (1640, 900, 1.0) };
+        double renderingScale = 1;
         void Layout(int w, int h)
         {
             root.Measure(new Size(w, h)); root.Arrange(new Rect(0, 0, w, h)); root.UpdateLayout();
             window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            // Templates enter the visual tree during layout. Without an HWND,
+            // newly attached visuals have no presentation source to inherit DPI
+            // from, so apply root DPI after their creation as well.
+            VisualTreeHelper.SetRootDpi(root, new DpiScale(renderingScale, renderingScale));
             root.UpdateLayout();
         }
         void Capture(string name, int w, int h, double scale)
@@ -66,12 +71,12 @@ internal static partial class PerformanceUiChecks
         }
         foreach (var (w, h, scale) in sizes)
         {
-            VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
+            renderingScale = scale;
             view.ShowFixture(scope, Fixture());
             Field<TabControl>("Workspace").SelectedItem = view.FindName("OverviewTab"); Field<ScrollViewer>("OverviewScroll").ScrollToTop();
             Layout(w, h); Capture($"overview-{w}-{scale * 100:0}", w, h, scale);
             var trend = Field<ContentControl>("TrendHost");
-            Check(Math.Abs(VisualTreeHelper.GetDpi(trend).DpiScaleX - scale) < .001, "DPI must propagate into the actual chart visual.");
+            Check(Math.Abs(VisualTreeHelper.GetDpi(trend).DpiScaleX - scale) < .001, $"DPI must propagate into the actual chart visual: {w} DIP, requested {scale}, actual {VisualTreeHelper.GetDpi(trend).DpiScaleX}.");
             Check(Field<AdaptiveGrid>("TrendGrid").Columns == (w >= 900 ? 3 : w >= 600 ? 2 : 1), "Trend graphs must reflow according to their inner available width.");
             Check(trend.ActualWidth >= 240 && Field<ScrollViewer>("OverviewScroll").ScrollableWidth <= 1, "Readable charts must fit without page-wide horizontal scroll at every DPI.");
             var numbers = new[] { "WinsValue", "KdaValue", "CsValue", "DamageValue", "KpValue", "VisionValue" }.Select(Field<TextBlock>).ToArray();
@@ -105,6 +110,49 @@ internal static partial class PerformanceUiChecks
             Check(Field<ScrollViewer>("PicksScroll").ScrollableWidth <= 1 && Field<DataGrid>("PickGrid").ActualWidth >= 340, "Pick evidence must remain readable after it stacks below the chart.");
         }
         root.Child = null;
+        CheckNativeVision(window, tabs, view);
         Console.WriteLine("Polish UI checks passed: native 960×640 shell, 620–1640 DIP layouts, 100/125/150/200% DPI, unclipped KPIs/history, adaptive comparisons and precise vision context.");
+    }
+
+    private static void CheckNativeVision(MainWindow window, TabControl tabs, PerformanceView view)
+    {
+        var host = (ContentControl)window.FindName("performanceHost"); var previous = host.Content;
+        var history = Fixture(); var match = history.Games.Values.First(); var timeline = history.Timelines[match.Id];
+        history.Games.Clear(); history.Timelines.Clear(); history.Games[match.Id] = match; history.Timelines[match.Id] = timeline;
+        match.Seconds = 1800; match.OwnId = 5; match.Players[0].Puuid = "other"; match.Players[4].Puuid = history.Puuid;
+        timeline.Frames.RemoveAll(f => f.Seconds > match.Seconds); timeline.Plays.RemoveAll(e => e.Category == "Vision");
+        int[] placed = { 2, 3, 4, 3, 5, 4 }, other = { 3, 2, 4, 4, 3, 3 }, cleared = { 0, 1, 1, 2, 2, 1 };
+        for (int bin = 0; bin < 6; bin++)
+        {
+            for (int i = 0; i < placed[bin]; i++) timeline.Plays.Add(new() { Seconds = bin * 300 + 90 + i * 50, Kind = "WARD_PLACED", Actor = 5, Team = 100, Detail = "YELLOW_TRINKET" });
+            for (int i = 0; i < other[bin]; i++) timeline.Plays.Add(new() { Seconds = bin * 300 + 65 + i * 50, Kind = "WARD_PLACED", Actor = 10, Team = 200, Detail = "SIGHT_WARD" });
+            for (int i = 0; i < cleared[bin]; i++) timeline.Plays.Add(new() { Seconds = bin * 300 + 170 + i * 40, Kind = "WARD_KILL", Actor = 5, Team = 100, Detail = "CONTROL_WARD" });
+            timeline.Plays.Add(new() { Seconds = bin * 300 + 240, Kind = "WARD_KILL", Actor = 10, Team = 200, Detail = "YELLOW_TRINKET" });
+        }
+        timeline.Plays.Add(new() { Seconds = 1800, Kind = "ELITE_MONSTER_KILL", Team = 100, Actor = 3, Detail = "BARON_NASHOR" });
+        timeline.Plays = timeline.Plays.OrderBy(e => e.Seconds).ToList();
+        match.Players[4].WardsPlaced = placed.Sum(); match.Players[4].WardsKilled = cleared.Sum(); match.Players[4].Vision = 54;
+        match.Players[9].WardsPlaced = other.Sum(); match.Players[9].WardsKilled = 6; match.Players[9].Vision = 48;
+        T Field<T>(string name) => (T)view.FindName(name);
+        try
+        {
+            host.Content = view; tabs.SelectedItem = window.FindName("PerformanceTab");
+            view.ShowFixture(new Account { GameName = "Fixture", TagLine = "TEST", Region = "euw1" }, history);
+            Field<TabControl>("Workspace").SelectedItem = view.FindName("ReviewTab");
+            Field<System.Windows.Controls.Button>("BackToHistory").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            window.UpdateLayout(); var matches = Field<DataGrid>("Matches"); matches.SelectedIndex = 0; window.UpdateLayout();
+            var row = (DataGridRow)matches.ItemContainerGenerator.ContainerFromIndex(0);
+            VisualChildren(row).OfType<System.Windows.Controls.Button>().First(b => b.Content?.ToString() == "Review →").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Field<Expander>("VisionExplorer").IsExpanded = true;
+            Field<Expander>("VisionExplorer").BringIntoView(new Rect(0, 0, 800, 300)); window.UpdateLayout();
+            AccountGridChecks.Capture(window, "polish-native-vision-preview.png");
+            Check(Field<ChampionPortrait>("VisionPlayerPortrait").HasImage && Field<ChampionPortrait>("VisionOpponentPortrait").HasImage,
+                "Native vision comparisons must display the actual compared support portraits.");
+            Check(VisualChildren(Field<ItemsControl>("VisionPlacedRows")).OfType<System.Windows.Controls.ProgressBar>().Count() == 12 && Field<TextBlock>("VisionSummary").Text.Contains("21 placed"),
+                "The support comparison must render both players' six intervals without hiding the sample or inventing score over time.");
+            Field<ItemsControl>("VisionObjectives").BringIntoView(); window.UpdateLayout();
+            AccountGridChecks.Capture(window, "polish-native-vision-objectives-preview.png");
+        }
+        finally { host.Content = previous; window.UpdateLayout(); }
     }
 }
