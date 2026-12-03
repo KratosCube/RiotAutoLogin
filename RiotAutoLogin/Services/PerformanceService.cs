@@ -73,7 +73,7 @@ internal sealed class PerformanceService(Func<string, string, CancellationToken,
         }
         if (!older && history.Synced > DateTimeOffset.UtcNow.AddMinutes(-2)) return;
         if (older && history.EndReached) return;
-        if (!older) history.ArchiveUntil = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 120 * 120;
+        if (!older || history.ArchiveUntil <= 0) history.ArchiveUntil = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 120 * 120;
         int offset = older ? history.OlderOffset : 0;
         var page = await get($"{host}/lol/match/v5/matches/by-puuid/{Uri.EscapeDataString(history.Puuid)}/ids?start={offset}&count={pageSize}&endTime={history.ArchiveUntil}", key, token).ConfigureAwait(false);
         if (page is not { ValueKind: JsonValueKind.Array } ids || ids.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.String)) throw new InvalidOperationException("Match history is unavailable.");

@@ -75,6 +75,9 @@ internal static class PerformanceSelectionChecks
             await service.SyncAsync(accounts.Single(a => AnnualCsStore.Identity(a) == page.Identity), histories[page.Identity], "fixture", false, null, default, page.Count);
         Check(requested == 20 && details == 20 && maximumActive == 1 && histories.Values.All(h => h.Games.Count == 2 && !h.EndReached && h.OlderOffset == 2), "Ten selected accounts must import sequentially with two entries each, correct cursors and no false end-of-history flags.");
         foreach (var account in accounts) Check(store.Load(AnnualCsStore.Identity(account)).Games.Count == 2, "Each account checkpoint must remain in its own file.");
+        var fresh = new PerformanceHistory { Puuid = "self" };
+        await service.SyncAsync(new Account { GameName = "Fresh", TagLine = "TAG", Region = "euw1" }, fresh, "fixture", true, null, default, 2);
+        Check(fresh.ArchiveUntil > 0 && fresh.Games.Count == 2 && !fresh.EndReached, "An older-game batch that includes a newly selected account must initialize a real archive anchor instead of requesting history before Unix epoch zero.");
         using var canceled = new CancellationTokenSource(); canceled.Cancel(); int before = details;
         try { await service.SyncAsync(accounts[0], new() { Puuid = "self" }, "fixture", true, null, canceled.Token, 2); throw new Exception("Canceled batch continued."); } catch (OperationCanceledException) { }
         Check(details == before, "Stopping a combined batch must prevent later detail calls.");
