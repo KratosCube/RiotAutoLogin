@@ -49,14 +49,14 @@ public partial class PerformanceView
     {
         LibraryBuildCount++;
         _librarySearch.Stop(); _searchPending = false;
-        string? selected = (Matches.SelectedItem as PerformanceMatch)?.Id;
+        string? selected = (Matches.SelectedItem as PerformanceMatch)?.ReviewKey;
         string search = MatchSearch.Text.Trim();
         var library = _filtered.Where(g => (MatchOutcome.SelectedIndex != 1 || g.Own.Win) && (MatchOutcome.SelectedIndex != 2 || !g.Own.Win) &&
-            (search.Length == 0 || g.Id.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+            (search.Length == 0 || g.Id.Contains(search, StringComparison.OrdinalIgnoreCase) || g.SourceLabel.Contains(search, StringComparison.OrdinalIgnoreCase) ||
             g.Players.Any(p => p.Champion.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase))))
             .Reverse().ToArray();
-        _rendering = true; Matches.ItemsSource = library; Matches.SelectedItem = library.FirstOrDefault(g => g.Id == selected); _rendering = false;
-        LibraryCount.Text = $"{library.Length} saved games · newest first";
+        _rendering = true; Matches.ItemsSource = library; Matches.SelectedItem = library.FirstOrDefault(g => g.ReviewKey == selected); _rendering = false;
+        LibraryCount.Text = $"{library.Length} saved games · newest first" + (_selectedAccounts.Count > 1 ? $" · {library.Select(g => g.Id).Distinct().Count()} unique matches · account shown under champion" : "");
         ReviewEmpty.Visibility = library.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_reviewOpen && Matches.SelectedItem is PerformanceMatch match) RenderMatch(match);
         else if (_reviewOpen) ShowHistory();
@@ -87,12 +87,12 @@ public partial class PerformanceView
     {
         // Browsing keeps the user's search/result context. A chart shortcut
         // only clears those filters when they would hide its exact match ID.
-        if (!Matches.Items.Cast<PerformanceMatch>().Any(g => g.Id == match.Id))
+        if (!Matches.Items.Cast<PerformanceMatch>().Any(g => g.ReviewKey == match.ReviewKey))
         {
             MatchSearch.Text = ""; MatchOutcome.SelectedIndex = 0; FlushLibrarySearch();
         }
         _rendering = true;
-        Matches.SelectedItem = Matches.Items.Cast<PerformanceMatch>().FirstOrDefault(g => g.Id == match.Id);
+        Matches.SelectedItem = Matches.Items.Cast<PerformanceMatch>().FirstOrDefault(g => g.ReviewKey == match.ReviewKey);
         _rendering = false;
         _reviewOpen = true; HistoryPanel.Visibility = Visibility.Collapsed; ReviewPanel.Visibility = Visibility.Visible;
         Workspace.SelectedItem = ReviewTab;
@@ -109,15 +109,15 @@ public partial class PerformanceView
     {
         Detail.Visibility = Visibility.Visible;
         _changingPlayer = true;
-        int playerId = _catalogMatch == match.Id ? Inspected?.Id ?? match.OwnId : match.OwnId;
+        int playerId = _catalogMatch == match.ReviewKey ? Inspected?.Id ?? match.OwnId : match.OwnId;
         ReviewPlayer.ItemsSource = match.Players.Select(p => new PlayerChoice(p, $"{(p.Id == match.OwnId ? "You · " : "")}{p.Champion} · {GameplayReview.RoleName(p.Role)}")).ToArray();
         ReviewPlayer.SelectedItem = ReviewPlayer.Items.Cast<PlayerChoice>().FirstOrDefault(p => p.Player?.Id == playerId) ?? ReviewPlayer.Items.Cast<PlayerChoice>().First();
         BlueTeam.ItemsSource = match.Players.Where(p => p.Team == 100).ToArray(); RedTeam.ItemsSource = match.Players.Where(p => p.Team == 200).ToArray();
         _changingPlayer = false;
-        if (_catalogMatch != match.Id) { _catalog = new(); _catalogMatch = match.Id; Replay.Value = 0; }
+        if (_catalogMatch != match.ReviewKey) { _catalog = new(); _catalogMatch = match.ReviewKey; Replay.Value = 0; }
         Objectives.Text = string.Join("\n", match.Objectives);
         NewerMatch.IsEnabled = Matches.SelectedIndex > 0; OlderMatch.IsEnabled = Matches.SelectedIndex < Matches.Items.Count - 1;
-        _timeline = _history.Timelines.GetValueOrDefault(match.Id);
+        _timeline = _history.Timelines.GetValueOrDefault(match.ReviewKey);
         UpdateOpponent(); DisplayTimeline(); RenderPlayers();
     }
     private void ReviewPlayer_Changed(object sender, SelectionChangedEventArgs e)
@@ -183,7 +183,7 @@ public partial class PerformanceView
         MatchResult.Foreground = new SolidColorBrush(player.Win ? Color.FromRgb(90, 193, 244) : Color.FromRgb(242, 165, 133));
         DetailStats.Text = $"{player.KdaLabel} · {match.DurationLabel} · {match.QueueLabel} · patch {match.Patch}";
         DetailStats.ToolTip = match.Id;
-        PlayerContext.Text = player.Name + (Opponent is { } enemy ? $" · compared with {enemy.Name} · {enemy.Champion} ({GameplayReview.RoleName(enemy.Role)})" : " · No unique role opponent. Choose an enemy to compare.");
+        PlayerContext.Text = match.SourceLabel + " · " + player.Name + (Opponent is { } enemy ? $" · compared with {enemy.Name} · {enemy.Champion} ({GameplayReview.RoleName(enemy.Role)})" : " · No unique role opponent. Choose an enemy to compare.");
         ResetPlayer.Visibility = player.Id == match.OwnId ? Visibility.Collapsed : Visibility.Visible;
         RoleFocus.Text = GameplayReview.Focus(match, player);
         GameplayCards.ItemsSource = GameplayReview.Cards(match, player, Opponent, _timeline);
@@ -201,7 +201,7 @@ public partial class PerformanceView
         _buildPlayer = player; WriteBuild(player);
         if (_fixture) return;
         var names = await PerformanceAssets.NamesAsync(match.Patch);
-        if (!ReferenceEquals(_buildPlayer, player) || _lifetime.IsCancellationRequested || (Matches.SelectedItem as PerformanceMatch)?.Id != match.Id) return;
+        if (!ReferenceEquals(_buildPlayer, player) || _lifetime.IsCancellationRequested || (Matches.SelectedItem as PerformanceMatch)?.ReviewKey != match.ReviewKey) return;
         _catalog = names; WriteBuild(player); RenderEvents(); RenderMomentContext();
     }
     private string CatalogName(int id, string kind) => id == 0 ? "none" : _catalog.TryGetValue(kind + id, out var name) ? $"{name} ({id})" : id.ToString();

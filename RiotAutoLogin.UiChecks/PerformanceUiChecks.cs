@@ -25,7 +25,7 @@ internal static class PerformanceUiChecks
         var previousAssets = PerformanceAssetIcon.LoadImage;
         PerformanceAssetIcon.LoadImage = (patch, kind, id) => Task.FromResult(FixtureAsset(kind, id));
         ChampionPortrait.LoadImage = name => Task.FromResult(FixturePortrait(name));
-        try { CheckEventSymbols(); RunCore(window, tabs); MeasureLargeHistory(window, (PerformanceView)((ContentControl)window.FindName("performanceHost")).Content); InteractionPerformanceChecks.Run(); CheckPortraitRecycling(); }
+        try { CheckEventSymbols(); RunCore(window, tabs); CheckMultipleAccounts(window); MeasureLargeHistory(window, (PerformanceView)((ContentControl)window.FindName("performanceHost")).Content); InteractionPerformanceChecks.Run(); CheckPortraitRecycling(); }
         finally { ChampionPortrait.LoadImage = previousLoader; PerformanceAssetIcon.LoadImage = previousAssets; }
     }
     private static void CheckEventSymbols()
@@ -35,6 +35,86 @@ internal static class PerformanceUiChecks
         Check(icons.Select(i => i.IconKind).Distinct().Count() == codes.Length && icons.All(i => i.Source.IsFrozen), "Objective and event illustrations must have distinct cached frozen artwork.");
         Check(ReferenceEquals(icons[0].Source, new MatchEventIcon { Code = "ELITE_MONSTER_KILL DRAGON INFERNAL" }.Source), "Objective illustrations must reuse one drawing across virtualized event rows.");
         Check(new MatchEventIcon { Code = "NEW_UNKNOWN_EVENT" }.IconKind == "Event", "Unknown saved events must retain a neutral fallback rather than pretending to be an objective.");
+    }
+    private static void CheckMultipleAccounts(MainWindow window)
+    {
+        var host = (ContentControl)window.FindName("performanceHost"); var previous = host.Content;
+        string directory = Path.Combine(Path.GetTempPath(), "RiotAutoLogin-multiple-accounts-" + Guid.NewGuid().ToString("N"));
+        var store = new RiotAutoLogin.Services.PerformanceStore(directory);
+        var firstAccount = new Account { GameName = "Fixture", TagLine = "TEST", Region = "euw1" };
+        var secondAccount = new Account { GameName = "Alt", TagLine = "TEST", Region = "euw1" };
+        var first = Fixture(); var second = Fixture(); second.Puuid = "alternate"; second.Timelines.Clear();
+        foreach (var pair in first.Games)
+        {
+            var other = second.Games[pair.Key]; other.OwnId = 6;
+            foreach (var player in pair.Value.Players.Concat(other.Players))
+            {
+                player.Win = player.Team == 100 ? pair.Value.Own.Win : !pair.Value.Own.Win;
+                if (player.Id == 6) player.Puuid = "alternate";
+            }
+        }
+        string firstId = RiotAutoLogin.Services.AnnualCsStore.Identity(firstAccount), secondId = RiotAutoLogin.Services.AnnualCsStore.Identity(secondAccount);
+        store.Save(firstId, first); store.Save(secondId, second); store.SaveSelection(new[] { firstId, secondId });
+        var snapshots = Directory.GetFiles(directory).Where(p => Path.GetFileName(p) != "selected-accounts.json").ToDictionary(p => p, File.ReadAllBytes);
+        var view = new PerformanceView(() => new[] { firstAccount, secondAccount }, default, store); host.Content = view;
+        T Field<T>(string name) => (T)view.FindName(name);
+        void Pump(Func<bool> done)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!done())
+            {
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                if (timer.Elapsed.TotalSeconds > 10) throw new Exception("Multiple-account selection did not finish: " + Field<TextBlock>("Status").Text);
+                System.Threading.Thread.Sleep(1);
+            }
+            window.UpdateLayout();
+        }
+        void Apply() { var task = view.ApplyAccountSelectionAsync(); Pump(() => task.IsCompleted); task.GetAwaiter().GetResult(); }
+        void OpenPicker()
+        {
+            Field<System.Windows.Controls.Button>("Accounts").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background); Field<ListBox>("AccountOptions").UpdateLayout();
+        }
+        try
+        {
+            Pump(() => Field<TextBlock>("Status").Text.Contains("2/2 accounts loaded"));
+            Check(Field<DataGrid>("Matches").Items.Count == 40 && Field<TextBlock>("Summary").Text.Contains("20 unique matches") && Field<TextBlock>("WinsValue").Text.Contains("50.0"), "Combined overview must show two player perspectives per shared match, weighted together with an explicit unique-match count.");
+            Field<TabControl>("Workspace").SelectedItem = view.FindName("PicksTab"); window.UpdateLayout();
+            Check(Field<DataGrid>("PickGrid").Items.Cast<PickRecommendation>().Sum(p => p.Games) == 40, "Combined picks must retain both selected account observations.");
+            Field<TabControl>("Workspace").SelectedItem = view.FindName("OverviewTab"); window.UpdateLayout();
+            AccountGridChecks.Capture(window, "performance-multiple-overview-preview.png");
+            OpenPicker();
+            var boxes = VisualChildren(Field<ListBox>("AccountOptions")).OfType<System.Windows.Controls.CheckBox>().ToArray();
+            Check(boxes.Length == 2 && boxes.All(b => b.IsChecked == true), "Account popup must expose checked boxes for the remembered selection.");
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            {
+                var child = (FrameworkElement)Field<System.Windows.Controls.Primitives.Popup>("AccountPopup").Child;
+                var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(child.ActualWidth), (int)Math.Ceiling(child.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32); image.Render(child);
+                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                using var output = File.Create("build/performance-account-picker-preview.png"); encoder.Save(output);
+            }
+            boxes[0].IsChecked = false;
+            Check(Field<DataGrid>("Matches").Items.Count == 40, "Draft checkbox changes must not reload the analysis before Apply.");
+            Apply(); Check(Field<DataGrid>("Matches").Items.Count == 20 && Field<DataGrid>("Matches").Items.Cast<PerformanceMatch>().All(g => g.OwnId == 6 && g.SourceLabel.Contains("Alt#TEST")), "Unchecking the primary account must leave only the selected account's player perspective.");
+            Field<TabControl>("Workspace").SelectedItem = view.FindName("ReviewTab"); window.UpdateLayout();
+            var matches = Field<DataGrid>("Matches"); matches.SelectedIndex = 0;
+            matches.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, System.Windows.Input.Key.Enter) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+            Check(Field<TextBlock>("DetailTitle").Text.Contains("Syndra") && Field<TextBlock>("PlayerContext").Text.Contains("Alt#TEST") && !Field<System.Windows.Controls.Button>("LoadTimeline").IsEnabled, "Opening a shared match must keep the owning account and reuse its full saved timeline without a new download.");
+            Field<System.Windows.Controls.Button>("BackToHistory").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Field<System.Windows.Controls.Button>("SelectAllAccounts").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Apply();
+            Check(matches.Items.Count == 40 && store.LoadSelection()!.Length == 2, "Select all must restore both accounts and remember the choice.");
+            AccountGridChecks.Capture(window, "performance-multiple-history-preview.png");
+            Field<System.Windows.Controls.Button>("ClearAccounts").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Apply();
+            Check(matches.Items.Count == 0 && !Field<System.Windows.Controls.Button>("Sync").IsEnabled && store.LoadSelection()!.Length == 0, "An explicitly empty selection must stay empty and disable imports.");
+            string firstPath = snapshots.Single(p => System.Text.Json.JsonSerializer.Deserialize<PerformanceHistory>(p.Value)!.Puuid == first.Puuid).Key;
+            File.WriteAllText(firstPath, "broken-history");
+            Field<System.Windows.Controls.Button>("SelectAllAccounts").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Apply();
+            Check(matches.Items.Count == 20 && Field<TextBlock>("Status").Text.Contains("1/2 accounts loaded") && File.ReadAllText(firstPath) == "broken-history", "A damaged account cache must be reported and excluded while healthy selected histories remain available, without overwriting the damaged file.");
+            File.WriteAllBytes(firstPath, snapshots[firstPath]); Apply();
+            Check(matches.Items.Count == 40 && snapshots.All(p => File.ReadAllBytes(p.Key).SequenceEqual(p.Value)), "Changing account selections must never write or merge the individual match-history files.");
+            Console.WriteLine("Multiple-account WPF checks passed: real cached histories, remembered checkboxes, staged Apply, combined overview/picks, owning-player review, shared timeline reuse, empty selection, partial read errors and unchanged source files.");
+        }
+        finally { Field<System.Windows.Controls.Primitives.Popup>("AccountPopup").IsOpen = false; host.Content = previous; Directory.Delete(directory, true); }
     }
     private static void MeasureLargeHistory(MainWindow window, PerformanceView view)
     {

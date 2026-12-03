@@ -40,7 +40,7 @@ public partial class PerformanceView
         MomentsPanel.Visibility = _timeline?.DetailVersion >= 2 ? Visibility.Visible : Visibility.Collapsed;
         MomentsHint.Text = _contextMoments.Length == 0 ? "No automatic highlights in this sample. Explore the saved event timeline below." :
             $"{ReviewMoments.Items.Count} of {_contextMoments.Length} highlights · click to inspect the surrounding sequence and before / after values. All highlights are available below.";
-        string identity = match.Id + "/" + player.Id + "/" + Opponent?.Id;
+        string identity = match.ReviewKey + "/" + player.Id + "/" + Opponent?.Id;
         bool reset = identity != _contextIdentity;
         _contextIdentity = identity;
         var retained = !reset && _selectedContextMoment != null ? _contextMoments.FirstOrDefault(m => m.Kind == _selectedContextMoment.Kind && m.Seconds == _selectedContextMoment.Seconds) : null;

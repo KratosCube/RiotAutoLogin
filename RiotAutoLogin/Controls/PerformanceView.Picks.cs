@@ -17,7 +17,7 @@ public partial class PerformanceView
         int queue = (PickQueue.SelectedItem as Option)?.Value ?? 420;
         string role = PickRole.SelectedItem?.ToString() ?? "MIDDLE";
         var filter = Filter() with { Queue = queue, Role = role, Champion = "" };
-        var sample = PerformanceAnalysis.Select(_history.Games.Values, filter, DateTimeOffset.UtcNow);
+        var sample = PerformanceAnalysis.Select(_history.Games, filter, DateTimeOffset.UtcNow);
         if (choices)
         {
             _pickChoices = true;

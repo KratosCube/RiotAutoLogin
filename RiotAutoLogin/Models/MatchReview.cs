@@ -136,7 +136,7 @@ public static class MatchReview
     {
         if (!new[] { "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" }.Contains(role)) return Array.Empty<PickRecommendation>();
         var games = history.Where(g => g.Queue == queue && g.Own.Role == role && g.Seconds >= 300)
-            .GroupBy(g => g.Id).Select(g => g.First()).ToArray();
+            .GroupBy(g => g.ReviewKey).Select(g => g.First()).ToArray();
         if (games.Length == 0) return Array.Empty<PickRecommendation>();
         double baseline = games.Count(g => g.Own.Win) / (double)games.Length;
         return games.GroupBy(g => g.Own.Champion).Select(group =>

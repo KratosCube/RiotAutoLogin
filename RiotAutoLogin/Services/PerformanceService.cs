@@ -1,6 +1,7 @@
 using RiotAutoLogin.Models;
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -28,6 +29,18 @@ internal sealed class PerformanceStore(string directory)
             throw new IOException("Saved statistics are invalid. The original file has been retained.");
         return data;
     }
+    internal string[]? LoadSelection()
+    {
+        try { return JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(directory, "selected-accounts.json")))?.Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+    internal void SaveSelection(IEnumerable<string> identities)
+    {
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "selected-accounts.json"), temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { File.WriteAllText(temp, JsonSerializer.Serialize(identities.Distinct(StringComparer.Ordinal).ToArray())); File.Move(temp, path, true); }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
     internal void Save(string identity, PerformanceHistory history)
     {
         Directory.CreateDirectory(directory);
@@ -44,8 +57,9 @@ internal sealed class PerformanceStore(string directory)
 internal sealed class PerformanceService(Func<string, string, CancellationToken, Task<JsonElement?>> get, PerformanceStore store)
 {
     internal async Task SyncAsync(Account account, PerformanceHistory history, string key, bool older,
-        Action<string>? progress, CancellationToken token)
+        Action<string>? progress, CancellationToken token, int pageSize = 20)
     {
+        if (pageSize is < 1 or > 20) throw new ArgumentOutOfRangeException(nameof(pageSize));
         token.ThrowIfCancellationRequested();
         if (PublicOpponentRankService.Route(account.Region) is not { } route) throw new InvalidOperationException("Unknown account region.");
         string host = $"https://{route.Cluster}.api.riotgames.com", identity = AnnualCsStore.Identity(account);
@@ -61,9 +75,10 @@ internal sealed class PerformanceService(Func<string, string, CancellationToken,
         if (older && history.EndReached) return;
         if (!older) history.ArchiveUntil = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 120 * 120;
         int offset = older ? history.OlderOffset : 0;
-        var page = await get($"{host}/lol/match/v5/matches/by-puuid/{Uri.EscapeDataString(history.Puuid)}/ids?start={offset}&count=20&endTime={history.ArchiveUntil}", key, token).ConfigureAwait(false);
+        var page = await get($"{host}/lol/match/v5/matches/by-puuid/{Uri.EscapeDataString(history.Puuid)}/ids?start={offset}&count={pageSize}&endTime={history.ArchiveUntil}", key, token).ConfigureAwait(false);
         if (page is not { ValueKind: JsonValueKind.Array } ids || ids.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.String)) throw new InvalidOperationException("Match history is unavailable.");
         string[] names = ids.EnumerateArray().Select(v => v.GetString()!).Distinct().ToArray();
+        if (names.Length > pageSize) throw new InvalidOperationException("Match history exceeded the requested batch size.");
         foreach (string id in names)
         {
             token.ThrowIfCancellationRequested();
@@ -79,7 +94,7 @@ internal sealed class PerformanceService(Func<string, string, CancellationToken,
         // Offsets are hints only: Riot's moving list may shift when new games arrive. Immutable match IDs deduplicate overlap.
         var previousOffset = history.OlderOffset; var previousEnd = history.EndReached; var previousSync = history.Synced;
         history.OlderOffset = offset + names.Length;
-        history.EndReached = names.Length < 20;
+        history.EndReached = names.Length < pageSize;
         history.Synced = DateTimeOffset.UtcNow;
         try { store.Save(identity, history); }
         catch { history.OlderOffset = previousOffset; history.EndReached = previousEnd; history.Synced = previousSync; throw; }

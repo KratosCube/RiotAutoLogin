@@ -58,6 +58,9 @@ public sealed class PerformanceMatch
     public int OwnId { get; set; }
     public List<PerformancePlayer> Players { get; set; } = new();
     public List<string> Objectives { get; set; } = new();
+    [JsonIgnore] public string SourceIdentity { get; set; } = "";
+    [JsonIgnore] public string SourceLabel { get; set; } = "";
+    [JsonIgnore] public string ReviewKey => Id + "/" + OwnId;
     [JsonIgnore] public PerformancePlayer Own => Players.Single(p => p.Id == OwnId);
     [JsonIgnore] public double CsPerMinute => Own.Cs * 60.0 / Seconds;
     [JsonIgnore] public double DamagePerMinute => Own.Damage * 60.0 / Seconds;

@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Stable-to-dev account copying now works when the dev settings folder already exists. Dev Settings can add missing stable accounts and copy only a missing API key. Existing dev credentials are retained, the previous dev account file is backed up, and stable data is read-only. Independent copies remain separate after future saves. Includes real developer-build UI/DPAPI checks and full CI.' }}
+            ${{ inputs.notes || 'Combined analytics from checked accounts: staged checkbox selection, remembered choices, shared overview/history/pick evidence and explicit source-account labels. Duplicate player observations are removed; different selected players in the same game remain distinct with unique-match counts. Selection reads saved data only. Explicit imports stay sequential with at most 20 game entries total per click, independent checkpoints, shared API cache/budget and selected-game ownership.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
