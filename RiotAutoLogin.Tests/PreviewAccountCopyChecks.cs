@@ -37,6 +37,13 @@ internal static class PreviewAccountCopyChecks
         Check(PreviewPackage.SeedProfile(stable, settingsOnly) && new AccountStore(Path.Combine(settingsOnly, "accounts.json")).Load().Count == 2, "An already-created dev settings folder must no longer prevent first account copying.");
         string empty = Path.Combine(root, "empty-dev"); Directory.CreateDirectory(empty); File.WriteAllText(Path.Combine(empty, "accounts.json"), "[]");
         Check(PreviewAccountCopy.CopyMissing(stable, empty).Added == 2, "A valid empty dev account file must accept the requested stable copy.");
+        foreach (var encoding in new System.Text.Encoding[] { new System.Text.UTF8Encoding(true), System.Text.Encoding.Unicode })
+        {
+            File.WriteAllText(source, sourceJson, encoding); byte[] encoded = File.ReadAllBytes(source);
+            string encodedDev = Path.Combine(root, "encoded-dev-" + Guid.NewGuid().ToString("N"));
+            Check(PreviewAccountCopy.CopyMissing(stable, encodedDev).Added == 2 && File.ReadAllBytes(source).SequenceEqual(encoded), "BOM-encoded account files accepted by normal account loading must copy without changing the source encoding or bytes.");
+        }
+        File.WriteAllText(source, sourceJson);
         // Same Riot ID under another login is also a duplicate; platform aliases are equivalent.
         File.WriteAllText(source, """[{"AccountName":"different-login","GameName":"Player","TagLine":"test","Region":"EUNE"}]""");
         Check(PreviewAccountCopy.CopyMissing(stable, dev).Added == 0, "Known Riot identities must deduplicate case and region aliases without replacing saved credentials.");

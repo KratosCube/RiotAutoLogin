@@ -42,7 +42,7 @@ public partial class MainWindow
                 if (performanceHost.Content is Controls.PerformanceView view) view.RefreshAccounts();
             }
             if (result.ApiKeyCopied) ShowSavedApiKeyStatus();
-            txtPreviewStatus.Text = $"Copied {result.Added} account(s); kept {result.Kept} existing/duplicate account(s). Stable files were not changed." +
+            txtPreviewStatus.Text = $"Copied {result.Added} account(s); skipped {result.Kept} duplicate(s). Existing dev accounts and stable files were kept." +
                 (result.BackupPath != null ? " A backup of the previous dev account file is saved in the dev data folder." : "") +
                 (result.ApiKeyCopied ? " Copied the missing dev API key." : "") +
                 (result.ApiKeyError != null ? " " + result.ApiKeyError : "");

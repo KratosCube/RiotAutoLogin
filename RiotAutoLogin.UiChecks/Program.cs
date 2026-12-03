@@ -72,6 +72,7 @@ internal static class Program
         }
         if (args.Length == 1 && args[0] == "--dev-profile-copy")
         {
+            VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
             var copyApp = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown }; copyApp.InitializeComponent();
             PreviewAccountCopyUiChecks.Run(); return;
         }

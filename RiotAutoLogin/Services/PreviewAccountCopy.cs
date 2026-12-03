@@ -46,12 +46,15 @@ internal static class PreviewAccountCopy
     private static JsonElement[] Rows(byte[]? bytes)
     {
         if (bytes == null) return Array.Empty<JsonElement>();
-        using var document = JsonDocument.Parse(bytes);
+        // Match AccountStore's BOM-aware text reader, including older UTF-16 files.
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        string json = reader.ReadToEnd();
+        using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.EnumerateArray().Any(e => e.ValueKind != JsonValueKind.Object))
             throw new InvalidDataException("Accounts must be a JSON array of account objects. No accounts were changed.");
         // Validate known field types without migrating or saving the source. Raw rows
         // retain encrypted strings, legacy history and fields from newer versions.
-        _ = JsonSerializer.Deserialize<List<Account>>(bytes) ?? throw new JsonException("Invalid account list.");
+        _ = JsonSerializer.Deserialize<List<Account>>(json) ?? throw new JsonException("Invalid account list.");
         var rows = document.RootElement.EnumerateArray().Select(e => e.Clone()).ToArray();
         if (rows.Any(row => Login(row).Length == 0 && RiotId(row).Length == 0))
             throw new InvalidDataException("An account has no saved login or Riot ID. Repair the account file before copying.");
