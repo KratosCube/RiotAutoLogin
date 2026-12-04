@@ -23,6 +23,14 @@ public sealed class ReviewFrame
 
 public sealed class ReviewEvent
 {
+    // Map data is nullable for older cached timelines; unknown is not zero.
+    public int? TimestampMs { get; set; }
+    public int? PositionX { get; set; }
+    public int? PositionZ { get; set; }
+    public int? BuildingTeam { get; set; }
+    public string BuildingType { get; set; } = "";
+    public string TowerType { get; set; } = "";
+    public string LaneType { get; set; } = "";
     public int Seconds { get; set; }
     public string Kind { get; set; } = "";
     public int Actor { get; set; }

@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using RiotAutoLogin.Models;
+using ZstdSharp;
+
+namespace RiotAutoLogin.Services;
+
+// Offline, build-bound ROFL2 reader. No client access, account data or replay is sent anywhere.
+// The profile was checked on two matches of the same build. Unknown versions fail closed.
+internal static class ReplayMapReader
+{
+    internal const string Build = "16.23.841.8428";
+    private const uint First = 0x40000151;
+    private static readonly byte[] Fingerprint = Convert.FromHexString("8bbfcd5af2bc92db");
+    private static readonly byte[] Codec = Convert.FromHexString("40d32e90b193f0dac073a303ad7f70b70bf61b41e81a69efce27be51a63e593c02a0098b6e28ff168c99bf144f7c0558534bd134abd629d204746254b6104c2560d58ab2fb971287aa2cb9c6df3bc2f8f72d819ddefd529ae22061c4d7916fa95dcb82d45ccc640e33ebae89dc39f4b8d001965595082b0c7257f580c85ebb0de0751f2a8449796cb588a56d6694e41ee76a262f36e6e57d3f5668b08d1342bc24788e189c4d00cf154e6344b377f9e3ca223546baf165a16b111c31f221ed7eee7638a8e92343af3adbfa5aecfeac71ea7a0a8fbd489f4aa2b4675f06fc5b3245cd831d8598f3c717477b869207c1303d9e50dde10f9ba737d819d9c3c9c5a4");
+    private static readonly byte[] CampSignature = Convert.FromHexString("322119a9093c955221ca9f523cc1b7f43cc61fcac6");
+    private static readonly byte[] AlternateCamp = Convert.FromHexString("cd9b9cb2eddd8e7dc15a4de6");
+    private static readonly byte[] AttachTail = Convert.FromHexString("c514ae726444279e6e");
+    private const int ChunkLimit = 8 * 1024 * 1024;
+    internal readonly record struct Position(double X, double Z)
+    {
+        internal double Distance(Position p) => Math.Sqrt((X-p.X)*(X-p.X)+(Z-p.Z)*(Z-p.Z));
+        internal bool Valid => double.IsFinite(X) && double.IsFinite(Z) && X >= 0 && X <= 15000 && Z >= 0 && Z <= 15000;
+        internal Position Mix(Position p,double f) => new(X+(p.X-X)*f,Z+(p.Z-Z)*f);
+    }
+    internal sealed record Sample(double Time, Position[] Path, double Speed)
+    {
+        internal Position Point => Path[0];
+    }
+    internal sealed class Player
+    {
+        internal string Champion { get; }
+        internal int Team { get; }
+        internal List<Sample> Samples { get; } = new();
+        internal Player(string champion,int team) { Champion=champion; Team=team; }
+    }
+    internal sealed record Ward(int Owner, string Type, double Start, double? End, Position Point, Sample[] Snapshots);
+    internal sealed record Camp(string Name, Position Point, double Start, double? End);
+    internal sealed record Attachment(int Player,int Host,double Start,double End,double HostUntil);
+    internal sealed class Match
+    {
+        internal double Duration;
+        internal Player[] Players = Array.Empty<Player>();
+        internal List<Ward> Wards = new();
+        internal List<Camp> Camps = new();
+        internal List<Attachment> Attachments = new();
+        internal string Notice = "";
+    }
+    private readonly record struct Clock(int Chunk,double Time,float Extra);
+    private sealed record Creation(Clock At,uint Entity,byte[] Bytes);
+    private sealed record Signal(uint Entity,int Packet,byte[] Bytes);
+    private static bool IsPlayer(uint e) => e >= First && e < First+10;
+    private static int Index(uint e) => (int)(e-First);
+    private static void Check(bool condition,string message) { if(!condition) throw new InvalidDataException(message); }
+    private static string Text(JsonElement e,string key) => e.TryGetProperty(key,out var v)?v.ToString():"";
+    private static int Number(JsonElement e,string key) => int.TryParse(Text(e,key),out int n)?n:-1;
+    private static string NameKey(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+    private static byte[] Translate(byte[] raw) { var p=new byte[raw.Length]; for(int i=0;i<p.Length;i++) p[i]=Codec[raw[i]]; return p; }
+    private static Position World(int x,int z) => new(7358+2*x,7412+2*z);
+    private static Position? FloatPosition(byte[] raw)
+    {
+        if(raw.Length!=63) return null;
+        var p=Translate(raw);
+        var q=new Position(BitConverter.ToSingle(p,47),BitConverter.ToSingle(p,51));
+        double dx=BitConverter.ToSingle(p,55), dz=BitConverter.ToSingle(p,59);
+        return q.Valid && Math.Abs(dx*dx+dz*dz-1)<1e-6?q:null;
+    }
+    // Shared layout: first coordinate pair absolute signed int16, later axes use a
+    // bitmap of signed byte deltas or absolute signed int16. Reject incomplete bodies.
+    private static Position[]? Path(byte[] p,ref int at,int n)
+    {
+        if(n<1||n>64) return null;
+        int width=(2*n-2+7)/8, bitmap=at; at+=width;
+        if(at>p.Length) return null;
+        var result=new Position[n]; int x=0,z=0;
+        for(int k=0;k<2*n;k++)
+        {
+            bool delta=k>=2&&(p[bitmap+(k-2)/8]&(1<<((k-2)%8)))!=0;
+            if(at+(delta?1:2)>p.Length) return null;
+            int value=delta?(sbyte)p[at]:BitConverter.ToInt16(p,at);
+            at+=delta?1:2;
+            if(k%2==0) x=delta?x+value:value;
+            else { z=delta?z+value:value; var q=World(x,z); if(!q.Valid) return null; result[k/2]=q; }
+        }
+        return result;
+    }
+    private static List<(uint Entity, double Speed,Position[] Points)>? Group(byte[] p)
+    {
+        int at=0; var entries=new List<(uint,double,Position[])>();
+        while(at<p.Length)
+        {
+            if(p.Length-at<10||entries.Count>=512) return null;
+            int flags=BitConverter.ToUInt16(p,at); uint e=BitConverter.ToUInt32(p,at+2);
+            double speed=BitConverter.ToSingle(p,at+6); at+=10;
+            if((flags>>8)!=0&&(flags>>8)!=2||e<0x40000000||e>=0x41000000||!double.IsFinite(speed)||speed<0||speed>3000) return null;
+            if((flags&1)!=0) at++;
+            var pts=Path(p,ref at,(flags&255)>>1);
+            if(pts==null) return null;
+            entries.Add((e,speed,pts));
+        }
+        return entries.Count==0?null:entries;
+    }
+    private static void Movement(byte[] raw,double time,Player[] players)
+    {
+        // Each candidate suffix uses even bytes then reversed odd bytes, with a
+        // fixed byte subtraction. Only a unique full-consumption parse is accepted.
+        List<(uint Entity,double Speed,Position[] Points)>? chosen=null;
+        if(raw.Length>65536) return;
+        for(int st=3;st<Math.Min(12,raw.Length-12);st++)
+        {
+            var p=new byte[raw.Length-st]; int a=0;
+            for(int i=st;i<raw.Length;i+=2) p[a++]=unchecked((byte)(raw[i]-0x97));
+            for(int i=st+1+2*((raw.Length-st-2)/2);i>=st+1;i-=2) p[a++]=unchecked((byte)(raw[i]-0x97));
+            var group=Group(p); if(group==null) continue;
+            if(chosen!=null) return; chosen=group;
+        }
+        if(chosen==null) return;
+        foreach(var entry in chosen) if(IsPlayer(entry.Entity)) players[Index(entry.Entity)].Samples.Add(new(time,entry.Points,entry.Speed));
+    }
+    private static Sample? Keyframe(byte[] raw,uint entity,double t)
+    {
+        var p=Translate(raw); int n=p.Length;
+        if(n>=16)
+        {
+            var q=new Position(BitConverter.ToSingle(p,n-16),BitConverter.ToSingle(p,n-12));
+            double dx=BitConverter.ToSingle(p,n-8),dz=BitConverter.ToSingle(p,n-4);
+            if(q.Valid&&q.X>50&&q.Z>50&&Math.Abs(dx*dx+dz*dz-1)<1e-6) return new(t,new[]{q},0);
+        }
+        var id=BitConverter.GetBytes(entity); int i=n-4;
+        while(i>=0&&!p.AsSpan(i,4).SequenceEqual(id)) i--;
+        if(i<9||i+8>=n||p[i-7]!=2||p[i-1]!=0) return null;
+        int count=BitConverter.ToUInt16(p,i-2); double speed=BitConverter.ToSingle(p,i+4);
+        if(count<2||count>64||count%2!=0||!double.IsFinite(speed)||speed<=0||speed>=3000) return null;
+        int at=i+8; var pts=Path(p,ref at,count/2);
+        return pts!=null&&at==n?new(t,pts,speed):null;
+    }
+    private static readonly (string Name,Position Point)[] Anchors = {
+        ("Blue Wolves",new(3813,6467)),("Blue Blue Buff",new(3894,7870)),("Blue Gromp",new(2178,8430)),
+        ("Red Blue Buff",new(11032,6991)),("Blue Red Buff",new(7765,4020)),("Red Red Buff",new(7102,10901)),
+        ("Red Gromp",new(12626,6434)),("Red Wolves",new(10980,8357)),("Blue Raptors",new(6969,5422)),
+        ("Red Raptors",new(7861,9575)),("Blue Krugs",new(8390,2675)),("Red Krugs",new(6449,12199)),("Dragon",new(9838,4398))
+    };
+    internal static Match Read(string file,PerformanceMatch expected,CancellationToken cancel)
+    {
+        using var stream=File.OpenRead(file); using var reader=new BinaryReader(stream,Encoding.UTF8,true);
+        Check(stream.Length>=275&&stream.Length<=256L*1024*1024,"Unsupported replay size.");
+        Check(reader.ReadBytes(6).SequenceEqual(new byte[]{82,73,79,84,2,0})&&reader.ReadBytes(8).SequenceEqual(Fingerprint),"This replay version is not supported yet.");
+        int length=reader.ReadByte(); Check(Encoding.ASCII.GetString(reader.ReadBytes(length))==Build,"This replay build is not supported yet.");
+        long start=stream.Position; stream.Position=stream.Length-4; int metaSize=reader.ReadInt32();
+        long end=stream.Length-4-metaSize-256; Check(metaSize>0&&metaSize<=4*1024*1024&&end>=start,"Invalid replay metadata.");
+        stream.Position=end+256;
+        using var metadata=JsonDocument.Parse(reader.ReadBytes(metaSize)); var root=metadata.RootElement;
+        using var statsDoc=JsonDocument.Parse(root.GetProperty("statsJson").GetString()??"[]");
+        var stats=statsDoc.RootElement.EnumerateArray().ToArray();
+        var result=new Match{Duration=Number(root,"gameLength")/1000.0};
+        Check(stats.Length==10&&result.Duration>0&&result.Duration<=10800,"Unsupported match format.");
+        Check(expected.Map==null||expected.Map==11,"Only Summoner's Rift is supported.");
+        Check(Math.Abs(expected.Seconds-result.Duration)<=15,"This replay does not match the selected game.");
+        result.Players=stats.Select(s=>new Player(Text(s,"SKIN"),Number(s,"TEAM"))).ToArray();
+        Check(result.Players.All(p=>p.Team is 100 or 200)&&result.Players.Count(p=>p.Team==100)==5,"Unsupported roster.");
+        Check(expected.Players.Count==10&&result.Players.All(p=>expected.Players.Count(q=>q.Team==p.Team&&NameKey(q.Champion)==NameKey(p.Champion))==1),"The champions in this replay do not match the selected game.");
+        var fileName=System.IO.Path.GetFileNameWithoutExtension(file).Replace('-','_');
+        Check(!fileName.StartsWith("EUW1_",StringComparison.OrdinalIgnoreCase)||string.Equals(fileName,expected.Id,StringComparison.OrdinalIgnoreCase),"The replay belongs to a different match.");
+        var creates=new Dictionary<uint,Creation>(); var placements=new Dictionary<uint,(int Owner,Clock At)>();
+        var positions=new Dictionary<(uint,Clock),Position>(); var snapshots=new Dictionary<uint,List<Sample>>();
+        var ends=new Dictionary<uint,List<double>>(); var keyPresence=new Dictionary<int,HashSet<uint>>(); var keyTimes=new Dictionary<int,double>();
+        var signals=new Dictionary<Clock,List<Signal>>(); var notes=new List<string>();
+        int yuumi=Array.FindIndex(result.Players,p=>NameKey(p.Champion)=="yuumi");
+        int chunks=0,blocks=0; long decoded=0;
+        stream.Position=start;
+        using var zstd=new Decompressor(); zstd.SetParameter(ZstdSharp.Unsafe.ZSTD_dParameter.ZSTD_d_windowLogMax,23);
+        while(stream.Position<end)
+        {
+            cancel.ThrowIfCancellationRequested();
+            Check(end-stream.Position>=18&&++chunks<=10000,"Invalid replay chunk.");
+            reader.ReadUInt32(); reader.ReadUInt32(); int kind=reader.ReadByte();
+            int raw=reader.ReadInt32(), compressed=reader.ReadInt32(); reader.ReadByte();
+            int stored=compressed==0?raw:compressed; decoded+=raw;
+            Check(raw>=0&&compressed>=0&&raw<=ChunkLimit&&stored<=ChunkLimit&&decoded<=256L*1024*1024&&stored<=end-stream.Position,"Invalid replay chunk size.");
+            var bytes=reader.ReadBytes(stored);
+            if(compressed!=0) { var dest=new byte[raw]; Check(zstd.Unwrap(bytes.AsSpan(),dest.AsSpan())==raw,"Invalid compressed replay chunk."); bytes=dest; }
+            if(kind!=1&&kind!=2) continue;
+            using var mem=new MemoryStream(bytes,false); using var r=new BinaryReader(mem);
+            double time=0; uint entity=0; int packet=0; (Clock At,int Owner,int Block)? lastOwner=null;
+            while(mem.Position<mem.Length)
+            {
+                if((++blocks&4095)==0) cancel.ThrowIfCancellationRequested();
+                Check(blocks<=4000000,"Replay block limit exceeded.");
+                int flag=r.ReadByte(); time=(flag&128)!=0?time+r.ReadByte()/1000.0:r.ReadSingle();
+                float extra=r.ReadSingle(); int size=(flag&16)!=0?r.ReadByte():r.ReadInt32();
+                if((flag&64)==0) packet=r.ReadUInt16();
+                entity=(flag&32)!=0?unchecked((uint)(entity+r.ReadSByte())):r.ReadUInt32();
+                Check(double.IsFinite(time)&&float.IsFinite(extra)&&size>=0&&size<=mem.Length-mem.Position,"Invalid replay packet.");
+                int channel=flag&15;
+                if(!(channel==1&&(packet is 187 or 1012 or 1143 or 338 or 1197||yuumi>=0&&packet is 758 or 1025 or 882)||kind==1&&channel==2&&packet==96))
+                { mem.Position+=size; continue; }
+                byte[] p=r.ReadBytes(size); var at=new Clock(chunks,time,extra);
+                if(channel==2) { Movement(p,time,result.Players); continue; }
+                if(packet==1012)
+                {
+                    if(kind==2&&IsPlayer(entity)) { if(Keyframe(p,entity,time) is {} sample) result.Players[Index(entity)].Samples.Add(sample); }
+                    if(FloatPosition(p) is {} q)
+                    {
+                        if(kind==1) positions.TryAdd((entity,at),q);
+                        else { if(!snapshots.TryGetValue(entity,out var list)) snapshots[entity]=list=new(); list.Add(new(time,new[]{q},0)); }
+                    }
+                }
+                else if(packet==187&&p.Length>0)
+                {
+                    if(kind==2&&(p[0]&4)!=0)
+                    {
+                        if(!keyPresence.TryGetValue(chunks,out var set)) keyPresence[chunks]=set=new();
+                        set.Add(entity); keyTimes.TryAdd(chunks,time);
+                    }
+                    else if(kind==1&&(p[0]&4)==0) creates.TryAdd(entity,new(at,entity,p));
+                }
+                else if(kind==1&&packet==1143&&IsPlayer(entity)&&size>=2&&size<=4) lastOwner=(at,Index(entity),blocks);
+                else if(kind==1&&packet==338&&size==3&&p[2]==238&&lastOwner is {} owner&&owner.At==at&&blocks-owner.Block<=32)
+                { placements.TryAdd(entity,(owner.Owner,at)); lastOwner=null; }
+                else if(kind==1&&packet==1197)
+                { if(!ends.TryGetValue(entity,out var list)) ends[entity]=list=new(); list.Add(time); }
+                else if(kind==1&&yuumi>=0&&IsPlayer(entity)&&packet is 758 or 1025 or 882)
+                { if(!signals.TryGetValue(at,out var list)) signals[at]=list=new(); list.Add(new(entity,packet,p)); }
+            }
+        }
+        foreach(var player in result.Players) player.Samples.Sort((a,b)=>a.Time.CompareTo(b.Time));
+        Check(result.Players.All(p=>p.Samples.Count>0),"No supported champion positions were found.");
+        bool wardCounts=Enumerable.Range(0,10).All(i=>placements.Values.Count(p=>p.Owner==i)==Number(stats[i],"WARD_PLACED"));
+        if(!wardCounts) notes.Add("Ward events could not be verified against match totals.");
+        else
+        {
+            foreach(var pair in placements)
+            {
+                uint e=pair.Key; var w=pair.Value;
+                if(!creates.TryGetValue(e,out var c)||c.At!=w.At||c.Bytes.Length<=21||!positions.TryGetValue((e,c.At),out var q)) continue;
+                double? finish=ends.TryGetValue(e,out var list)&&list.Count==1?list[0]:null;
+                if(finish<=w.At.Time) continue;
+                // Do not infer a live interval if the recorded keyframes contradict it.
+                if(keyPresence.Any(k=>k.Value.Contains(e)!=(w.At.Time<keyTimes[k.Key]&&(finish==null||finish>keyTimes[k.Key])))) continue;
+                string type=c.Bytes[21] switch {0x40 or 0x83=>"Control ward",0xda or 0x42 or 0x85=>"Trinket ward",0xf2 or 0x7d or 0x3a=>"Support ward",_=>"Unknown ward"};
+                result.Wards.Add(new(w.Owner,type,w.At.Time,finish,q,snapshots.GetValueOrDefault(e)?.OrderBy(s=>s.Time).ToArray()??Array.Empty<Sample>()));
+            }
+            if(result.Wards.Count!=placements.Count) notes.Add("Some ward positions or lifetimes are unavailable.");
+            for(int i=0;i<10;i++) if(result.Wards.Count(w=>w.Owner==i&&w.Type=="Control ward")!=Number(stats[i],"WARD_PLACED_DETECTOR"))
+            { for(int j=0;j<result.Wards.Count;j++) if(result.Wards[j].Owner==i&&result.Wards[j].Type=="Control ward") result.Wards[j]=result.Wards[j] with{Type="Unknown ward"}; }
+        }
+        foreach(var c in creates.Values)
+        {
+            bool alt=c.Bytes.AsSpan().IndexOf(AlternateCamp)>=0;
+            if(!alt&&c.Bytes.AsSpan().IndexOf(CampSignature)<0||!positions.TryGetValue((c.Entity,c.At),out var q)) continue;
+            var nearest=Anchors.OrderBy(a=>a.Point.Distance(q)).First();
+            if(nearest.Point.Distance(q)>=200) continue;
+            double? finish=ends.TryGetValue(c.Entity,out var list)&&list.Count==1?list[0]:null;
+            if(finish<=c.At.Time||alt&&(nearest.Name!="Red Blue Buff"||finish==null||Math.Abs(finish.Value-c.At.Time-300)>1)) continue;
+            if(keyPresence.Any(k=>k.Value.Contains(c.Entity)!=(c.At.Time<=keyTimes[k.Key]&&(finish==null||finish>keyTimes[k.Key])))) continue;
+            result.Camps.Add(new(nearest.Name,q,c.At.Time,finish));
+        }
+        if(yuumi>=0)
+        {
+            (double Start,int Host)? active=null;
+            foreach(var group in signals.OrderBy(k=>k.Key.Time))
+            {
+                uint y=First+(uint)yuumi; var at=group.Key;
+                var state=group.Value.FirstOrDefault(v=>v.Entity==y&&v.Packet==882&&v.Bytes.Length==1);
+                if(state==null) continue;
+                if(state.Bytes[0]==0xac)
+                {
+                    var hosts=group.Value.Where(v=>v.Entity!=y&&v.Packet==758&&v.Bytes.Length==13&&v.Bytes[0]==0x6a&&v.Bytes[1]==0x35&&v.Bytes.AsSpan(4).SequenceEqual(AttachTail)&&result.Players[Index(v.Entity)].Team==result.Players[yuumi].Team&&group.Value.Any(a=>a.Entity==v.Entity&&a.Packet==1025&&a.Bytes.Length==33)).ToArray();
+                    active=hosts.Length==1?(at.Time,Index(hosts[0].Entity)):null;
+                }
+                else if(state.Bytes[0]==0xa4&&active is {} link)
+                {
+                    var ending=group.Value.Where(v=>v.Entity!=y&&v.Packet==758&&v.Bytes.Length==1&&v.Bytes[0]==0x6b).ToArray();
+                    double until=at.Time;
+                    if(ending.Length!=1||Index(ending[0].Entity)!=link.Host)
+                    {
+                        var release=signals.Where(v=>v.Key.Time>at.Time-1&&v.Key.Time<at.Time&&v.Value.Any(a=>a.Entity==First+(uint)link.Host&&a.Packet==1025&&a.Bytes.Length==1&&a.Bytes[0]==0xf4)).Select(v=>v.Key.Time).ToArray();
+                        until=release.Length==1?release[0]:link.Start;
+                    }
+                    if(at.Time>link.Start) result.Attachments.Add(new(yuumi,link.Host,link.Start,at.Time,until));
+                    active=null;
+                }
+            }
+            if(active is {} last) notes.Add("The final Yuumi attachment is incomplete.");
+        }
+        result.Notice=string.Join(" ",notes);
+        return result;
+    }
+
+    internal static (Position Point,bool Uncertain)? At(Player player,double t)
+    {
+        var a=player.Samples; int lo=0,hi=a.Count;
+        while(lo<hi) { int m=lo+(hi-lo)/2; if(a[m].Time<=t)lo=m+1;else hi=m; }
+        if(lo==0) return null;
+        var u=a[lo-1]; double age=t-u.Time; var p=u.Point;
+        if(age<.025) return (p,false);
+        if(lo<a.Count)
+        {
+            var v=a[lo]; double dt=v.Time-u.Time, distance=p.Distance(v.Point);
+            if(dt>0&&dt<=45&&distance<=60&&u.Path.Length==1) return (p,false);
+            if(dt>0&&dt<=4&&distance<=Math.Min(1500,Math.Max(450,u.Speed*1.5+100))*dt+80)
+            {
+                double f=Math.Clamp(age/dt,0,1);
+                if(u.Path.Length>1&&u.Speed>0)
+                {
+                    var end=Along(u.Path,u.Speed*dt); var now=Along(u.Path,u.Speed*age);
+                    if(end.Distance(v.Point)<=100)
+                    { var q=new Position(now.X+f*(v.Point.X-end.X),now.Z+f*(v.Point.Z-end.Z)); if(q.Valid)return(q,false); }
+                }
+                return(p.Mix(v.Point,f),false);
+            }
+            // Longer paths are only interpolated if the next observation projects
+            // closely to the recorded path and implied speed is reasonable.
+            if(dt>0&&dt<=25&&u.Path.Length>1&&u.Speed>0)
+            {
+                double best=double.MaxValue,along=0,total=0; Position hit=p;
+                for(int i=1;i<u.Path.Length;i++)
+                {
+                    var x=u.Path[i-1];var y=u.Path[i]; double d=x.Distance(y); if(d<1e-6)continue;
+                    double f=Math.Clamp(((v.Point.X-x.X)*(y.X-x.X)+(v.Point.Z-x.Z)*(y.Z-x.Z))/(d*d),0,1);
+                    var q=x.Mix(y,f); double error=q.Distance(v.Point);
+                    if(error<best){best=error;along=total+d*f;hit=q;}total+=d;
+                }
+                if(best<=100&&along/dt>=u.Speed*.25&&along/dt<=Math.Min(1500,u.Speed*1.5+50))
+                { double f=Math.Clamp(age/dt,0,1);var q=Along(u.Path,along*f);var corrected=new Position(q.X+f*(v.Point.X-hit.X),q.Z+f*(v.Point.Z-hit.Z));if(corrected.Valid)return(corrected,false); }
+            }
+        }
+        if(t<=60&&u.Path.Length>1&&u.Speed>0)return(Along(u.Path,u.Speed*Math.Min(age,15)),true);
+        return(p,age>3);
+    }
+    private static Position Along(Position[] path,double remaining)
+    {
+        for(int i=1;i<path.Length;i++){double d=path[i-1].Distance(path[i]);if(d>0&&remaining<d)return path[i-1].Mix(path[i],remaining/d);remaining-=d;}
+        return path[^1];
+    }
+}

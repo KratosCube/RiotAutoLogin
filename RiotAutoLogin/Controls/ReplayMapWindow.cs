@@ -1,0 +1,357 @@
+using RiotAutoLogin.Models;
+using RiotAutoLogin.Services;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+namespace RiotAutoLogin.Controls;
+
+public partial class PerformanceView
+{
+    private void OpenReplayMap_Click(object sender,RoutedEventArgs e)
+    {
+        if(Matches.SelectedItem is not PerformanceMatch match)return;
+        var window=new ReplayMapWindow(match,_timeline);
+        if(Window.GetWindow(this) is {} owner) window.Owner=owner;
+        window.Show();
+    }
+}
+
+// The viewer owns its own time cursor; changing it does not change match-review
+// filters or download anything using the player's Riot API key.
+internal sealed class ReplayMapWindow : Window
+{
+    private readonly PerformanceMatch match;
+    private readonly MapSurface surface=new();
+    private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap}, detail=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock clock=new(){FontSize=24,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,MinWidth=76};
+    private readonly Slider time=new(){Minimum=0,Maximum=1,IsEnabled=false,VerticalAlignment=VerticalAlignment.Center};
+    private readonly Button open=new(){Content="Open replay"},play=new(){Content="▶ Play",IsEnabled=false};
+    private readonly ComboBox speed=new(){ItemsSource=new[]{"0.5×","1×","2×","5×","10×","20×"},SelectedIndex=1,Width=75};
+    private readonly ComboBox team=new(){ItemsSource=new[]{"Both teams","Blue team","Red team"},SelectedIndex=0,Width=115};
+    private readonly ComboBox wardType=new(){ItemsSource=new[]{"All wards","Trinket ward","Support ward","Control ward","Unknown ward"},SelectedIndex=0,Width=128};
+    private readonly ComboBox wardMode=new(){ItemsSource=new[]{"Active wards","Placed so far","All placements"},SelectedIndex=0,Width=130};
+    private readonly ComboBox player=new(){Width=140};
+    private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(33)};
+    private readonly Stopwatch elapsed=new();
+    private readonly CancellationTokenSource lifetime=new();
+    private readonly Brush muted=new SolidColorBrush(Color.FromRgb(157,174,190));
+    private bool closed;
+    private ReplayMapReader.Match? data;
+    private PerformanceTimeline? timeline;
+    private static readonly double[] Rates={.5,1,2,5,10,20};
+    internal ReplayMapWindow(PerformanceMatch match,PerformanceTimeline? timeline)
+    {
+        this.match=match;this.timeline=timeline;
+        Title="Replay map · "+match.Own.Champion;Width=1050;Height=830;MinWidth=740;MinHeight=590;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Background=new SolidColorBrush(Color.FromRgb(16,23,31));Foreground=Brushes.White;
+        var root=new DockPanel{Margin=new Thickness(20),LastChildFill=true};Content=root;
+        var header=new StackPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
+        header.Children.Add(new TextBlock{Text="Replay map",FontSize=25,FontWeight=FontWeights.SemiBold});
+        header.Children.Add(new TextBlock{Text="Explore positioning, vision and objectives throughout the match.",Foreground=muted,Margin=new Thickness(0,4,0,10),TextWrapping=TextWrapping.Wrap});
+        var actions=new WrapPanel();header.Children.Add(actions);
+        Add(actions,open);open.Click+=async (_,_)=>await ChooseReplay();
+        Add(actions,Button("Import timeline",async ()=>await ImportTimeline()));
+        Add(actions,Button("Change minimap",()=>{ChooseMap();return Task.CompletedTask;}));
+        status.Foreground=muted;status.Margin=new Thickness(0,8,0,0);status.Text="Choose the downloaded replay for this match.";header.Children.Add(status);
+        var bottom=new StackPanel{Margin=new Thickness(0,14,0,0)};DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
+        var controls=new DockPanel{LastChildFill=true};bottom.Children.Add(controls);
+        DockPanel.SetDock(play,Dock.Left);play.Margin=new Thickness(0,0,10,0);controls.Children.Add(play);
+        var back=Button("−30 s",()=>{time.Value=Math.Max(0,time.Value-30);return Task.CompletedTask;});DockPanel.SetDock(back,Dock.Left);controls.Children.Add(back);
+        var forward=Button("+30 s",()=>{time.Value=Math.Min(time.Maximum,time.Value+30);return Task.CompletedTask;});DockPanel.SetDock(forward,Dock.Left);controls.Children.Add(forward);
+        DockPanel.SetDock(clock,Dock.Right);clock.Margin=new Thickness(12,0,0,0);controls.Children.Add(clock);
+        DockPanel.SetDock(speed,Dock.Right);speed.Margin=new Thickness(8,0,0,0);controls.Children.Add(speed);controls.Children.Add(time);
+        var filters=new WrapPanel{Margin=new Thickness(0,10,0,0)};bottom.Children.Add(filters);
+        Toggle(filters,"Champions",true,v=>surface.ShowPlayers=v);
+        Toggle(filters,"Wards",true,v=>surface.ShowWards=v);
+        Toggle(filters,"Camps",true,v=>surface.ShowCamps=v);
+        Toggle(filters,"Buildings",true,v=>surface.ShowBuildings=v);
+        Toggle(filters,"Destroyed",false,v=>surface.ShowDestroyed=v);
+        Toggle(filters,"Movement trail",false,v=>surface.ShowTrail=v);
+        Toggle(filters,"Old positions",false,v=>surface.ShowOld=v);
+        var choices=new WrapPanel{Margin=new Thickness(0,8,0,0)};bottom.Children.Add(choices);
+        Add(choices,team);Add(choices,wardType);Add(choices,wardMode);Add(choices,player);
+        team.SelectionChanged+=(_,_)=>{surface.Team=team.SelectedIndex==1?100:team.SelectedIndex==2?200:0;surface.InvalidateVisual();};
+        wardType.SelectionChanged+=(_,_)=>{surface.WardType=wardType.SelectedIndex<=0?"":wardType.SelectedItem?.ToString()??"";surface.InvalidateVisual();};
+        wardMode.SelectionChanged+=(_,_)=>{surface.WardMode=wardMode.SelectedIndex;surface.InvalidateVisual();};
+        player.SelectionChanged+=(_,_)=>{surface.PlayerFilter=player.SelectedIndex-1;surface.InvalidateVisual();};
+        var layout=new Grid();layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(215)});
+        root.Children.Add(layout);layout.Children.Add(surface);
+        var sidebar=new Border{Background=new SolidColorBrush(Color.FromRgb(25,35,46)),CornerRadius=new CornerRadius(12),Padding=new Thickness(16),Margin=new Thickness(14,0,0,0)};
+        Grid.SetColumn(sidebar,1);layout.Children.Add(sidebar);
+        var side=new StackPanel();sidebar.Child=new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        side.Children.Add(new TextBlock{Text="Map details",FontSize=18,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,12)});
+        detail.Text="Select a champion, ward or objective to inspect it.";side.Children.Add(detail);
+        side.Children.Add(new TextBlock{Text="Vision",FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,24,0,8)});
+        Legend(side,"Trinket ward",Brushes.Gold);Legend(side,"Support ward",Brushes.MediumSeaGreen);Legend(side,"Control ward",Brushes.HotPink);
+        Legend(side,"Blue team",MapSurface.Blue);Legend(side,"Red team",MapSurface.Red);
+        side.Children.Add(new TextBlock{Text="Dimmed / dashed markers indicate uncertain positions or states. Camp countdowns show observed respawn intervals. Champion motion is reconstructed between observations.",Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,16,0,0)});
+        surface.Selected+=value=>detail.Text=value;
+        surface.SetEvents(timeline);
+        time.ValueChanged+=(_,_)=>{clock.Text=Format(time.Value);surface.Time=time.Value;surface.InvalidateVisual();};
+        clock.Text="00:00";
+        play.Click+=(_,_)=>{if(timer.IsEnabled)Pause();else{if(time.Value>=time.Maximum)time.Value=0;elapsed.Restart();timer.Start();play.Content="❚❚ Pause";}};
+        timer.Tick+=(_,_)=>{double dt=elapsed.Elapsed.TotalSeconds;elapsed.Restart();time.Value=Math.Min(time.Maximum,time.Value+dt*Rates[Math.Clamp(speed.SelectedIndex,0,Rates.Length-1)]);if(time.Value>=time.Maximum)Pause();};
+        Closed+=(_,_)=>{closed=true;lifetime.Cancel();Pause();};
+        Loaded+=async (_,_)=>{string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"League of Legends","Replays",match.Id.Replace('_','-')+".rofl");if(File.Exists(path))await LoadReplay(path);};
+    }
+    private static string Format(double t)=>$"{(int)t/60:00}:{(int)t%60:00}";
+    private void Pause(){timer.Stop();elapsed.Stop();play.Content="▶ Play";}
+    private void Add(Panel p,Control c){c.Margin=new Thickness(0,0,8,4);p.Children.Add(c);}
+    private Button Button(string text,Func<Task> run)
+    {
+        var b=new Button{Content=text,Padding=new Thickness(10,6,10,6),Margin=new Thickness(0,0,6,0)};
+        b.Click+=async (_,_)=>await run();return b;
+    }
+    private void Toggle(Panel p,string name,bool value,Action<bool> apply)
+    {
+        var c=new CheckBox{Content=name,IsChecked=value,Foreground=Foreground,Margin=new Thickness(0,0,12,4),VerticalContentAlignment=VerticalAlignment.Center};
+        c.Checked+=(_,_)=>{apply(true);surface.InvalidateVisual();};c.Unchecked+=(_,_)=>{apply(false);surface.InvalidateVisual();};p.Children.Add(c);
+    }
+    private static void Legend(Panel p,string name,Brush color)
+    {
+        var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,3,0,3)};
+        row.Children.Add(new System.Windows.Shapes.Ellipse{Width=10,Height=10,Fill=color,Margin=new Thickness(0,0,8,0)});
+        row.Children.Add(new TextBlock{Text=name});p.Children.Add(row);
+    }
+    private async Task ChooseReplay()
+    {
+        var dialog=new Microsoft.Win32.OpenFileDialog{Filter="League of Legends replay (*.rofl)|*.rofl",CheckFileExists=true};
+        if(dialog.ShowDialog(this)==true)await LoadReplay(dialog.FileName);
+    }
+    private async Task LoadReplay(string path)
+    {
+        Pause();open.IsEnabled=false;play.IsEnabled=false;time.IsEnabled=false;status.Text="Reading replay…";surface.Data=null;surface.InvalidateVisual();
+        try
+        {
+            var loaded=await Task.Run(()=>ReplayMapReader.Read(path,match,lifetime.Token),lifetime.Token);
+            if(closed)return;
+            data=loaded;surface.Data=loaded;time.Maximum=loaded.Duration;time.Value=0;time.IsEnabled=play.IsEnabled=true;
+            player.ItemsSource=new[]{"All players"}.Concat(loaded.Players.Select(p=>p.Champion)).ToArray();player.SelectedIndex=0;
+            status.Text="Replay loaded · "+loaded.Wards.Count+" wards · "+loaded.Camps.Select(c=>c.Name).Distinct().Count()+" observed camps. "+loaded.Notice;
+            surface.InvalidateVisual();
+            await LoadAssets(loaded);
+        }
+        catch(OperationCanceledException) when(closed){}
+        catch(Exception ex){if(!closed)status.Text=ex is InvalidDataException?ex.Message:"Could not read the replay. Check that the file is complete and supported.";}
+        finally{if(!closed)open.IsEnabled=true;}
+    }
+    private async Task LoadAssets(ReplayMapReader.Match loaded)
+    {
+        // Only fixed public cosmetic asset URLs; no match identifiers or API key.
+        async Task Assign(string key,Task<ImageSource?> task)
+        {
+            try{var img=await task;if(!closed&&ReferenceEquals(data,loaded)&&img!=null){surface.Images[key]=img;surface.InvalidateVisual();}}
+            catch(Exception){/* Icon fallback is intentionally visible. */}
+        }
+        async Task<ImageSource?> Asset(string url)=>await DataDragonService.DownloadImageAsync(url);
+        string prefix="https://raw.communitydragon.org/16.23/game/assets/";
+        if(surface.MapImage==null)
+        {
+            try
+            {
+                var image=await Asset(prefix+"maps/info/map11/2dlevelminimap_base_baron1.png");
+                if(!closed&&ReferenceEquals(data,loaded)&&surface.MapImage==null){surface.MapImage=image;surface.InvalidateVisual();}
+            }
+            catch(Exception){}
+        }
+        if(closed)return;
+        if(surface.MapImage==null)status.Text+=" Minimap unavailable — select a current map image.";
+        var tasks=loaded.Players.Select(p=>Assign(p.Champion,ChampionPortraitAssets.GetAsync(p.Champion))).ToList();
+        var icons=new Dictionary<string,(string Folder,string File)>{
+            ["Blue Buff"]=("sru_blue","sru_blue_circle.png"),["Red Buff"]=("sru_red","sru_red_circle.png"),
+            ["Gromp"]=("sru_gromp","gromp_circle.png"),["Wolves"]=("sru_murkwolf","murkwolf_circle.png"),
+            ["Raptors"]=("sru_razorbeak","razorbeak_circle.png"),["Krugs"]=("sru_krug","krug_circle.png"),
+            ["Dragon"]=("sru_dragon","dragon_circle.png")};
+        foreach(var item in icons)tasks.Add(Assign(item.Key,Asset(prefix+"characters/"+item.Value.Folder+"/hud/"+item.Value.File)));
+        await Task.WhenAll(tasks);
+    }
+    private void ChooseMap()
+    {
+        var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Minimap image (*.png;*.jpg)|*.png;*.jpg;*.jpeg",CheckFileExists=true};
+        if(dialog.ShowDialog(this)!=true)return;
+        try
+        {
+            if(new FileInfo(dialog.FileName).Length>12*1024*1024)throw new IOException();
+            using var f=File.OpenRead(dialog.FileName);var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=2048;image.StreamSource=f;image.EndInit();image.Freeze();
+            surface.MapImage=image;surface.InvalidateVisual();
+        }
+        catch(Exception){status.Text="Could not open that minimap image.";}
+    }
+    private async Task ImportTimeline()
+    {
+        var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Riot Match V5 timeline (*.json)|*.json",CheckFileExists=true};
+        if(dialog.ShowDialog(this)!=true)return;
+        try
+        {
+            var parsed=await Task.Run(()=>{
+                if(new FileInfo(dialog.FileName).Length>32*1024*1024)throw new InvalidDataException();
+                using var f=File.OpenRead(dialog.FileName);using var json=System.Text.Json.JsonDocument.Parse(f);
+                if(json.RootElement.GetProperty("metadata").GetProperty("matchId").GetString()!=match.Id)throw new InvalidDataException();
+                return PerformanceParser.Timeline(json.RootElement,match);
+            });
+            if(closed)return;timeline=parsed;surface.SetEvents(parsed);surface.InvalidateVisual();status.Text="Match timeline imported. Building and plate events are available.";
+        }
+        catch(Exception){if(!closed)status.Text="Could not import a valid timeline for this match.";}
+    }
+
+    private sealed class MapSurface : FrameworkElement
+    {
+        internal static readonly Brush Blue=new SolidColorBrush(Color.FromRgb(90,193,244)),Red=new SolidColorBrush(Color.FromRgb(242,125,133));
+        private static readonly Brush Dark=new SolidColorBrush(Color.FromRgb(12,21,29));
+        internal ReplayMapReader.Match? Data;
+        internal ImageSource? MapImage;
+        internal readonly Dictionary<string,ImageSource> Images=new();
+        internal double Time;
+        internal bool ShowPlayers=true,ShowWards=true,ShowCamps=true,ShowBuildings=true,ShowDestroyed,ShowTrail,ShowOld;
+        internal int Team,WardMode,PlayerFilter=-1;
+        internal string WardType="";
+        internal event Action<string>? Selected;
+        private readonly List<(Point Center,double Radius,string Text,int Player)> hits=new();
+        private int selectedPlayer=-1;
+        private readonly Dictionary<Building,List<ReviewEvent>> events=new();
+        private bool buildingEventsAvailable;
+        private sealed record Building(string Name,int Team,string Kind,string Tier,ReplayMapReader.Position Position);
+        private static readonly Building[] Buildings={
+            new("Top outer turret",100,"turret","OUTER_TURRET",new(981,10441)),new("Top inner turret",100,"turret","INNER_TURRET",new(1512,6699)),new("Top base turret",100,"turret","BASE_TURRET",new(1169,4287)),
+            new("Mid outer turret",100,"turret","OUTER_TURRET",new(5846,6396)),new("Mid inner turret",100,"turret","INNER_TURRET",new(5048,4812)),new("Mid base turret",100,"turret","BASE_TURRET",new(3651,3696)),
+            new("Bot outer turret",100,"turret","OUTER_TURRET",new(10504,1029)),new("Bot inner turret",100,"turret","INNER_TURRET",new(6919,1483)),new("Bot base turret",100,"turret","BASE_TURRET",new(4281,1253)),
+            new("Nexus turret",100,"turret","NEXUS_TURRET",new(1748,2270)),new("Nexus turret",100,"turret","NEXUS_TURRET",new(2177,1807)),
+            new("Top inhibitor",100,"inhibitor","",new(1173,3583)),new("Mid inhibitor",100,"inhibitor","",new(3211,3218)),new("Bot inhibitor",100,"inhibitor","",new(3468,1231)),new("Nexus",100,"nexus","",new(1551,1660)),
+            new("Top outer turret",200,"turret","OUTER_TURRET",new(4318,13875)),new("Top inner turret",200,"turret","INNER_TURRET",new(7943,13411)),new("Top base turret",200,"turret","BASE_TURRET",new(10481,13650)),
+            new("Mid outer turret",200,"turret","OUTER_TURRET",new(8955,8510)),new("Mid inner turret",200,"turret","INNER_TURRET",new(9767,10113)),new("Mid base turret",200,"turret","BASE_TURRET",new(11134,11207)),
+            new("Bot outer turret",200,"turret","OUTER_TURRET",new(13866,4505)),new("Bot inner turret",200,"turret","INNER_TURRET",new(13327,8226)),new("Bot base turret",200,"turret","BASE_TURRET",new(13624,10572)),
+            new("Nexus turret",200,"turret","NEXUS_TURRET",new(13052,12612)),new("Nexus turret",200,"turret","NEXUS_TURRET",new(12611,13084)),
+            new("Top inhibitor",200,"inhibitor","",new(11275,13657)),new("Mid inhibitor",200,"inhibitor","",new(11594,11670)),new("Bot inhibitor",200,"inhibitor","",new(13599,11320)),new("Nexus",200,"nexus","",new(13243,13235))
+        };
+        internal MapSurface(){ClipToBounds=true;Focusable=true;MouseLeftButtonDown+=(_,e)=>{var p=e.GetPosition(this);var hit=hits.LastOrDefault(h=>(h.Center-p).Length<=h.Radius+4);if(hit.Text!=null){selectedPlayer=hit.Player;Selected?.Invoke(hit.Text);InvalidateVisual();}};}
+        internal void SetEvents(PerformanceTimeline? timeline)
+        {
+            events.Clear();buildingEventsAvailable=false;
+            if(timeline==null)return;
+            var applicable=timeline.Plays.Where(p=>p.Kind is "BUILDING_KILL" or "TURRET_PLATE_DESTROYED").ToArray();
+            if(applicable.Length==0)return;
+            foreach(var e in applicable)
+            {
+                if(e.PositionX is not {} x||e.PositionZ is not {} z||e.BuildingTeam is not (100 or 200))continue;
+                string kind=e.Kind=="TURRET_PLATE_DESTROYED"||e.BuildingType=="TOWER_BUILDING"?"turret":e.BuildingType=="INHIBITOR_BUILDING"?"inhibitor":"";
+                var q=new ReplayMapReader.Position(x,z);
+                var candidates=Buildings.Where(b=>b.Team==e.BuildingTeam&&b.Kind==kind&&(string.IsNullOrEmpty(e.TowerType)||b.Tier==e.TowerType)).OrderBy(b=>b.Position.Distance(q)).ToArray();
+                if(candidates.Length==0||candidates[0].Position.Distance(q)>200||candidates.Length>1&&candidates[1].Position.Distance(q)-candidates[0].Position.Distance(q)<100)continue;
+                if(!events.TryGetValue(candidates[0],out var list))events[candidates[0]]=list=new();list.Add(e);
+            }
+            buildingEventsAvailable=events.Values.Sum(l=>l.Count)==applicable.Length;
+        }
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);hits.Clear();double size=Math.Min(ActualWidth,ActualHeight);if(size<20)return;
+            var rect=new Rect((ActualWidth-size)/2,(ActualHeight-size)/2,size,size);
+            dc.DrawRoundedRectangle(Dark,new Pen(Brushes.DimGray,1),rect,9,9);
+            dc.PushClip(new RectangleGeometry(rect,9,9));
+            if(MapImage!=null)dc.DrawImage(MapImage,rect);
+            else { for(int i=1;i<10;i++){double d=i*size/10;dc.DrawLine(new Pen(Brushes.DarkSlateGray,.6),new(rect.X+d,rect.Y),new(rect.X+d,rect.Bottom));dc.DrawLine(new Pen(Brushes.DarkSlateGray,.6),new(rect.X,rect.Y+d),new(rect.Right,rect.Y+d));} }
+            Point XY(ReplayMapReader.Position p)=>new(rect.X+size*(p.X+120)/14990,rect.Bottom-size*(p.Z+120)/15100);
+            if(Data==null){Label(dc,"Open a replay to begin",new(rect.X+size/2,rect.Y+size/2),16,Brushes.White);dc.Pop();return;}
+            var d=Data;
+            if(ShowBuildings)foreach(var b in Buildings)
+            {
+                if(Team!=0&&Team!=b.Team)continue;
+                var list=events.GetValueOrDefault(b)??new();
+                var past=list.Where(e=>EventTime(e)<=Time).ToArray();
+                var kill=past.LastOrDefault(e=>e.Kind=="BUILDING_KILL");
+                bool destroyed=kill!=null&&(b.Kind!="inhibitor"||Time<EventTime(kill)+300);
+                if(destroyed&&!ShowDestroyed)continue;
+                bool uncertain=!buildingEventsAvailable||b.Kind=="nexus"||kill!=null&&!destroyed;
+                int plates=past.Count(e=>e.Kind=="TURRET_PLATE_DESTROYED");
+                string state=destroyed?"Destroyed "+Format(EventTime(kill!)):uncertain?"State not confirmed":"Standing";
+                var p=XY(b.Position);var color=b.Team==100?Blue:Red;
+                dc.PushOpacity(destroyed?.35:uncertain?.72:1);
+                Icon(dc,p,b.Kind=="nexus"?12:9,color,null,b.Kind=="turret"?"T":b.Kind=="inhibitor"?"◆":"✦",uncertain);
+                if(plates>0&&!destroyed)Label(dc,"−"+plates,new(p.X,p.Y+14),9,Brushes.White);
+                dc.Pop();
+                hits.Add((p,11,(b.Team==100?"Blue":"Red")+" · "+b.Name+"\n"+state+(b.Kind=="turret"?"\nPlates destroyed: "+(buildingEventsAvailable||plates>0?plates.ToString():"Not recorded"):""),-1));
+            }
+            if(ShowCamps)foreach(var group in d.Camps.GroupBy(c=>c.Name))
+            {
+                var latest=group.Where(c=>c.Start<=Time).OrderBy(c=>c.Start).LastOrDefault();
+                var camp=latest??group.First();bool waiting=latest!=null&&(latest.End==null||Time<latest.End);
+                var p=XY(camp.Point);string key=CampKey(camp.Name);
+                string countdown=waiting?(camp.End.HasValue?Format(Math.Max(0,camp.End.Value-Time)):"…"):"";
+                var color=waiting?Brushes.Gold:Brushes.LightGray;
+                dc.PushOpacity(waiting?1:.72);
+                Icon(dc,p,11,color,waiting?null:Images.GetValueOrDefault(key),waiting?"⌛":key switch{"Blue Buff"=>"◆","Red Buff"=>"♦","Dragon"=>"D","Gromp"=>"G","Wolves"=>"W","Raptors"=>"R",_=>"K"},!waiting);
+                if(waiting)Label(dc,countdown,new(p.X,p.Y+16),10,Brushes.Gold);
+                dc.Pop();hits.Add((p,13,camp.Name+"\n"+(waiting?"Respawning · "+countdown:"Monster state not confirmed")+(camp.End.HasValue&&waiting?"\nRecorded respawn: "+Format(camp.End.Value):""),-1));
+            }
+            if(ShowWards)foreach(var w in d.Wards)
+            {
+                var owner=d.Players[w.Owner];
+                if(Team!=0&&Team!=owner.Team||PlayerFilter>=0&&PlayerFilter!=w.Owner||WardType.Length>0&&WardType!=w.Type)continue;
+                if(WardMode!=2&&w.Start>Time||WardMode==0&&w.End.HasValue&&w.End.Value<=Time)continue;
+                var q=WardMode==0?w.Snapshots.LastOrDefault(s=>s.Time<=Time)?.Point??w.Point:w.Point;var p=XY(q);
+                Brush color=w.Type switch{"Control ward"=>Brushes.HotPink,"Support ward"=>Brushes.MediumSeaGreen,"Trinket ward"=>Brushes.Gold,_=>Brushes.LightGray};
+                Icon(dc,p,7,owner.Team==100?Blue:Red,null,"",!w.End.HasValue);
+                dc.DrawEllipse(color,null,p,3.8,2.4);dc.DrawEllipse(Dark,null,p,1.3,1.3);
+                hits.Add((p,8,w.Type+" · "+owner.Champion+"\nPlaced "+Format(w.Start)+"\n"+(w.End.HasValue?"Ended "+Format(w.End.Value):"End not recorded"),-1));
+            }
+            if(ShowPlayers)
+            {
+                // Render attached Yuumi last; a small visual offset prevents overlapping portraits.
+                var links=d.Attachments.Where(a=>a.Start<=Time&&Time<a.End).ToDictionary(a=>a.Player,a=>a);
+                for(int pass=0;pass<2;pass++)for(int i=0;i<d.Players.Length;i++)
+                {
+                    var player=d.Players[i];if(Team!=0&&player.Team!=Team)continue;
+                    bool attached=links.TryGetValue(i,out var link)&&Time<link.HostUntil;
+                    if(attached!=(pass==1))continue;
+                    var state=ReplayMapReader.At(attached?d.Players[link!.Host]:player,Time);
+                    if(state==null)continue;var q=state.Value.Point;
+                    bool uncertain=state.Value.Uncertain||links.ContainsKey(i)&&!attached;
+                    var last=Last(player.Samples,Time);
+                    if(Time>60&&!ShowOld&&uncertain&&!attached&&player.Champion!="Yuumi"&&last!=null&&Time-last.Time>8)continue;
+                    if(ShowTrail&&selectedPlayer==i&&!attached)
+                    {
+                        ReplayMapReader.Sample? prev=null;
+                        foreach(var sample in player.Samples.Where(s=>s.Time>=Time-15&&s.Time<=Time))
+                        {if(prev!=null&&sample.Time-prev.Time<=4&&prev.Point.Distance(sample.Point)<900)dc.DrawLine(new Pen(player.Team==100?Blue:Red,1.5),XY(prev.Point),XY(sample.Point));prev=sample;}
+                    }
+                    var p=XY(q);if(attached){p.Offset(15,-13);}
+                    var color=player.Team==100?Blue:Red;dc.PushOpacity(uncertain?.55:1);
+                    Icon(dc,p,attached?10:selectedPlayer==i?15:13,color,Images.GetValueOrDefault(player.Champion),player.Champion.Length>2?player.Champion[..2]:player.Champion,uncertain);
+                    dc.Pop();hits.Add((p,14,player.Champion+"\n"+(player.Team==100?"Blue team":"Red team")+(attached?"\nAttached to "+d.Players[link!.Host].Champion:"")+(uncertain?"\nPosition uncertain":"\nReconstructed position"),i));
+                }
+            }
+            dc.Pop();
+        }
+        private static ReplayMapReader.Sample? Last(List<ReplayMapReader.Sample> samples,double t)
+        {
+            int lo=0,hi=samples.Count;while(lo<hi){int m=(lo+hi)/2;if(samples[m].Time<=t)lo=m+1;else hi=m;}return lo==0?null:samples[lo-1];
+        }
+        private static double EventTime(ReviewEvent e)=>e.TimestampMs.HasValue?e.TimestampMs.Value/1000.0:e.Seconds;
+        private static string CampKey(string name)=>name.EndsWith("Blue Buff")?"Blue Buff":name.EndsWith("Red Buff")?"Red Buff":name.Split(' ').Last();
+        private void Icon(DrawingContext dc,Point p,double r,Brush border,ImageSource? image,string glyph,bool dashed)
+        {
+            dc.DrawEllipse(Dark,null,p,r+1,r+1);
+            if(image!=null){dc.PushClip(new EllipseGeometry(p,r-1,r-1));dc.DrawImage(image,new Rect(p.X-r+1,p.Y-r+1,2*r-2,2*r-2));dc.Pop();}
+            else if(glyph.Length>0)Label(dc,glyph,p,r*.95,Brushes.White);
+            var pen=new Pen(border,1.7);if(dashed)pen.DashStyle=DashStyles.Dash;dc.DrawEllipse(null,pen,p,r,r);
+        }
+        private void Label(DrawingContext dc,string text,Point center,double size,Brush brush)
+        {
+            var f=new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI Semibold"),size,brush,VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            dc.DrawText(f,new Point(center.X-f.Width/2,center.Y-f.Height/2));
+        }
+    }
+}

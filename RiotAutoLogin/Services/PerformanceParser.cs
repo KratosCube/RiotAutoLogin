@@ -105,6 +105,13 @@ internal static class PerformanceParser
                             Detail = type switch { "ELITE_MONSTER_KILL" => Text(e, "monsterType") + " " + Text(e, "monsterSubType"),
                                 "BUILDING_KILL" => Text(e, "laneType") + " " + Text(e, "buildingType"),
                                 "TURRET_PLATE_DESTROYED" => Text(e, "laneType") + " turret plate", "WARD_KILL" or "WARD_PLACED" => Text(e, "wardType"), _ => "" } };
+                        play.TimestampMs = at;
+                        play.BuildingTeam = Optional(e, "teamId");
+                        play.BuildingType = Text(e, "buildingType");
+                        play.TowerType = Text(e, "towerType");
+                        play.LaneType = Text(e, "laneType");
+                        if (e.TryGetProperty("position", out var mapPosition))
+                        { play.PositionX = Optional(mapPosition, "x"); play.PositionZ = Optional(mapPosition, "y"); }
                         if (e.TryGetProperty("assistingParticipantIds", out var assists) && assists.ValueKind == JsonValueKind.Array)
                             play.Assists = assists.EnumerateArray().Where(v => v.TryGetInt32(out _)).Select(v => v.GetInt32()).Distinct().ToList();
                         result.Plays.Add(play);
