@@ -77,7 +77,34 @@ namespace RiotAutoLogin
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+            // Screen.WorkingArea is in physical pixels; WPF sizes are DIPs.
+            // Keep the first window inside the current monitor even at high DPI.
+            var work = Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle).WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            MinWidth = Math.Min(MinWidth, work.Width / dpi.DpiScaleX);
+            MinHeight = Math.Min(MinHeight, work.Height / dpi.DpiScaleY);
+            Width = Math.Min(Width, work.Width / dpi.DpiScaleX);
+            Height = Math.Min(Height, work.Height / dpi.DpiScaleY);
             InitializeHotkeyService();
+        }
+
+        protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+        {
+            base.OnRenderSizeChanged(sizeInfo);
+            if (mainTabs != null)
+            {
+                var placement = ActualWidth < 1100 ? Dock.Top : Dock.Left;
+                if (mainTabs.TabStripPlacement != placement)
+                {
+                    mainTabs.TabStripPlacement = placement;
+                    bool compact = placement == Dock.Top;
+                    AppHeader.Padding = compact ? new Thickness(12, 8, 12, 8) : new Thickness(18, 14, 18, 14);
+                    AppHeader.Margin = compact ? new Thickness(12, 12, 12, 0) : new Thickness(16, 16, 16, 0);
+                    HeaderLogo.Width = HeaderLogo.Height = compact ? 34 : 42;
+                    txtAppName.FontSize = compact ? 20 : 21;
+                    mainTabs.Margin = compact ? new Thickness(12, 8, 12, 12) : new Thickness(16, 14, 16, 16);
+                }
+            }
         }
             
         private void RefreshUI()
@@ -783,6 +810,12 @@ namespace RiotAutoLogin
 
         private void TabControl_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (e.Source == mainTabs && mainTabs.SelectedItem == PerformanceTab)
+            {
+                if (performanceHost.Content is Controls.PerformanceView view) view.RefreshAccounts();
+                else performanceHost.Content = new Controls.PerformanceView(() => _accounts.ToArray(), _lifetimeCts.Token);
+                return;
+            }
             if (SettingsTab == null || e.Source != mainTabs || mainTabs.SelectedItem != SettingsTab)
                 return;
 
@@ -1930,12 +1963,25 @@ namespace RiotAutoLogin
                 e.Handled = true; // Disallow input
             }
         }
+        private void btnMaximize_Click(object sender, RoutedEventArgs e) => ToggleWindowSize();
+        private void ToggleWindowSize() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
         private void DragHeader_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             try
             {
-                if (e.ButtonState == MouseButtonState.Pressed)
+                if (e.ClickCount == 2) { ToggleWindowSize(); e.Handled = true; }
+                else if (e.ButtonState == MouseButtonState.Pressed)
                 {
+                    if (WindowState == WindowState.Maximized)
+                    {
+                        double fraction = e.GetPosition(this).X / ActualWidth;
+                        var screen = PointToScreen(e.GetPosition(this));
+                        var transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+                        var point = transform.Transform(screen);
+                        WindowState = WindowState.Normal;
+                        Left = point.X - RestoreBounds.Width * fraction; Top = point.Y - 36;
+                    }
                     DragMove();
                 }
             }

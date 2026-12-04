@@ -70,6 +70,12 @@ internal static class Program
             System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
             return;
         }
+        if (args.Length == 1 && args[0] == "--dev-profile-copy")
+        {
+            VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+            var copyApp = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown }; copyApp.InitializeComponent();
+            PreviewAccountCopyUiChecks.Run(); return;
+        }
         if (PreviewSwitchChecks.RunTarget()) return;
         if (StartupWatcherChecks.RunTargetStub()) return;
         ProcessSwitchChecks.RunAsync().GetAwaiter().GetResult();
@@ -88,6 +94,10 @@ internal static class Program
             if (!CanRegisterQuickLogin(shortcut))
                 throw new Exception("The configured Quick Login shortcut was already in use before the test.");
             new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
+            // Existing dense fixtures retain their 1120×760 reference size.
+            // PerformanceUiChecks separately exercises the smaller native shell
+            // and DPI-aware render roots at multiple content widths.
+            window.MinWidth = 1120; window.MinHeight = 760;
             if (CanRegisterQuickLogin(shortcut))
                 throw new Exception("Quick Login was unavailable when the main window handle was created.");
             Console.WriteLine("Windows registered the configured Quick Login shortcut before the first layout.");
@@ -265,6 +275,7 @@ internal static class Program
             if (!ReferenceEquals(alertsHost.Content, alerts))
                 throw new Exception("Reopening Settings recreated its alert controls.");
             Console.WriteLine("The main window reopened and Settings reused its controls.");
+            PerformanceUiChecks.Run(window, tabs);
             tabs.SelectedItem = window.FindName("SettingsTab");
             ((System.Windows.Controls.ListBox)window.FindName("settingsNav")).SelectedIndex = 5;
             window.UpdateLayout();
@@ -273,6 +284,8 @@ internal static class Program
             if (!previewButton.IsVisible || !previewButton.IsEnabled || ((TextBlock)window.FindName("txtPreviewHint")).Text.Length == 0 ||
                 ((System.Windows.Controls.CheckBox)window.FindName("chkCopyPreviewProfile")).IsChecked != true)
                 throw new Exception("The opt-in developer preview controls are missing.");
+            if (!BuildChannel.IsDevelopment && ((System.Windows.Controls.Button)window.FindName("btnCopyStableAccounts")).Visibility != Visibility.Collapsed)
+                throw new Exception("Stable builds must not expose dev account importing.");
             AccountGridChecks.Capture(window, "preview-switch-settings-preview.png");
             CheckAvatarThumbnail();
         }

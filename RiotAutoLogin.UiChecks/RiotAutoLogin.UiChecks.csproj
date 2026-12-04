@@ -8,6 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Fixtures/Artwork/*.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures/Portraits/*.png" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../RiotAutoLogin/RiotAutoLogin.csproj" />
   </ItemGroup>
 </Project>

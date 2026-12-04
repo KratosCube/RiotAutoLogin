@@ -16,10 +16,39 @@ public partial class MainWindow
         bool dev = BuildChannel.IsDevelopment;
         btnSwitchPreview.Content = dev ? "Update developer preview" : "Download and switch to dev";
         chkCopyPreviewProfile.Visibility = dev ? Visibility.Collapsed : Visibility.Visible;
+        btnCopyStableAccounts.Visibility = dev ? Visibility.Visible : Visibility.Collapsed;
         btnReturnStable.Visibility = dev ? Visibility.Visible : Visibility.Collapsed;
-        txtPreviewHint.Text = dev ? "Developer profile. Return to the stable app at any time; its installation and data are separate."
+        txtPreviewHint.Text = dev ? "Separate developer copy. Copy from stable adds missing accounts and an API key only if dev has none. Existing dev credentials are kept; changes here do not sync back to stable."
             : "Try the analytics redesign. The dev app is installed separately. Existing developer data is kept; switching closes this app before opening the other build.";
         if (PreviewService.TakeFailure() is { } failure) txtPreviewStatus.Text = "The previous switch failed: " + failure;
+    }
+    private void btnCopyStableAccounts_Click(object sender, RoutedEventArgs e)
+    {
+        if (!BuildChannel.IsDevelopment || _previewSwitch != null) return;
+        CopyStableAccounts(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RiotClientAutoLogin"));
+    }
+    internal void CopyStableAccounts(string stableDirectory)
+    {
+        if (!BuildChannel.IsDevelopment) { txtPreviewStatus.Text = "Copying stable accounts is available in the developer app."; return; }
+        if (!AccountService.CanSave || _isLoginInProgress)
+        { txtPreviewStatus.Text = "Finish signing in or reload/repair dev accounts before copying. No accounts were changed."; return; }
+        try
+        {
+            var result = PreviewAccountCopy.CopyMissing(stableDirectory, AccountService.DataDirectory);
+            if (result.Added > 0)
+            {
+                LoadAccounts(); RefreshAccountLists(); UpdateTotalGameStats();
+                if (!AccountService.CanSave) { txtPreviewStatus.Text = "The dev copy could not be loaded. Check the account recovery notice. Stable files were not changed."; return; }
+                if (performanceHost.Content is Controls.PerformanceView view) view.RefreshAccounts();
+            }
+            if (result.ApiKeyCopied) ShowSavedApiKeyStatus();
+            txtPreviewStatus.Text = $"Copied {result.Added} account(s); skipped {result.Kept} duplicate(s). Existing dev accounts and stable files were kept." +
+                (result.BackupPath != null ? " A backup of the previous dev account file is saved in the dev data folder." : "") +
+                (result.ApiKeyCopied ? " Copied the missing dev API key." : "") +
+                (result.ApiKeyError != null ? " " + result.ApiKeyError : "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or NotSupportedException)
+        { txtPreviewStatus.Text = "Accounts could not be copied. Stable files were not changed. " + ex.Message; }
     }
     private async void btnSwitchPreview_Click(object sender, RoutedEventArgs e)
     {
@@ -63,7 +92,7 @@ public partial class MainWindow
     private void btnCancelPreview_Click(object sender, RoutedEventArgs e) => _previewSwitch?.Cancel();
     private void SetPreviewBusy(bool busy)
     {
-        btnSwitchPreview.IsEnabled = btnReturnStable.IsEnabled = chkCopyPreviewProfile.IsEnabled = !busy;
+        btnSwitchPreview.IsEnabled = btnReturnStable.IsEnabled = btnCopyStableAccounts.IsEnabled = chkCopyPreviewProfile.IsEnabled = !busy;
         btnCancelPreview.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
     private async Task SwitchBuildAsync(string target, CancellationToken token)

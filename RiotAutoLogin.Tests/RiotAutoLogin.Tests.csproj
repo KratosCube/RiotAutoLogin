@@ -6,9 +6,21 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../RiotAutoLogin/Models/VisionReview.cs" Link="VisionReview.cs" />
+    <Compile Include="../RiotAutoLogin/Models/PurchaseHistory.cs" Link="PurchaseHistory.cs" />
+    <Compile Include="../RiotAutoLogin/Models/ContextAnalysis.cs" Link="ContextAnalysis.cs" />
+    <Compile Include="../RiotAutoLogin/Models/GameplayReview.cs" Link="GameplayReview.cs" />
+    <Compile Include="../RiotAutoLogin/Models/MatchReview.cs" Link="MatchReview.cs" />
+    <Compile Include="../RiotAutoLogin/Models/ChartScale.cs" Link="ChartScale.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReliableUpdateManager.cs" Link="ReliableUpdateManager.cs" />
+    <Compile Include="../RiotAutoLogin/Services/PreviewAccountCopy.cs" Link="PreviewAccountCopy.cs" />
     <Compile Include="../RiotAutoLogin/Services/PreviewPackage.cs" Link="PreviewPackage.cs" />
     <Compile Include="../RiotAutoLogin/Services/PreviewHandoff.cs" Link="PreviewHandoff.cs" />
+    <Compile Include="../RiotAutoLogin/Models/PerformanceSelection.cs" Link="PerformanceSelection.cs" />
+    <Compile Include="../RiotAutoLogin/Models/PerformanceData.cs" Link="PerformanceData.cs" />
+    <Compile Include="../RiotAutoLogin/Services/PerformanceParser.cs" Link="PerformanceParser.cs" />
+    <Compile Include="../RiotAutoLogin/Services/PerformanceService.cs" Link="PerformanceService.cs" />
+    <Compile Include="../RiotAutoLogin/Services/RiotApiStorage.cs" Link="RiotApiStorage.cs" />
     <Compile Include="../RiotAutoLogin/Services/AccountStore.cs" Link="AccountStore.cs" />
     <Compile Include="../RiotAutoLogin/Services/ApiKeyManager.cs" Link="ApiKeyManager.cs" />
     <Compile Include="../RiotAutoLogin/Services/AutoPickService.cs" Link="AutoPickService.cs" />

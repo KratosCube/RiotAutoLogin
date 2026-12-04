@@ -68,26 +68,23 @@ internal static class PreviewPackage
         if (File.ReadAllText(Path.Combine(destination, "BUILD.txt")).Trim() != source) throw new InvalidDataException("The preview source does not match the release.");
     }
 
-    // Seed only a wholly new profile. Never merge credentials into or overwrite an existing dev profile.
+    // Stage a new profile atomically; an existing folder may already contain only dev settings.
+    // Existing accounts/keys win; explicit copying only adds missing identities.
     internal static bool SeedProfile(string stable, string dev)
     {
-        if (Directory.Exists(dev)) return false;
+        PreviewAccountCopy.VerifyDirectories(stable, dev);
+        if (Directory.Exists(dev))
+        {
+            var copied = PreviewAccountCopy.CopyMissing(stable, dev);
+            if (copied.ApiKeyError != null) throw new IOException(copied.ApiKeyError);
+            return copied.Added > 0 || copied.ApiKeyCopied;
+        }
         string temp = dev + ".seed-" + Guid.NewGuid().ToString("N");
         try
         {
-            Directory.CreateDirectory(temp); int copied = 0;
-            foreach (string name in new[] { "accounts.json", "apikey.txt" })
-            {
-                string path = Path.Combine(stable, name);
-                if (!File.Exists(path)) continue;
-                if (name == "accounts.json")
-                {
-                    using var json = JsonDocument.Parse(File.ReadAllText(path));
-                    if (json.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("The stable account file is invalid. No dev profile was created.");
-                }
-                File.Copy(path, Path.Combine(temp, name)); copied++;
-            }
-            if (copied == 0) return false;
+            var copied = PreviewAccountCopy.CopyMissing(stable, temp);
+            if (copied.ApiKeyError != null) throw new IOException(copied.ApiKeyError);
+            if (copied.Added == 0 && !copied.ApiKeyCopied) return false;
             try { Directory.Move(temp, dev); }
             catch (IOException) when (Directory.Exists(dev)) { return false; }
             return true;

@@ -61,7 +61,7 @@ internal static class PreviewChecks
         string duplicate = Zip("duplicate", z => { Core(z); Entry(z, "RIOTAUTOLOGIN.EXE", "bad"); }); Reject(duplicate, Path.Combine(directory, "duplicate"));
         string link = Zip("link", z => { Core(z); var entry = z.CreateEntry("escape.dll"); entry.ExternalAttributes = unchecked((int)0xA1FF0000); }); Reject(link, Path.Combine(directory, "symlink"));
         string stable = Path.Combine(directory, "stable-profile"), dev = Path.Combine(directory, "dev-profile"); Directory.CreateDirectory(stable);
-        File.WriteAllText(Path.Combine(stable, "accounts.json"), "[{\"EncryptedPassword\":\"protected\"}]");
+        File.WriteAllText(Path.Combine(stable, "accounts.json"), "[{\"AccountName\":\"fixture-login\",\"EncryptedPassword\":\"protected\"}]");
         File.WriteAllText(Path.Combine(stable, "apikey.txt"), "fixture-key"); File.WriteAllText(Path.Combine(stable, "hotkey_settings.json"), "automation");
         Check(PreviewPackage.SeedProfile(stable, dev), "A new developer profile must be seeded when requested.");
         Check(File.ReadAllText(Path.Combine(dev, "apikey.txt")) == "fixture-key" && File.ReadAllText(Path.Combine(dev, "accounts.json")).Contains("protected") && !File.Exists(Path.Combine(dev, "hotkey_settings.json")), "Seeding must copy credentials intact but exclude automation preferences.");

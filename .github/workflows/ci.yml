@@ -75,6 +75,11 @@ jobs:
           git rev-parse HEAD | Set-Content build/dev/BUILD.txt
           Compress-Archive build/dev/* build/RiotAutoLogin-Developer.zip
           dotnet run --project RiotAutoLogin.Tests/RiotAutoLogin.Tests.csproj -c Release -- --preview-archive build/RiotAutoLogin-Developer.zip (git rev-parse HEAD)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build RiotAutoLogin.UiChecks/RiotAutoLogin.UiChecks.csproj -c Release /p:DeveloperBuild=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet RiotAutoLogin.UiChecks/bin/Release/net8.0-windows/RiotAutoLogin.UiChecks.dll --dev-profile-copy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Restore packaging tool
         run: dotnet tool restore
@@ -136,6 +141,9 @@ jobs:
             build/update-dialog-preview.png
             build/settings-*-preview.png
             build/preview-switch-*-preview.png
+            build/performance-*-preview.png
+            build/polish-*.png
+            build/performance-*-benchmark.json
             build/remote-*-preview.png
           if-no-files-found: ignore
           retention-days: 7

@@ -17,7 +17,7 @@ namespace RiotAutoLogin
             {
                 System.IO.File.WriteAllText("build-channel.json", System.Text.Json.JsonSerializer.Serialize(new
                 {
-                    development = BuildChannel.IsDevelopment, dataDirectory = BuildChannel.DataDirectoryName,
+                    analytics = true, development = BuildChannel.IsDevelopment, dataDirectory = BuildChannel.DataDirectoryName,
                     startupSuffix = BuildChannel.StartupSuffix
                 }));
                 return;
