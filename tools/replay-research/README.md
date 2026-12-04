@@ -16,6 +16,14 @@ uninterpreted prefix. Build validation, mode selection, identity masks and team
 labels remain the caller's responsibility. The module deliberately contains no
 patch-specific mode bits, numeric tables or semantic profile.
 
+`selector_record.py` decodes caller-defined selector headers and following scalar
+fields. A choice can carry an inline constant (consuming no body bytes), a
+substituted UInt8 or a canonical VarUInt32. Scalar order is explicit and can
+differ from selector bit order. Unknown choices or symbols return no result;
+truncated, overlapping and trailing fields are rejected. Reserved header bits
+remain opaque. This is a bounded parsing primitive, with synthetic fixtures only;
+callers must independently establish the build and every field interpretation.
+
 Standalone research tools, separate from the C#/WPF application. They read saved
 ROFL2 files, never run the client, and make no network or Riot API requests.
 Python 3.11+ is required. Only compressed chunks need `zstandard`.
