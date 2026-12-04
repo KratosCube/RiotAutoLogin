@@ -1,5 +1,7 @@
 # Replay-based ward maps: feasibility checkpoint
 
+> **Historical checkpoint (superseded):** This document describes the earlier feasibility stage. See [the full decoding handoff](replay-decoding-handoff.md) and [native map integration](native-replay-map.md) for the later V11 research and native implementation. Statements below about missing coordinate/lifetime decoding apply to the historical stage only.
+
 Status: investigated on 2026-12-04; no replay importer or active-ward map is shipped.
 
 ## Available sources

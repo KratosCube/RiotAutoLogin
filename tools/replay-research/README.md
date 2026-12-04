@@ -1,5 +1,7 @@
 # Offline replay research
 
+> **Scope update:** These standalone tools are historical transport/sequence tools, not the current native semantic decoder. See [the ROFL2 protocol atlas](../../docs/replay-decoding-handoff.md) for the later coordinate, movement, lifecycle and attachment decoding, and [the native reader](../../RiotAutoLogin/Services/ReplayMapReader.cs). The limitations below apply to these Python tools, not all current research.
+
 Standalone research tools, separate from the C#/WPF application. They read saved
 ROFL2 files, never run the client, and make no network or Riot API requests.
 Python 3.11+ is required. Only compressed chunks need `zstandard`.

@@ -1,0 +1,202 @@
+# ROFL2 decoding — research handoff and protocol atlas
+
+Updated 2026-12-04. **Start here when continuing replay research.** This supersedes the older feasibility checkpoint, not the underlying historical evidence. The goal is offline post-match spatial analytics in RiotAutoLogin (C#/WPF). Never launch or modify the game client, obtain live hidden information, or send replay bytes/account data to a service. A League EXE is not needed for this profile.
+
+## 1. Repository and evidence status
+
+- Developer branch: `codex/performance-dashboard`. Initial native map integration: `014dc0bc83f0b4643d402cfae0fbc87d15b7086d`.
+- Runtime source: [ReplayMapReader.cs](../RiotAutoLogin/Services/ReplayMapReader.cs) (build-bound transport, numeric codec, positions, ward/camp candidates, attachment, interpolation); [ReplayMapWindow.cs](../RiotAutoLogin/Controls/ReplayMapWindow.cs) (WPF presentation); [native map guide](native-replay-map.md).
+- Older reusable parser work: branch [codex/replay-codec-research at dc2a7fd](https://github.com/KratosCube/RiotAutoLogin/tree/dc2a7fd3b688771e639622d0cfbb79f0e7c83e7f/tools/replay-research), including rofl_transport.py, ward_research.py, byte_codec.py, record_tail.py, selector_record.py and synthetic tests. The dev branch's older Python transport toolkit is NOT the complete current decoder. Do not confuse these branches.
+- This atlas records the offline Python prototype research (V1–V11), not evidence that the C# port produces identical results. All measurements below are historical prototype validation from two local inputs. Native parity and actual Windows UI need separate testing. The original source replays, match-specific exports, raw packet dumps, user/account identities, private timeline JSON, and EXE are deliberately not committed. The archived Python checkpoints were local and their paths are not portable. The build-level rules and tables needed to continue are documented here and in the native source.
+
+### Scope
+
+Both inputs: ROFL format 2, full client build `16.23.841.8428`, protocol fingerprint `8bbfcd5af2bc92db`. Sample A: 15,756,467 bytes, 1714.841 s, 1,066,862 game blocks. Sample B: 15,463,112 bytes, approximately 1472 s, 1,182,239 game blocks. Use local samples only; no match identifiers required for this documentation. A future sample must be checked for full build and fingerprint, not just major patch. The EXE inspected at an earlier stage appeared packed (high entropy, no obvious PKT_* registrations); it was never executed or emulated. No Riot API or EXE was used for the numerical decoding results.
+
+**Evidence vocabulary:** measured = directly decoded from observed packet; candidate = constrained semantic association supported by counts/other families; reconstructed = estimated intermediate position; unknown = missing or contradicted. Counter equality alone is not coordinate evidence. Do not silently convert candidates to confirmed game events.
+
+## 2. File transport
+
+All offsets here are zero-based; slices exclude the end. Integer endianness is little unless explicitly stated.
+- File header: ASCII RIOT; u16 format at 4:6 (2); fingerprint 6:14; u8 build string length at 14; ASCII build from 15.
+- Last u32 = metadata JSON byte length. Immediately before JSON is a 256-byte opaque signature region. Locate and bound it; no cryptographic signature verification. metadata includes gameLength (ms) and statsJson (JSON-encoded player stats). 
+- Chunk header is **18**, not 17, bytes: Python struct <IIBIIB (u32 id, u32 nextId, u8 kind, u32 rawSize, u32 compressedSize, u8 extra). Extra was 4 in samples; semantics unknown. compressedSize=0 means raw; otherwise Zstandard, decoded length must equal rawSize. Kind 1 gameplay; kind 2 keyframe (roughly every minute, same block grammar). Kind 3/4 semantics unresolved. A has 29 keyframes, 332,692 blocks, 112 families; 217 gameplay families.
+- Each chunk resets timestamp, previous entity and packet ID. Block flag: low nibble channel, 0x80 u8 timestamp increment in milliseconds (otherwise f32 absolute seconds), **always a second f32 clock immediately after the timestamp**; 0x10 u8 length (otherwise 32-bit length); 0x40 reuse previous packet ID (otherwise u16); 0x20 signed i8 entity delta (otherwise u32). Then exactly length payload bytes. Store the two clocks separately. Do not use the extra clock as playback time.
+- Bound file/chunk/decompressed sizes, counts, time/coordinates, and reject truncation. Native bounds: 256 MiB file and total decoded, 8 MiB/chunk, 10,000 chunks, 4,000,000 blocks; cancellation periodically. Unknown builds must fail closed.
+
+Transport research command (older tooling):
+```sh
+python -m pip install -r tools/replay-research/requirements.txt
+python -m unittest discover -s tools/replay-research -p 'test_*.py' -v
+python tools/replay-research/rofl_transport.py /path/to/match.rofl --chunk-header-bytes 18 --extra-block-clock
+```
+For the newest semantics use the C# source and this atlas, not the old tool's unsupported-coordinate output.
+
+## 3. Entity identity and object creation (channel 1, packet 187)
+
+Player entity candidates 0x40000151..0x4000015A correspond to statsJson order, strongly supported by per-player ward counters, K/D/A, deaths, levels and base positions in both games. Validate team and champion roster; do not assume the same numbering on future builds/modes. Avoid exposing entity IDs in UI.
+
+Creation: opaque conditional prefix | raw team byte | substituted low-ID VarUInt32 | substituted creation-time Float32. Snapshot: same general tail but **no timestamp**. payload[0]&4 distinguishes creation (0) and snapshot (1). payload[1]&64 set on all observed wards and clear on initial 49 camp marker records; candidate owner-presence flag only. ID decodes to envelope entity & 0x3fffffff, usually 2–3 varint bytes. Across both inputs 3184 creation + 5026 snapshot IDs matched. Team raw labels: 68 blue, 149 red, 189 neutral (not a decoded enum). 205 ward teams match owner; 4370 matched creation/snapshot teams agree. Creation timestamp matches envelope first clock within ~0.000501 s. No snapshot timestamp => null, not zero.
+
+### Field-specific numeric codecs
+
+Never translate every packet with a single LUT. For each table below the encoded byte is the index/key and the decoded byte is its value. Unknown values stay unknown.
+
+Primary ID: mathematical transform `(((rol8(b,3)-8)&255)^0x69)`. Fits all 251 known LUT values and all 1476 tested A creation records. Previously unseen 0b,2e,ca,e2,e6 predict 39,00,27,66,46 (hex); mathematical predictions, not independently observed in that test. Use canonical VarUInt32 and verify against envelope.
+Creation timestamp: substitute each byte, then **big-endian** Float32. Complete 256-byte LUT (concatenate 8 rows):
+```
+631c99da7aff2ef381090f57a18c22438be11f9580c5f0538db900ec891b2aea
+15616c54a5ade808d7927105f65c5ed449f25a067dd03d03c6406213651a4d19
+e4d37626fe443abed9ce6ff5c0acd5044c69a39679b3cd5f0a56d1787c36e29a
+9060cb42937e73a784cfa29fe32b482f1051ba64328ff90c250b39f441a8752d
+b2976a0ebcc2c40194b633b71d28c1d8114bb56ee7bd183e1e9134fd86fa3cef
+5023e6df74de4aafa959aedd147f38d6f112aa4f8e3bfbc3e087829cf86b77ed
+a0685dbfeeeb2c529e7b29a4e5bb37724547c91735c78a85552402985820b4ab
+f73f83b8dc88b02767665bca4efc0dcc21076dd2db46301670b1319ba6c8e99d
+```
+Ward owner field 7:9 (VarUInt32 after substitution), partial decimal map:
+```json
+{"47":209,"3":2,"155":212,"108":218,"138":213,"182":214,"52":210,"168":216,"92":211,"152":215,"117":217}
+```
+Object name partial character substitution (decimal encoded byte to ASCII):
+```json
+{"127":89,"202":101,"238":108,"184":111,"193":119,"10":84,"198":114,"12":105,"183":110,"31":107,"142":116,"50":83,"228":103,"84":104,"1":87,"60":97,"173":100,"159":115,"9":67,"44":117,"162":98,"33":82,"216":49,"175":48,"106":86,"70":53,"169":95,"82":112,"25":85,"149":109,"244":77,"177":75}
+```
+Known names include YellowTrinket, SightWard, S5Test_WardCorpse, TestCubeRender10Vision, SRU_CampRespawnMarker, SRU_KrugMiniMini. Use earliest matching offset and longest name at equal offset; substring collisions (WardCorpse etc.) produce false mappings. A length-byte candidate from 456 records has 6 non-conflicting symbols, not a general string parser.
+
+## 4. Ward ownership, lifetimes and type
+
+Placement: channel 1 packet 1143 length 2–4 on champion, then packet 338 length 3, last byte 238 (0xee) on ward. Join within the same chunk AND exact two clocks, nearest owner, max 32 blocks, consume owner once. Match packet 187 creation and packet 1012 position for that ward at exact same clock tuple. Compare per-player counts to WARD_PLACED; also cross-check owner field where possible.
+
+End candidate: packet 1197 on same ward entity. A: 99 unique end records (15 len26, 71 len27, 13 len29), six missing ends. Kill candidates: preceding packet 270 len6/7 on killer, 1197 len29 yields A 13/13, B 18/19; len28 added using B gives B 19/19. Per-player WARD_KILLED counters agree. Do not equate every 1197 to a kill. Keyframe presence is the independent lifecycle check: predicted start <= t < end matches 180/180 A and 164/164 B ward occurrences, no extras/missing. The native port uses the candidate end directly but does not yet expose the killer association. Unknown end remains unknown; do not guarantee survival beyond last observation.
+
+Type candidate by 187 byte[21] (hex):
+- 40,83: Control ward (pink).
+- da,42,85: yellow trinket.
+- f2,7d,3a: support/sight.
+- others unknown (do not assume Farsight).
+Control candidates cross-check WARD_PLACED_DETECTOR for every player: A 5, B 4. A 58 trinket/42 support/5 control. B 65 trinket/26 support/4 control/5 unknown. Validate classes again for additional replays. A 51 likely trinket expiries agree within 0.5 s with 90 + (mean champion level at placement - 1)*30/17; 22 likely 150 s expiries; 13 kills, 13 other ends, 6 not observed. Lifetime classification does not distinguish every replacement, removal, or ward type.
+
+## 5. Absolute spatial decoder: channel 1 packet 1012
+
+**This is the breakthrough that supersedes the early unsolved 187-coordinate work.** For the 63-byte fixed layout, substitute using the full 256-byte LUT named Codec in ReplayMapReader.cs, then read:
+| Byte slice | Type | Meaning |
+|---|---|---|
+| 47:51 | LE f32 | world X |
+| 51:55 | LE f32 | world Z |
+| 55:59 | LE f32 | direction X |
+| 59:63 | LE f32 | direction Z |
+
+Accept only finite X/Z in [0,15000] and abs(dx²+dz²−1) < 1e-6. Y is unknown. Same LUT may decode longer champion fixed tails (last 16 bytes), but other variants need separate parsing. Avoid applying to packet 187 or any other family automatically. Initial signature used for fitting at 15:39 = a6a6a6a6a6a6a6a6a6a6a67b98a6a6a6a6a6a6a6a6a6a6.
+
+Reconstructing LUT if a patch changes: collect distinct raw direction pairs (8 bytes). Use known unit vector constraint and IEEE754 structure, not guessed ward locations. Initial high-byte magnitude classes (hex encoded: decoded magnitude high byte decimal): 98/2a:63, 1d/1a:62, f0/d4:61. Fixed labels (hex -> decimal) a6:0,7b:128,98:63,2a:191,b2:53,1d:62,1a:190,f0:61,d4:189. These were derived during A exploration; do not assume they carry over. Split unique eligible vectors by first SHA256 byte <204 train, otherwise holdout. For each 4-byte float let h be magnitude high byte, q = L[b2] + L[b1]/256 + L[b0]/65536, base=2^(2h−127); abs(value)=base*(1+q/128) for q<128, otherwise base*(2+2*(q−128)/128). Fit unknown labels continuously in [0,255] using constrained least squares on sum of squares minus one, analytic Jacobian (derivative 2*v*base*(1 or 2)/128 times byte weights). Constrain q mantissa groups from magnitude classes: high class 63 upper byte <=128; pair 63/63 upper <=93.999, 62/63 high-side byte 93..126, 61/63 125..128. Round only if all labels are close to integers and result is a full bijection; no forced assignment. Check exact Float32 unit norm afterwards. A 698 train, 191 holdout, all 889 eligible, max squared norm error 2.384218e-7, holdout max 2.057662e-7, max rounding distance .037297. 160 excluded signature-matching strings: 69 also unit, 91 unresolved. Holdout is conditional on exploratory choices; the independent B fixed-table check is 992/992 eligible vectors. Full table in runtime source is the authoritative frozen profile.
+
+Ward positions: A 105/105, B 100/100. A 98 even integer pairs, 7 fractional/non-grid. A 161 of 180 ward snapshots exactly equal creation; 19 occurrences belonging to 11 wards differ (max 66.502 units); preserve the original placement and later observations separately. Unknown time/cause of movement; use latest observation at/before time, not backfill. Three of 12 initial camp position anchors match independent 16.18 assets within .001 units; other nearest distances <=158.114, total 601.113 vs 10,185.464 with swapped axes. All ten spawn positions correct team base. No precise in-game minimap calibration yet.
+
+### Historical spatial dead ends (do not repeat)
+187 ward words 9:13,13:17,17:21 (camp 7:11,11:15,15:19). First/third correlate respectively to 1012 51:55 and 47:51 and reversed 1197 18:22 and 10:14, particularly high bytes; quantization suspected but not proven. A holdout 268 known correct /88 unknown high bytes; one training conflict. 68 WardCorpse creations, 57 unique spatial candidates, 56 share exact ward end clocks; corpse neutral team is not ward team. Cross-codec correlations cannot determine absolute values. Previous arithmetic searches over rotate/add/XOR/composed substitution, and fitting approximate minimap rectangles, were insufficient: two feasible coordinate models differed >305 units. Never treat approximate map annotations as exact Float32 plaintext. 187 and height Y remain unsolved even though 1012 supplies horizontal positions.
+
+## 6. Champion paths: channel 2 packet 96
+
+V6/V7 single-lane exploratory parser recovered 8811 / 8528 observations. **Use V10 full-group grammar instead.** For each byte subtract 0x97 modulo 256. Candidate body offset s in range(3,min(12,len−12)); reconstruct body by concatenating v[s::2] then reverse(v[s+1::2]). Accept only exactly one candidate whose entire body is consumed by the constrained grammar. Observed offsets 4–8. Header and counter meanings remain unknown. Do not skip unconsumed trailing bytes. No assumed fixed offset.
+
+Each entry: little-endian u16 flags, u32 entity, f32 speed (10 bytes); low-byte bit0 indicates one extra byte; low-byte bits1..7 = point count n; high byte 0 or 2 in accepted profile. Check n 1..64, entity 0x40000000..0x40ffffff, speed finite 0..3000, max 512 entries. Bitmap length ceil((2*n−2)/8), least significant bit first. First point absolute signed i16 X and Z; subsequent axis values use i8 signed delta relative to previous same axis if corresponding bitmap bit set, otherwise signed absolute i16. Bits alternate X then Z. Convert to world X=7358+2*x, Z=7412+2*z. Bounds as above. Emit all champion entries at packet playback time, with first point current observation, rest planned route. Not independent measured positions at future times. The packet body grammar reference is ROFL-X waypoints.rs; the outer subtraction/interleave was inferred for this build.
+
+| Validation | A | B |
+|---|---:|---:|
+| Game packet 96 groups | 38884 | 33346 |
+| Parsed uniquely | 38882 | 33321 |
+| Unresolved | 2 | 25 |
+| Champion observations (no keyframes) | 41130 | 37426 |
+| Overlap with older parser, exact XY match | 8811 | 8528 |
+| Observations through 40 seconds | 356 | 265 |
+
+Keyframe channel 1/1012: use same LUT; fixed tail last16, X/Z>50 and <=15000 plus unit direction. Alternate path layout: search last decoded LE entity ID occurrence at i, require i>=9, i+8<len, p[i−7]==2, p[i−1]==0, u16 count at i−2 even 2..64, f32 speed at i+4 finite >0 <3000; path starts i+8, n=count/2, same bitmap grammar, consume whole record. Initial fixed-tail A only 106/290; after path layout A 286/290 and B 247/250. These are candidate layout checks, not all packet 1012 types. V6 comparison 20 observations <0.5 s apart vs Float32 positions, median distance 1.78 units. V7 partial paths A 5247 multipoint, 4592 adjacent comparisons <=3s: median uncorrected path error 38.57 vs hold 176.33; B 4972 paths, 4491 comparisons, 31.24 vs 162.44. The full-group decoder increases observations, not the accuracy of every extrapolation.
+
+### Presentation is not another decoder
+
+Keep samples sorted by timestamp, binary search last <= t. Interpolate only plausible motion between nearby observations; prefer recorded path when predicted endpoint agrees with next observation (<=100 units), optionally correct endpoint linearly; otherwise short linear fallback. V7 did not cross >4s or large position jumps. V10 additionally treats long nearly stationary periods as stationary and permits longer path fitting to a nearby subsequent observation if plausible speed; opening <=60s may project the observed path at recorded speed for <=15s then hold endpoint, marked uncertain. Exact current runtime thresholds are in ReplayMapReader.At, not a protocol specification. No teleport/recall/death state inferred from missing packets alone. Old position stale >3s, normally hide >8s after opening minute; never hide stationary champions just because no movement message arrived. HTML V10 checked 81 samples per match at 0.5s increments through 40s, ten markers each; visibility is not ground truth.
+
+## 7. Camp respawn marker lifecycle
+
+Packet 187 creation signature (raw encoded substring, hex) 322119a9093c955221ca9f523cc1b7f43cc61fcac6 = SRU_CampRespawnMarker. Alternative red-side Blue Buff signature cd9b9cb2eddd8e7dc15a4de6; only accepted if nearest anchor is red-side Blue Buff and observed lifetime 299..301s. Pair 1012 length63 with exact creation clocks and entity; match nearest known camp anchor (<200 world units), 1197 unique end, keyframe presence agrees. Anchor list in native source; older 16.18 assets are used for identification, not exact runtime locations.
+
+A initial 25 intervals/23 ends/71 keyframe occurrences; alternate adds 5 intervals (300s each), final A 30 intervals/28 ends/96 matching occurrences. B 28 intervals/91 matching occurrences. The marker is evidence for respawn timer interval, not an exhaustive monster death/spawn history. Dim state outside observed intervals; missing end unknown. No universal timer schedule; no verified Baron/Herald/Grub/Scuttler lifecycle. Packet 370 candidate jungle timer updates: 22 correlated events gave 60 substitution labels with no conflicts in exploration; no complete numeric decoder/table preserved here, do not implement from guess.
+
+## 8. Yuumi attachment (channel 1, one Yuumi match only)
+
+Join by exact chunk and both clocks, only champion entities.
+- Yuumi packet 882, one byte ac = attach candidate; a4 = detach.
+- At attach host packet 758 len13 starts 6a35, bytes[4:] = c514ae726444279e6e. Exactly one allied host, corroborated by host 1025 len33.
+- At detach, host 758 len1 byte 6b. If ending host mismatches, inspect original host 1025 len1 f4 within preceding 1s; if uniquely found, host-follow ends at release; otherwise unknown.
+- Pair non-overlapping intervals. Do not infer host from nearest position. B 30 intervals, 29 matching end hosts, 25/25 keyframe states agree, 16 attached positions within max 5.421 units of host; total ~841.65s. Final mismatched host has .501s uncertainty. Single-match semantic evidence. Render smaller offset circular icon adjacent to host; offset is visual only, physical coordinates follow host. Detached stale position marked uncertain. Other attachment-like abilities untested.
+
+## 9. Additional decoded fields not yet used by native map
+
+These are earlier broad-field findings, retained for future work on deaths, respawns and fight analytics. All partial LUT values below decimal. No runtime integration asserted.
+
+Level: channel 1 packet 1011. Selector bits 3..5 of first byte. 0 => inline level2 (champion payload 85); 1,2,5,6 => one dynamic byte. Higher champion headers 8d/b5/ad/95. Level/K LUT:
+```json
+{"114":3,"197":4,"81":5,"94":6,"157":7,"67":8,"95":9,"129":10,"148":11,"248":12,"154":13,"137":14,"174":15,"143":16,"147":17,"239":18,"124":19}
+```
+144+123=267 champion updates, counts match LEVEL−1, no cap at 18 (19 observed). 3985 other entity records fit selector structure but not classified. Packet 677 may be skill allocation, not level.
+
+K/D/A: channel 1 packet 700; two-byte header K bits0..2, D bits3..5, A bits6..8; **body order K,A,D**, one substituted byte per dynamic field.
+| Field | Inline selector:value | Dynamic selectors |
+|---|---|---|
+| K | 3:1,7:0,0:2 | 1,2,5,6 |
+| D | 5:1,7:0,2:2 | 0,1,4,6 |
+| A | 5:1,7:2,6:0 | 1,2,3,4 |
+K shares level LUT (10 common symbols checked). A LUT:
+```json
+{"222":3,"251":4,"242":5,"215":6,"250":7,"255":8,"246":9,"243":10,"254":11,"203":12,"194":13,"247":14,"202":15,"207":16,"198":17,"195":18,"206":19,"235":20,"226":21}
+```
+D LUT:
+```json
+{"22":3,"203":4,"167":5,"17":6,"31":7,"196":8,"132":9,"209":10,"128":11,"170":12}
+```
+Counts match K+D+A for all 20 players. Model constraints: monotonic individual counters, sum increments exactly one, death stream ties, final totals match metadata. All six field orders searched, only K,A,D consistent. Train on A: 212/212, frozen on B: 133/135, two unknown high kill symbols, zero known contradictions. Expanded table uses both. Unknown selectors must not be guessed.
+
+Deaths: channel 1 packets 67 and 1183 at exact same victim and both clocks; A 61 pairs, B 50 pairs, all have KDA update. 67 len5 is death-state/timer candidate, timer numeric encoding unsolved. 1183 last2 substituted canonical VarUInt32 low ID; killer entity=low|0x40000000. Partial LUT:
+```json
+{"246":209,"235":2,"66":215,"165":217,"60":213,"209":210,"13":214,"37":218,"198":212,"57":211,"5":216}
+```
+Fit from 59 unambiguous single-kill contexts in A; 61/61 A and 50/50 B, 48 independent single-kill contexts B; all kill counts match, no same-team killers, 107 unambiguous assist-team contexts agree. One simultaneous double kill needs decoded identity not time alone. Executions/non-champion killers not validated. Fixed bijection between last4 of 67 and aligned field of 1183 failed. Respawn/recall not established.
+
+## 10. Buildings, plate events, assets
+
+Prototype V8 explored ch1 packet172 len116 on early static entities 0x4000012b..0x40000150. A 18 unique destruction candidates: 15 turrets (6 outer,4 inner,3 base,2 nexus-turret signatures), 2 inhibitors,1 nexus; duplicate same-time message counted once. Counts match final turret/inhibitor metadata, but mapping entity to structure used heuristic class/nearby player/lane progression and is not direct verified decode. Ambiguous Nexus turret pair. Never transfer match-specific building destruction events to another game. Native map intentionally uses API for mapped building kills/plates, not that heuristic.
+
+Static 22 turrets, 6 inhibitors, 2 nexuses from older asset anchors (source below). Riot Match V5 timeline: BUILDING_KILL, TURRET_PLATE_DESTROYED; use original timestamp ms, position.x/y -> X/Z, teamId = **building owner team**, not actor team, buildingType, towerType, laneType. Existing PerformanceParser now saves nullable map fields; ReviewEvent.Team remains actor team. Map with compatible team/kind/tier, distance <=200 and >=100 margin from next candidate. Preserve old caches; old cached detail v2 can lack map fields, so import matching raw timeline. No fake plate counts. Inhibitor 300s threshold means uncertain subsequent state, not measured respawn. No real API timeline for the research matches tested. Do not use API ward-event locations or player locations as ward positions.
+
+Assets: current patch CommunityDragon map 2dlevelminimap_base_baron1.png under game/assets/maps/info/map11; Data Dragon old map was outdated and fallback must be labeled. Historical bounds X −120..14870, Z −120..14980; screen X right, screen Y inversely proportional to Z. Actual current map asset alignment and elemental variations not verified. Native portraits reuse ChampionPortraitAssets / DataDragonService; camp icon URLs need runtime check. Circular crop and colored team borders; no technical IDs in user-facing details. Avoid global replacements of version text in embedded base64 (corrupted PNG in V7); raw JSON in script tags must not use HTML entity escape (V3 initialization failed). These were HTML bugs, not decoder bugs.
+
+## 11. Validation matrix and next steps
+
+| Evidence | A | B |
+|---|---:|---:|
+| Wards with X/Z | 105/105 | 100/100 |
+| Ward kill candidates | 13/13 | 19/19 |
+| Ward keyframe presence | 180/180 | 164/164 |
+| Control candidates | 5 | 4 |
+| Camp intervals | 30 | 28 |
+| Camp presence | 96/96 | 91/91 |
+| Direction vectors accepted | 889/889 | 992/992 |
+| Full-group champion observations | 41130 | 37426 |
+| Champion keyframe candidates | 286/290 | 247/250 |
+
+V9 used frozen A coordinate/movement profile on B, no refitting. Some other rules (len28 kills, unknown types, attachment, full group grammar) were developed with B present; not independent holdout for those. Browser tests are historical prototype tests (Chromium set_content, no JS errors; ChatGPT preview and CDN availability not verified). Never describe them as WPF tests.
+
+Priority for next AI:
+1. Check developer CI and compare native reader against matrix on both local files; report missing/extra records and timing errors, not just visually plausible output. Add synthetic regression tests for byte-level transport, codecs, truncated paths, ambiguous offsets, exact two-clock joins, missing ends and version rejection. Test early opening and attachment in Windows; separate observed positions from visual reconstruction. Native implementation may differ from prototype; do not assume parity.
+2. Generalize player mapping and other build profiles, with new independent holdout. Do not widen fingerprint acceptance without evidence.
+3. Decode death timer and actual respawn/recall using 67/1183/KDA and snapshots; distinguish stationary, dead, attached and missing. Consider disconnected entities and executions. Integrate only after validating.
+4. Solve 27 unresolved groups and remaining 1012 variants, camp timer 370, more objective types, Farsight/unknown wards, and structure ID/respawn decoding. Preserve missing data as null.
+5. Improve API timeline cache enrichment/version migration and verify real asset paths/alignment for patch and terrain. Heatmaps/pathing/vision coverage only after reliable positions and separately validated visibility/terrain. No live game integration.
+
+### References and historical checkpoint inventory
+
+- ROFL-X pinned transport: https://github.com/Toastaspiring/ROFL-X/blob/88954be66da506f188fbd134944fdfd8334ad846/src/rofl/block.rs ; path grammar https://github.com/Toastaspiring/ROFL-X/blob/main/src/packet/handlers/waypoints.rs (main may change; compare to recorded grammar here).
+- Earlier inspected repositories: shyunku-libraries/rofl-parser commit 73530424162672aa7daafe233f647cc655607880; Danmoreng/league-replay-analyzer 955974a68adc0d08b26cca7d4e9411d6219d786c; RoflLens 62a475a8f05e7dfa94df5990758be2156c892496 (different build, EXE profile, not interchangeable).
+- Map anchors: https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/jungle-map-source.json and https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/rift-layout-source.json (16.18.8175716).
+- Prototype checkpoints were replay-research-checkpoint (analyze.py, cross_evidence.py), replay-spatial-v2 (spatial.py, codec1012.json), replay-spatial-v5 (extract_camp_timeline.py), champion-research-v7 (extract_champions.py, check_paths.py), champion-research-v8 (probe.py, structures.json), replay-validation-v9 (validate_spatial.py), replay-validation-v10 (decode_groups.py, group summaries), replay-validation-v11 (yuumi_attachment.py, attachment-validation.json). These are historical local filenames, **not repo paths**. They are not required to run the native viewer. If original scripts/exports are needed for exact reproduction, ask for the private checkpoint archive rather than inventing missing files.
