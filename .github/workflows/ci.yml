@@ -17,6 +17,22 @@ permissions:
   contents: read
 
 jobs:
+  replay-research:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source || github.sha }}
+      - name: Setup Python for offline research checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify replay research with synthetic data
+        run: |
+          python -m pip install -r tools/replay-research/requirements.txt
+          python -m unittest discover -s tools/replay-research -p 'test_*.py' -v
+
   build:
     runs-on: windows-latest
     steps:

@@ -366,3 +366,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Offline replay research: local inputs, reports, Python caches and environments
+tools/replay-research/private/
+tools/replay-research/__pycache__/
+tools/replay-research/.venv/
