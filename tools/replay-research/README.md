@@ -8,6 +8,14 @@ values. Each field needs its own validated codec and build provenance; successfu
 numeric decoding does not identify a gameplay field or prove world coordinates.
 No attachment-derived tables are distributed with these tools.
 
+`record_tail.py` builds on these codecs to read a caller-established partial
+record tail: an opaque prefix, a raw team byte, an independently expected
+VarUInt32 identity and an explicitly optional Float32 time. It checks identity
+against the envelope, keeps omitted times distinct from zero and preserves the
+uninterpreted prefix. Build validation, mode selection, identity masks and team
+labels remain the caller's responsibility. The module deliberately contains no
+patch-specific mode bits, numeric tables or semantic profile.
+
 Standalone research tools, separate from the C#/WPF application. They read saved
 ROFL2 files, never run the client, and make no network or Riot API requests.
 Python 3.11+ is required. Only compressed chunks need `zstandard`.
