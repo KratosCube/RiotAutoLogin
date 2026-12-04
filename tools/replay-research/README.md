@@ -1,5 +1,13 @@
 # Offline replay research
 
+`byte_codec.py` provides a separate numeric decoding primitive for externally
+supplied, known-plaintext byte substitutions. Tables are immutable, contradictory
+or non-bijective labels are rejected, and unknown bytes return no value. It
+supports explicit-endian finite Float32 values and bounded canonical VarUInt32
+values. Each field needs its own validated codec and build provenance; successful
+numeric decoding does not identify a gameplay field or prove world coordinates.
+No attachment-derived tables are distributed with these tools.
+
 Standalone research tools, separate from the C#/WPF application. They read saved
 ROFL2 files, never run the client, and make no network or Riot API requests.
 Python 3.11+ is required. Only compressed chunks need `zstandard`.
