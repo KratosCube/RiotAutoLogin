@@ -260,3 +260,12 @@ Analytics uses consistent spacing and readable secondary labels, with chart grou
 These are recorded ward events, not active wards or map coverage. Match timelines do not supply reliable ward coordinates, ward identities/lifetimes or a time series of vision score. Player snapshot positions must not be relabelled as ward positions. Events before an objective may have happened elsewhere; activity does not prove objective setup or causation. Final vision score/minute and control wards **bought** remain separate match statistics. See the [open Riot ward-position request](https://github.com/RiotGames/developer-relations/issues/160).
 
 Windows CI checks the native 960 × 640 shell plus six WPF content layouts from 620 to 1640 DIPs at 100%, 125%, 150% and 200% DPI. DPI-aware off-screen rendering covers layout, wrapping and raster output; moving a live window between physical monitors still needs a device smoke test. Existing dense-reference, cached drawing, virtualization, resize and packaging checks continue to run.
+
+
+### Consistent analytics edges and objective markers
+
+All three analytics workspaces use the same 12 DIP content-to-scrollbar gutter. Comparison grids own the gaps between equal-width cards; cards no longer add a trailing right margin, so grouped charts and full-width panels share the same right edge. Windows geometry checks cover these edges and internal gaps across the DPI matrix.
+
+The marks above economy plots represent epic-monster takedowns and destroyed buildings. They now occupy a labelled event strip: diamonds for monsters, squares for buildings, blue/red for the taking team, neutral for unknown or mixed-team groups. Dense markers retain every underlying event. Hover shows the event context below the chart; selecting a marker opens the exact event time in the existing explorer without API requests.
+
+A replay ward-map importer was [investigated](docs/replay-vision-research.md). A patch-specific decoder exists, but exact client compatibility and ward removal/expiration evidence require validation on a real replay. This release does not claim an active-ward map or silently substitute player positions for wards.

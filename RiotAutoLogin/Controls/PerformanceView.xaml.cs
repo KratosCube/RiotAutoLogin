@@ -66,6 +66,12 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         }
         foreach (var chart in new[] { _lane, _csLane, _xpLane, _teamLead, _contextGold, _contextCs, _contextXp }) { chart.CenteredZero = true; chart.Kind = PerformanceChartKind.Lead; }
         _teamLead.PositiveName = "Blue ahead"; _teamLead.NegativeName = "Red ahead";
+        foreach (var chart in new[] { _teamGold, _teamLead }) chart.ObjectiveSelected += marker =>
+        {
+            int seconds = (int)Math.Round(marker.X * 60);
+            ShowMomentContext(new ReviewMoment(seconds, marker.Label, "Objective event")
+            { StartSeconds = Math.Max(0, seconds - 60), EndSeconds = Math.Min((Matches.SelectedItem as PerformanceMatch)?.Seconds ?? seconds, seconds + 60), Kind = "Objective" }, true);
+        };
         foreach (var chart in TimeCharts)
         {
             chart.IntegerAxis = true;

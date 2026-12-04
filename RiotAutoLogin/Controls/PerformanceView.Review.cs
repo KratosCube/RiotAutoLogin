@@ -244,7 +244,9 @@ public partial class PerformanceView
         _teamGold.Average = frames.Select(f => f.RedGold.HasValue ? (double)f.RedGold.Value : double.NaN).ToArray();
         _teamGold.XValues = frames.Select(f => f.Seconds / 60.0).ToArray(); _teamGold.Labels = frames.Select(f => "At " + Clock(f.Seconds)).ToArray();
         _teamGold.SeriesName = "Blue"; _teamGold.AverageName = "Red"; _teamGold.Unit = "Team gold (total)"; _teamGold.XLabel = "Game time (minutes)";
-        _teamGold.Markers = (_timeline?.Plays ?? new()).Where(p => p.Kind is "ELITE_MONSTER_KILL" or "BUILDING_KILL").Select(p => new ChartMarker(p.Seconds / 60.0, Clock(p.Seconds) + " " + p.Detail)).ToArray();
+        _teamGold.Markers = (_timeline?.Plays ?? new()).Where(p => p.Kind is "ELITE_MONSTER_KILL" or "BUILDING_KILL").Select(p =>
+            new ChartMarker(p.Seconds / 60.0, Clock(p.Seconds) + " · " + (p.Team == 100 ? "Blue" : p.Team == 200 ? "Red" : "Unknown team") + " · " +
+                (p.Kind == "ELITE_MONSTER_KILL" ? ObjectiveName(p.Detail) : p.Detail.Contains("INHIBITOR", StringComparison.OrdinalIgnoreCase) ? "Inhibitor" : "Turret"), p.Kind, p.Team)).ToArray();
         _teamGold.InvalidateVisual();
         _teamLead.Values = frames.Select(f => f.BlueGold.HasValue && f.RedGold.HasValue ? (double)(f.BlueGold.Value - f.RedGold.Value) : double.NaN).ToArray();
         _teamLead.Average = Array.Empty<double>(); _teamLead.XValues = _teamGold.XValues; _teamLead.Labels = _teamGold.Labels;

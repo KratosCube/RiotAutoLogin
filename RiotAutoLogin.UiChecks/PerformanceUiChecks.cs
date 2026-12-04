@@ -285,6 +285,14 @@ internal static partial class PerformanceUiChecks
         Field<ContentControl>("TeamGoldHost").BringIntoView(); window.UpdateLayout();
         AccountGridChecks.Capture(window, "performance-economy-preview.png");
         var gold = Chart("TeamGoldHost"); var lead = Chart("TeamLeadHost");
+        Check(gold.ObjectiveEventCount == 1 && gold.ObjectiveBounds.Single().Bottom < gold.PlotBounds.Top, "Saved objective events must have separate visible markers above the economy plot.");
+        var objectiveBounds = gold.ObjectiveBounds.Single();
+        Check(gold.ChooseAt(new Point(objectiveBounds.Left + objectiveBounds.Width / 2, objectiveBounds.Top + 5)) &&
+            Field<Expander>("MomentExplorer").IsExpanded && Field<System.Windows.Controls.Slider>("Replay").Value == 900,
+            "Selecting an economy event must open its exact saved objective context on the shared game clock.");
+        Field<Expander>("MomentExplorer").IsExpanded = false;
+        Field<ContentControl>("TeamGoldHost").BringIntoView(); window.UpdateLayout();
+        AccountGridChecks.Capture(window, "performance-objective-markers-preview.png");
         Check(lead.Kind == PerformanceChartKind.Lead && lead.PositiveName == "Blue ahead" && lead.NegativeName == "Red ahead" && lead.Scale!.Minimum == -lead.Scale.Maximum,
             "Team lead must be a signed area with explicitly named teams and a centered zero baseline.");
         Check(gold.Values[2] - gold.Average[2] == 2500 && lead.Values[2] == 2500 && lead.Scale?.Minimum <= 0, "Absolute team gold and the zero-based gold lead must use the same complete team frames.");

@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Responsive UI polish: consistent spacing and readable secondary labels, adaptive chart/KPI/comparison layouts, compact native navigation, per-monitor DPI awareness and shorter text with optional guides/event details. New vision evidence compares ward placements and clears in five-minute intervals, and links the preceding 90 seconds of ward events to epic-monster takedowns. Timing is not map coverage: historical ward coordinates and lifetimes are unavailable. Uses saved analysis without extra Riot API calls. Includes native compact-window checks and WPF rendering at 100/125/150/200 percent DPI.' }}
+            ${{ inputs.notes || 'Consistent analytics edges: one 12 DIP scrollbar gutter and true gaps between equal-width cards, with matching panel and chart edges at multiple DPI settings. Economy objective markers now use a separate labelled strip: diamonds for epic monsters, squares for buildings, team colors, unobstructive hover details and exact-time context selection. Dense groups preserve all saved events. Replay ward-map feasibility is documented; no unverified active-ward map or decoder is bundled. Uses saved data without extra Riot API calls.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'

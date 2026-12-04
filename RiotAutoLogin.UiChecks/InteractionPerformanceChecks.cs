@@ -101,6 +101,19 @@ internal static class InteractionPerformanceChecks
         var first = charts[0]; first.SelectPoint(177, false);
         Check(Pixels(Draw(first.DrawTo)).SequenceEqual(Pixels(Draw(first.DrawTo, true))), "Retained and freshly rebuilt scenes must render identical pixels, including gaps and cursor overlays.");
         Check(first.ReadoutText.Contains("—"), "Exact readouts must preserve missing raw observations.");
+        var objectives = new PerformanceChart { Width = 900, Height = 300, Values = new[] { 0.0, 1000.0 }, XValues = new[] { 0.0, 30.0 },
+            Markers = Enumerable.Range(0, 500).Select(i => new ChartMarker(i * 30.0 / 500, "Event " + i, i % 2 == 0 ? "ELITE_MONSTER_KILL" : "BUILDING_KILL", i % 2 == 0 ? 100 : 200)).ToArray() };
+        objectives.Measure(new Size(900, 300)); objectives.Arrange(new Rect(0, 0, 900, 300)); Draw(objectives.DrawTo);
+        Check(objectives.ObjectiveEventCount == 500 && objectives.ObjectiveBounds.Length < 100 && objectives.ObjectiveBounds.All(b => b.Bottom < objectives.PlotBounds.Top),
+            "Objective symbols must sit outside the plot and retain every event through bounded grouping.");
+        var hit = objectives.ObjectiveBounds[0]; var at = new System.Windows.Point(hit.Left + hit.Width / 2, hit.Top + hit.Height / 2);
+        int objectiveBuilds = objectives.SceneBuildCount;
+        Check(objectives.InspectObjectiveAt(at), "Objective markers must expose real hit targets."); Draw(objectives.DrawTo);
+        Check(objectives.ReadoutText.Contains("Event 0") && objectives.ReadoutBounds.Top > objectives.PlotBounds.Bottom && objectives.SceneBuildCount == objectiveBuilds,
+            "Objective hover must disclose exact event context below the graph without rebuilding its scene.");
+        Check(Pixels(Draw(objectives.DrawTo)).SequenceEqual(Pixels(Draw(objectives.DrawTo, true))), "Objective hover must be identical in retained and fresh draws.");
+        ChartMarker? chosen = null; objectives.ObjectiveSelected += marker => chosen = marker;
+        Check(objectives.ChooseAt(at) && chosen != null && objectives.Markers.Contains(chosen), "Selecting a grouped marker must use an exact saved event time, not a resource snapshot.");
         int before = first.SceneBuildCount;
         first.HighlightStart = 5; first.HighlightEnd = 8; Draw(first.DrawTo);
         first.Stepped = true; Draw(first.DrawTo);

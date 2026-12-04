@@ -11,11 +11,11 @@ namespace RiotAutoLogin.Controls;
 
 internal enum PerformanceChartKind { Line, Points, Results, Lead }
 
-internal sealed record ChartMarker(double X, string Label);
+internal sealed record ChartMarker(double X, string Label, string Kind = "ELITE_MONSTER_KILL", int Team = 0);
 
 // Native vector chart. Retains the expensive static scene while cursor/readout
 // changes draw only an overlay. Raw samples remain intact for exact inspection.
-internal sealed class PerformanceChart : FrameworkElement
+internal sealed partial class PerformanceChart : FrameworkElement
 {
     private readonly DrawingViewport _viewport;
     internal string PrimaryChampion { get; set; } = "";
@@ -53,6 +53,7 @@ internal sealed class PerformanceChart : FrameworkElement
     internal double? FixedMaximum { get; set; }
     internal event Action<int>? PointSelected;
     internal event Action<int>? CursorChanged;
+    internal event Action<ChartMarker>? ObjectiveSelected;
     internal Rect PlotBounds => _plot;
     internal ChartScale? Scale { get; private set; }
     internal int SelectedIndex { get; private set; } = -1;
@@ -79,8 +80,8 @@ internal sealed class PerformanceChart : FrameworkElement
         AutomationProperties.SetHelpText(this, "Move over a point for exact values. Use Left and Right keys; Enter opens a game when available.");
         void LeaveHover() { if (_hover >= 0) { _hover = -1; InvalidateVisual(); } }
         // Retain the last inspected observation across scrolling and mouse leave.
-        MouseMove += (_, e) => { var p = e.GetPosition(this); if (ContainsSample(p)) { int index = Nearest(p.X); if (_hover != index) InspectPoint(index); } else LeaveHover(); };
-        MouseLeave += (_, _) => LeaveHover();
+        MouseMove += (_, e) => { var p = e.GetPosition(this); if (InspectObjectiveAt(p)) { LeaveHover(); return; } if (ContainsSample(p)) { int index = Nearest(p.X); if (_hover != index) InspectPoint(index); } else LeaveHover(); };
+        MouseLeave += (_, _) => { ClearObjectiveHover(); LeaveHover(); };
         MouseLeftButtonDown += (_, e) => { if (ChooseAt(e.GetPosition(this))) e.Handled = true; };
         KeyDown += (_, e) =>
         {
@@ -96,6 +97,7 @@ internal sealed class PerformanceChart : FrameworkElement
     private bool ContainsSample(Point point) => _plot.Contains(point) || Kind == PerformanceChartKind.Results && ResultStripBounds.Contains(point);
     internal bool ChooseAt(Point point)
     {
+        if (ChooseObjectiveAt(point)) return true;
         if (!ContainsSample(point) || Values.Length == 0) return false;
         Focus(); SelectPoint(Nearest(point.X), true); return true;
     }
@@ -146,10 +148,12 @@ internal sealed class PerformanceChart : FrameworkElement
         if (rebuildScene || _scene == null || key != _sceneKey)
         {
             _scene = new DrawingGroup(); _sceneKey = key; _hasPlot = false; HighlightBounds = null; ResultStripBounds = Rect.Empty; ResultBucketCount = RangeColumnCount = PositiveAreaSegments = NegativeAreaSegments = 0;
+            _objectiveHits.Clear();
             using (var scene = _scene.Open()) DrawScene(scene);
             SceneBuildCount++;
         }
         dc.DrawDrawing(_scene);
+        _objectiveHover = _objectiveHoverPoint is { } objectivePoint ? _objectiveHits.FindIndex(h => h.Bounds.Contains(objectivePoint)) : -1;
         if (!_hasPlot) { AutomationProperties.SetItemStatus(this, ""); return; }
         double X(double value) => _plot.Left + (value - _xMin) / (_xMax - _xMin) * _plot.Width;
         double Y(double value) => _plot.Bottom - (value - Scale!.Minimum) / (Scale.Maximum - Scale.Minimum) * _plot.Height;
@@ -170,7 +174,18 @@ internal sealed class PerformanceChart : FrameworkElement
         // A dedicated footer is outside the axes: inspecting never obscures data.
         ReadoutBounds = new Rect(0, ActualHeight - 42, ActualWidth, 40);
         ReadoutText = "";
-        if (selected >= 0 && selected < Values.Length)
+        if (_objectiveHover >= 0 && _objectiveHover < _objectiveHits.Count)
+        {
+            var group = _objectiveHits[_objectiveHover].Events;
+            string caption = group.Length == 1 ? "Objective event · select to inspect" : $"{group.Length} objective events · select to inspect";
+            string detail = string.Join(" · ", group.Take(2).Select(m => m.Label)) + (group.Length > 2 ? $" · +{group.Length - 2} more" : "");
+            ReadoutText = caption + "\n" + detail;
+            var first = Text(caption); first.MaxTextWidth = Math.Max(30, ActualWidth - 4); first.MaxTextHeight = 16; first.Trimming = TextTrimming.CharacterEllipsis;
+            var second = Text(detail, foreground); second.MaxTextWidth = Math.Max(30, ActualWidth - 4); second.MaxTextHeight = 18; second.Trimming = TextTrimming.CharacterEllipsis;
+            dc.DrawText(first, new Point(2, ReadoutBounds.Top)); dc.DrawText(second, new Point(2, ReadoutBounds.Top + 18));
+            AutomationProperties.SetItemStatus(this, ReadoutText);
+        }
+        else if (selected >= 0 && selected < Values.Length)
         {
             string Value(double value) => double.IsFinite(value) ? (Kind == PerformanceChartKind.Lead && value > 0 ? "+" : "") + value.ToString(Math.Abs(value) >= 100 ? "N0" : "0.##") : "—";
             string label = Labels.Length > selected ? Labels[selected] : "Game " + (selected + 1);
@@ -193,7 +208,7 @@ internal sealed class PerformanceChart : FrameworkElement
         else
         {
             string hint = Kind == PerformanceChartKind.Results ? (ResultBucketCount < Values.Length ? $"{Values.Length} games · cells group nearby games" : "Each cell = one game · W win / L loss") :
-                Kind == PerformanceChartKind.Points && RangeColumnCount > 0 ? $"{Values.Length} games · columns show min–max" : "";
+                Kind == PerformanceChartKind.Points && RangeColumnCount > 0 ? $"{Values.Length} games · columns show min–max" : Markers.Length > 0 ? "◆ Monsters   ■ Buildings · hover or select" : "";
             if (hint.Length > 0)
             {
                 var caption = Text(hint, muted, 11); caption.MaxTextWidth = Math.Max(30, ActualWidth - 4); caption.MaxTextHeight = 16; caption.Trimming = TextTrimming.CharacterEllipsis;
@@ -222,7 +237,8 @@ internal sealed class PerformanceChart : FrameworkElement
         if (CenteredZero && Values.Concat(Average).Any(double.IsFinite) && Values.Concat(Average).Where(double.IsFinite).All(v => v == 0)) Scale = new ChartScale(-1, 1, 1);
         string AxisLabel(double value) => (Kind == PerformanceChartKind.Lead && value > 0 ? "+" : "") + Scale.Label(value);
         double left = Math.Max(58, Scale.Ticks().Max(v => Text(AxisLabel(v)).Width) + 14);
-        _plot = new Rect(left, 48, Math.Max(10, ActualWidth - left - 18), Math.Max(10, ActualHeight - 140 - (Kind == PerformanceChartKind.Results ? 18 : 0)));
+        double objectiveSpace = Markers.Length > 0 ? 16 : 0;
+        _plot = new Rect(left, 48 + objectiveSpace, Math.Max(10, ActualWidth - left - 18), Math.Max(10, ActualHeight - 140 - objectiveSpace - (Kind == PerformanceChartKind.Results ? 18 : 0)));
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(12, 20, 29)), null, _plot, 5, 5);
         Write(Unit, 0, 0, foreground, 12);
@@ -316,9 +332,8 @@ internal sealed class PerformanceChart : FrameworkElement
             dc.DrawLine(new Pen(muted, 1.5), new Point(_plot.Left, Y(0)), new Point(_plot.Right, Y(0)));
         }
         else { Series(Values, _primary, false); if (Average.Length == Values.Length) Series(Average, _secondary, true); }
-        foreach (var marker in Markers.Where(m => m.X >= _xMin && m.X <= _xMax).Take(100))
-            dc.DrawLine(new Pen(_secondary, 1) { DashStyle = DashStyles.Dot }, new Point(X(marker.X), _plot.Top), new Point(X(marker.X), _plot.Top + 7));
         dc.Pop();
+        DrawObjectives(dc, X, foreground, muted);
         if (Kind == PerformanceChartKind.Results) DrawResults(dc, X);
         var title = Text(XLabel, muted, 10); title.MaxTextWidth = Math.Max(40, _plot.Width); title.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(title, new Point(_plot.Left + Math.Max(0, (_plot.Width - title.Width) / 2), _plot.Bottom + (Kind == PerformanceChartKind.Results ? 46 : 28)));

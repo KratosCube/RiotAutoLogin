@@ -69,12 +69,34 @@ internal static partial class PerformanceUiChecks
             var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var file = File.Create("build/polish-" + name + ".png"); encoder.Save(file);
         }
+        void CheckEdges(ScrollViewer scroll)
+        {
+            var presenter = (ScrollContentPresenter)scroll.Template.FindName("PART_ScrollContentPresenter", scroll);
+            var bar = (System.Windows.Controls.Primitives.ScrollBar)scroll.Template.FindName("PART_VerticalScrollBar", scroll);
+            if (bar.Visibility == Visibility.Visible)
+            {
+                double gap = bar.TranslatePoint(new Point(), scroll).X - presenter.TranslatePoint(new Point(presenter.ActualWidth, 0), scroll).X;
+                Check(Math.Abs(gap - 12) <= 1, $"The analytics viewport must leave the same 12 DIP gutter before its scrollbar, got {gap:F2}.");
+            }
+            foreach (var grid in VisualChildren(scroll).OfType<AdaptiveGrid>())
+            {
+                var cards = grid.Children.OfType<Border>().Where(b => b.Visibility == Visibility.Visible && b.ActualWidth > 0).ToArray();
+                if (cards.Length == 0 || grid.ActualWidth <= 0) continue;
+                var bounds = cards.Select(b => b.TransformToAncestor(grid).TransformBounds(new Rect(b.RenderSize))).ToArray();
+                Check(Math.Abs(bounds.Min(b => b.Left)) <= 1 && Math.Abs(bounds.Max(b => b.Right) - grid.ActualWidth) <= 1,
+                    "Card groups must reach the same content edges as full-width panels, without a trailing card margin.");
+                if (bounds.Length > 1 && grid.Columns > 1)
+                    Check(Math.Abs(bounds[1].Left - bounds[0].Right - grid.ColumnSpacing) <= 1 && Math.Abs(bounds[0].Width - bounds[1].Width) <= 1,
+                        "Comparison cards must keep equal widths and a genuine internal gap at every DPI.");
+            }
+        }
         foreach (var (w, h, scale) in sizes)
         {
             renderingScale = scale;
             view.ShowFixture(scope, Fixture());
             Field<TabControl>("Workspace").SelectedItem = view.FindName("OverviewTab"); Field<ScrollViewer>("OverviewScroll").ScrollToTop();
             Layout(w, h); Capture($"overview-{w}-{scale * 100:0}", w, h, scale);
+            CheckEdges(Field<ScrollViewer>("OverviewScroll"));
             var trend = Field<ContentControl>("TrendHost");
             Check(Math.Abs(VisualTreeHelper.GetDpi(trend).DpiScaleX - scale) < .001, $"DPI must propagate into the actual chart visual: {w} DIP, requested {scale}, actual {VisualTreeHelper.GetDpi(trend).DpiScaleX}.");
             Check(Field<AdaptiveGrid>("TrendGrid").Columns == (w >= 900 ? 3 : w >= 600 ? 2 : 1), "Trend graphs must reflow according to their inner available width.");
@@ -104,9 +126,11 @@ internal static partial class PerformanceUiChecks
             Field<Expander>("VisionExplorer").IsExpanded = false; Field<Expander>("MomentExplorer").IsExpanded = false;
             Field<ContentControl>("LevelHost").BringIntoView(); Layout(w, h);
             Capture($"progress-{w}-{scale * 100:0}", w, h, scale);
+            CheckEdges(Field<ScrollViewer>("ReviewScroll"));
             Check(Field<ScrollViewer>("ReviewScroll").ScrollableWidth <= 1, "Review sections must reflow without horizontal page overflow.");
             Field<TabControl>("Workspace").SelectedItem = view.FindName("PicksTab"); Layout(w, h);
             Capture($"picks-{w}-{scale * 100:0}", w, h, scale);
+            CheckEdges(Field<ScrollViewer>("PicksScroll"));
             Check(Field<ScrollViewer>("PicksScroll").ScrollableWidth <= 1 && Field<DataGrid>("PickGrid").ActualWidth >= 340, "Pick evidence must remain readable after it stacks below the chart.");
         }
         root.Child = null;
