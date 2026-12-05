@@ -11,6 +11,7 @@ using Size=System.Windows.Size;
 using Color=System.Windows.Media.Color;
 using Button=System.Windows.Controls.Button;
 using ComboBox=System.Windows.Controls.ComboBox;
+using Control=System.Windows.Controls.Control;
 
 internal static class ReplayMapUiChecks
 {

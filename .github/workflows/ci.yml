@@ -134,7 +134,8 @@ jobs:
           )
           if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
             $base = git rev-parse HEAD^1
-            $startupChanges = git diff --name-only $base HEAD -- scripts/Build-Release.ps1 RiotAutoLogin/RiotAutoLogin.csproj RiotAutoLogin/App.xaml RiotAutoLogin/App.xaml.cs RiotAutoLogin/MainWindow.xaml RiotAutoLogin/MainWindow.xaml.cs RiotAutoLogin/Models RiotAutoLogin/Services/AccountService.cs
+            # Replay-only models are never loaded while opening the account shell.
+            $startupChanges = git diff --name-only $base HEAD -- scripts/Build-Release.ps1 RiotAutoLogin/RiotAutoLogin.csproj RiotAutoLogin/App.xaml RiotAutoLogin/App.xaml.cs RiotAutoLogin/MainWindow.xaml RiotAutoLogin/MainWindow.xaml.cs RiotAutoLogin/Models RiotAutoLogin/Services/AccountService.cs ":(exclude)RiotAutoLogin/Models/ReplayMapData.cs"
             if ($startupChanges) {
               $baseline = Join-Path $env:RUNNER_TEMP 'startup-baseline'
               git worktree add --detach $baseline $base
