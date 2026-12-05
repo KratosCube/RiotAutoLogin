@@ -37,8 +37,23 @@ internal static class ReplayMapChecks
             Check((await ReplayMapCache.LoadAsync(file,match,default,cache)).Players.Length==10&&Directory.GetFiles(cache).Length==1&&File.GetLastWriteTimeUtc(saved)==stamp,"Client/API champion-name variants must reuse the same validated cache.");
             match.Players[1].Champion="LeeSin";
             File.WriteAllText(saved,"broken cache");Check((await ReplayMapCache.LoadAsync(file,match,default,cache)).Wards.Count==1,"Corrupt cache must recover by decoding the source.");
+            var metadata=ReplayMapReader.Inspect(file,default);
+            Check(metadata.Id=="EUN1_123"&&metadata.Players.Count==10&&metadata.OwnId==0&&metadata.Map==null&&metadata.Started==0,"A local replay must get its own roster/identity without inventing account, map or date metadata.");
+            var saved=new ReplaySavedGame(match,new PerformanceTimeline());
+            Check(ReferenceEquals(ReplayMapSource.FindSaved(metadata,new[]{saved}),saved),"An exact identity/roster/duration match can reuse its saved timeline.");
             string wrong=Path.Combine(dir,"NA1_999.rofl");File.Copy(file,wrong);
+            var other=ReplayMapReader.Inspect(wrong,default);
+            Check(other.Id=="NA1_999"&&ReplayMapReader.Read(wrong,other,default).Players.Length==10,"Another supported replay must decode using its own metadata.");
+            Check(ReplayMapSource.FindSaved(other,new[]{saved})==null,"Selecting another replay must not attach the previously selected game's events.");
+            string renamed=Path.Combine(dir,"renamed.rofl");File.Copy(file,renamed);var unknown=ReplayMapReader.Inspect(renamed,default);
+            Check(unknown.Id==""&&ReplayMapReader.Read(renamed,unknown,default).Players.Length==10&&ReplayMapSource.FindSaved(unknown,new[]{saved})==null,"A renamed replay remains viewable locally without guessing a match ID or attaching API data.");
+            metadata.Players[0].Champion="Different";Check(ReplayMapSource.FindSaved(metadata,new[]{saved})==null,"Filename alone is insufficient to attach a saved timeline.");
+
             Reject(()=>ReplayMapReader.Read(wrong,match,default),"All platforms need match identity guards.");
+            Check(Reject(()=>ReplayMapReader.Read(wrong,match,default),"Wrong-game replay rejected.").Message.Contains("EUN1-123.rofl"),"A mismatch must show the expected replay filename.");
+            string versionFile=Path.Combine(dir,"unsupported.rofl");var differentBuild=File.ReadAllBytes(file);differentBuild[15]=(byte)'9';File.WriteAllBytes(versionFile,differentBuild);
+            string versionMessage=Reject(()=>ReplayMapReader.Read(versionFile,match,default),"Unknown build rejected.").Message;
+            Check(versionMessage.Contains("96.23.841.8428")&&versionMessage.Contains(ReplayMapReader.Build),"Compatibility errors must identify both actual and supported builds.");
             var unsupported=File.ReadAllBytes(file);unsupported[6]^=1;File.WriteAllBytes(wrong,unsupported);Reject(()=>ReplayMapReader.Read(wrong,match,default),"Reject unknown fingerprints.");
             File.WriteAllBytes(wrong,File.ReadAllBytes(file)[..100]);Reject(()=>ReplayMapReader.Read(wrong,match,default),"Reject truncated replay.");
             using var cancellation=new CancellationTokenSource();cancellation.Cancel();
@@ -47,5 +62,5 @@ internal static class ReplayMapChecks
         }
         finally{Directory.Delete(dir,true);}
     }
-    private static void Reject(Action action,string message){try{action();}catch(Exception ex) when(ex is IOException or InvalidDataException){return;}throw new Exception(message);}
+    private static Exception Reject(Action action,string message){try{action();}catch(Exception ex) when(ex is IOException or InvalidDataException){return ex;}throw new Exception(message);}
 }

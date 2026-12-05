@@ -70,3 +70,50 @@ matches. Before merging into stable, compare the C# output and positions against
 those same local files and the historical HTML/decoder output, especially first
 40 seconds, Yuumi intervals and ward counts/lifetimes. No new patch is supported
 until its full profile has independent validation.
+
+
+### Replay selection and visible failures
+
+Open the Analytics detail for the same game as the ROFL. A replay named
+`EUN1-123.rofl` belongs to Analytics match `EUN1_123`; it cannot be attached to a
+different match. The chooser suggests the expected filename. Wrong-game errors
+show that filename and explain selecting the corresponding Analytics match.
+Identity, roster and duration checks remain enforced to avoid mixing another
+replay with the selected game's Riot timeline.
+
+Loading now has a central progress card and cancellation. Failure is shown in a
+prominent card with an actionable explanation, not only the muted header text.
+Version failures show the actual and supported League builds, without exposing
+packet IDs or fingerprints. A new selection supersedes previous background reads
+and automatic discovery. Native UI checks exercise the real asynchronous loading
+path, visible wrong-match/build errors, overlapping requests and recovery.
+
+## Standalone ROFL opening
+
+Analytics now has **Open replay** next to its import controls. It works without
+selecting a match, account history or a running League client. The replay viewer's
+own Open replay button also opens any supported local SR replay, replacing the
+old game context. Header/footer inspection derives roster and duration locally;
+version/fingerprint checks still run before decoding. It does not merely disable
+the mismatch guard or combine another replay with the previous game's timeline.
+
+A canonical platform/game filename supplies the optional match ID. Renamed files
+also open locally, with no guessed ID. Saved API data attaches only on matching ID,
+team/champion roster, compatible duration and SR map context. Otherwise building
+states stay unknown. Importing a raw timeline requires an identifiable source ID.
+Old imported/saved events are cleared whenever a new replay is selected.
+
+ROFL2 footer metadata here does not contain a reliable map ID, queue, date or own
+player. These remain unknown in the local context; the renderer explicitly uses a
+**Summoner's Rift view**, not automatic support for other maps. Known saved games
+from another map are rejected. The decoder profile remains 16.23.841.8428 only.
+
+`RiotAutoLogin.Tests --replay-check <file>` is an offline C# verifier. Its output
+contains aggregate counts/times, not account names or PUUIDs. The portable Linux
+verifier is built in CI so private local files can be checked without uploading
+replays to GitHub. `--replay-smoke` exercises it with a synthetic compressed replay.
+The app itself still needs neither this verifier nor Python to open a replay.
+
+This change supersedes the earlier guidance requiring the selected Analytics game
+for a manual file open. Explicit match-bound decoder calls still enforce their
+identity guard; standalone opening first creates a context from the selected file.
