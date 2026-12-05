@@ -17,7 +17,6 @@ internal static partial class ReplayMapReader
 {
     internal const string Build = "16.23.841.8428";
     private const uint First = 0x40000151;
-    private static readonly byte[] Fingerprint = Convert.FromHexString("8bbfcd5af2bc92db");
     private static readonly byte[] Codec = Convert.FromHexString("40d32e90b193f0dac073a303ad7f70b70bf61b41e81a69efce27be51a63e593c02a0098b6e28ff168c99bf144f7c0558534bd134abd629d204746254b6104c2560d58ab2fb971287aa2cb9c6df3bc2f8f72d819ddefd529ae22061c4d7916fa95dcb82d45ccc640e33ebae89dc39f4b8d001965595082b0c7257f580c85ebb0de0751f2a8449796cb588a56d6694e41ee76a262f36e6e57d3f5668b08d1342bc24788e189c4d00cf154e6344b377f9e3ca223546baf165a16b111c31f221ed7eee7638a8e92343af3adbfa5aecfeac71ea7a0a8fbd489f4aa2b4675f06fc5b3245cd831d8598f3c717477b869207c1303d9e50dde10f9ba737d819d9c3c9c5a4");
     private static readonly byte[] CampSignature = Convert.FromHexString("322119a9093c955221ca9f523cc1b7f43cc61fcac6");
     private static readonly byte[] AlternateCamp = Convert.FromHexString("cd9b9cb2eddd8e7dc15a4de6");

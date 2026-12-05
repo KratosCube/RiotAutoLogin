@@ -6,6 +6,8 @@ using System.Windows.Media.Imaging;
 using RiotAutoLogin.Controls;
 using RiotAutoLogin.Models;
 using RiotAutoLogin.Services;
+using Application=System.Windows.Application;
+using Brush=System.Windows.Media.Brush;
 using Point=System.Windows.Point;
 using Size=System.Windows.Size;
 using Color=System.Windows.Media.Color;
@@ -28,7 +30,8 @@ internal static class ReplayMapUiChecks
         data.Attachments.Add(new(3,2,20,40,40));
         var timeline=new PerformanceTimeline();
         timeline.Plays.Add(new ReviewEvent {Kind="BUILDING_KILL",TimestampMs=30000,BuildingTeam=100,BuildingType="TOWER_BUILDING",TowerType="OUTER_TURRET",PositionX=981,PositionZ=10441});
-        var window=new ReplayMapWindow(match,timeline,false,Path.Combine(dir,"cache"));
+        timeline.Plays.Add(new ReviewEvent {Kind="CHAMPION_KILL",Victim=1,TimestampMs=30000,PositionX=6000,PositionZ=6000});
+        var window=new ReplayMapTestHost(match,timeline,false,Path.Combine(dir,"cache"));
         try
         {
             window.SetPreviewData(data);
@@ -64,7 +67,7 @@ internal static class ReplayMapUiChecks
             }
             foreach(double scale in new[]{1d,1.25,1.5,2d})
             {
-                var probe=new ReplayMapWindow.MapSurface{Data=data,Time=30,MapImage=surface.MapImage};
+                var probe=new ReplayMapView.MapSurface{Data=data,Time=30,MapImage=surface.MapImage};
                 foreach(var image in surface.Images)probe.Images[image.Key]=image.Value;
                 VisualTreeHelper.SetRootDpi(probe,new DpiScale(scale,scale));
                 probe.Measure(new Size(500,500));probe.Arrange(new Rect(0,0,500,500));probe.UpdateLayout();
@@ -78,6 +81,14 @@ internal static class ReplayMapUiChecks
             }
             window.Width=1050;window.Height=830;window.UpdateLayout();
             // Exact hit lists are the same ones used for clickable details.
+            window.TimeSlider.Value=31;Render(surface);Check(surface.MarkerDetails.Any(t=>t.Contains("Death recorded")),"Recorded deaths have a distinct clickable map marker.");
+            window.TimeSlider.Value=20;Render(surface);Check(!surface.MarkerDetails.Any(t=>t.Contains("Death recorded")),"Seeking before the death removes its marker.");
+            var center=new Point(surface.ActualWidth/2,surface.ActualHeight/2);
+            surface.DrawingMode=true;Check(surface.BeginDrawing(center),"The native surface accepts map-relative drawing input.");
+            surface.ContinueDrawing(new Point(center.X+40,center.Y+20));surface.FinishStroke();Render(surface);
+            Check(surface.Drawing.Strokes.Count==1&&surface.Drawing.Strokes[0].Points.Count==2,"Native drawing uses the same bounded model as pointer input.");
+            AccountGridChecks.Capture(window,"replay-map-drawing-preview.png");surface.DrawingMode=false;
+
             window.TimeSlider.Value=30;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==10,"Show all ten champions, including attached Yuumi.");
             Check(surface.MarkerDetails.Any(t=>t.Contains("Attached to Jinx")),"Attachment must identify its decoded host.");
             Check(surface.MarkerDetails.Any(t=>t.Contains("Trinket ward")),"Active ward visible.");
@@ -91,12 +102,13 @@ internal static class ReplayMapUiChecks
             surface.Team=0;surface.ShowOld=false;window.TimeSlider.Value=70;Render(surface);Check(!surface.MarkerDetails.Any(t=>t.Contains("Last known")),"Uncertain-position toggle hides only uncertain markers.");
             // Exercise the real asynchronous load/cache path, not SetPreviewData.
             Check(Await(StartLoad(window,file))&&!window.LoadFeedbackVisible&&window.TimeSlider.IsEnabled,"Opening a valid ROFL must dismiss feedback and enable playback.");
+            Check(surface.Drawing.Strokes.Count==0,"Switching replay files clears the previous game drawings.");
             string wrong=Path.Combine(dir,"NA1_999.rofl");File.Copy(file,wrong);
             Check(Await(StartLoad(window,wrong))&&!window.LoadFeedbackVisible&&window.CurrentReplay?.Id=="NA1_999"&&window.CurrentTimeline==null,"A different replay must replace the selected game and discard its timeline.");
             window.TimeSlider.Value=30;Render(surface);
             Check(surface.MarkerDetails.Any(t=>t.Contains("Top outer turret")&&t.Contains("Blue")),"The old game's turret kill must not leak into another replay.");
             Check(Await(StartLoad(window,file))&&ReferenceEquals(window.CurrentTimeline,timeline),"Returning to the matching replay may reuse its saved timeline.");
-            var standalone=new ReplayMapWindow(null,null,false,Path.Combine(dir,"cache"));
+            var standalone=new ReplayMapTestHost(null,null,false,Path.Combine(dir,"cache"));
             try
             {
                 standalone.Show();Check(Await(StartLoad(standalone,wrong))&&standalone.CurrentReplay?.Players.Count==10&&standalone.CurrentTimeline==null,"Opening a local replay must work without any selected Analytics game.");
@@ -110,8 +122,20 @@ internal static class ReplayMapUiChecks
             Check(window.Surface.Data==null&&window.LoadFeedbackVisible&&window.LoadFeedbackText.Contains("96.23.841.8428"),"A superseded read must not overwrite the latest failure.");
             Check(Await(StartLoad(window,file))&&window.Surface.Data!=null&&!window.LoadFeedbackVisible,"Opening a valid replay after an error must recover normally.");
             var eventTimeline=new PerformanceTimeline{MapDetailVersion=1};
-            var apiWindow=new ReplayMapWindow(null,null,false,Path.Combine(dir,"cache"),events:(source,token)=>Task.FromResult(new ReplayTimelineResult(new ReplaySavedGame(source,eventTimeline),"Riot events loaded")));
+            var apiWindow=new ReplayMapTestHost(null,null,false,Path.Combine(dir,"cache"),events:(source,token)=>Task.FromResult(new ReplayTimelineResult(new ReplaySavedGame(source,eventTimeline),"Riot events loaded")));
             try{apiWindow.Show();Check(Await(StartLoad(apiWindow,file))&&ReferenceEquals(apiWindow.CurrentTimeline,eventTimeline),"Opening a replay must attach automatically retrieved, verified events without a JSON chooser.");}finally{apiWindow.Close();}
+            analytics.ShowFixtures();
+            var inlineHost=new Window{Content=analytics,Width=1280,Height=900,Background=(Brush)Application.Current.FindResource("MainBackgroundBrush")};
+            try
+            {
+                inlineHost.Show();int windows=Application.Current.Windows.Count;
+                Check(Await(analytics.Dispatcher.InvokeAsync(()=>analytics.OpenEmbeddedReplayAsync(file,false)).Task.Unwrap()),"Open replay embeds a reusable viewer in Analytics.");
+                Check(Application.Current.Windows.Count==windows&&analytics.EmbeddedReplay!=null&&ReferenceEquals(Window.GetWindow(analytics.EmbeddedReplay),inlineHost),"Opening the map must not create another production window.");
+                var embedded=analytics.EmbeddedReplay!;embedded.Surface.MapImage=surface.MapImage;foreach(var image in surface.Images)embedded.Surface.Images[image.Key]=image.Value;
+                embedded.TimeSlider.Value=30;inlineHost.UpdateLayout();Render(embedded.Surface);
+                AccountGridChecks.Capture(inlineHost,"replay-map-inline-preview.png");
+            }
+            finally{analytics.EmbeddedReplay?.Dispose();inlineHost.Close();}
             string librarySettings=Path.Combine(dir,"library.json");new ReplayLibrarySettings{Folder=dir,Watch=true}.Save(librarySettings);
             var replayLibrary=new ReplayLibraryControl(()=>new[]{new ReplaySavedGame(match,timeline)},settingsPath:librarySettings);
             var libraryHost=new Window{Content=replayLibrary,Width=960,Height=640,Background=(System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("MainBackgroundBrush"),Foreground=(System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("TextColorBrush")};
@@ -135,7 +159,7 @@ internal static class ReplayMapUiChecks
         }
         finally{window.Close();Directory.Delete(dir,true);}
     }
-    private static Task<bool> StartLoad(ReplayMapWindow window,string path)=>
+    private static Task<bool> StartLoad(ReplayMapTestHost window,string path)=>
         window.Dispatcher.InvokeAsync(()=>window.OpenReplayAsync(path,false),System.Windows.Threading.DispatcherPriority.Normal).Task.Unwrap();
     private static T Await<T>(Task<T> task)
     {
