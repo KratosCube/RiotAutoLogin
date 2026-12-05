@@ -284,7 +284,7 @@ internal sealed class ReplayMapWindow : Window
             dc.DrawRoundedRectangle(Dark,new Pen(Brushes.DimGray,1),rect,9,9);
             dc.PushClip(new RectangleGeometry(rect,9,9));
             if(MapImage!=null)dc.DrawImage(MapImage,rect);
-            else { for(int i=1;i<10;i++){double d=i*size/10;dc.DrawLine(new Pen(Brushes.DarkSlateGray,.6),new(rect.X+d,rect.Y),new(rect.X+d,rect.Bottom));dc.DrawLine(new Pen(Brushes.DarkSlateGray,.6),new(rect.X,rect.Y+d),new(rect.Right,rect.Y+d));} }
+            else { for(int i=1;i<10;i++){double offset=i*size/10;dc.DrawLine(new Pen(Brushes.DarkSlateGray,.6),new(rect.X+offset,rect.Y),new(rect.X+offset,rect.Bottom));dc.DrawLine(new Pen(Brushes.DarkSlateGray,.6),new(rect.X,rect.Y+offset),new(rect.Right,rect.Y+offset));} }
             Point XY(ReplayMapReader.Position p){var q=ReplayMapProjection.Normalize(p.X,p.Z);return new(rect.X+size*q.X,rect.Y+size*q.Y);}
             if(Data==null){Label(dc,"Open a replay to begin",new(rect.X+size/2,rect.Y+size/2),16,Brushes.White);dc.Pop();return;}
             var d=Data;

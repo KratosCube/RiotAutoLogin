@@ -17,9 +17,9 @@ internal static class ReplayMapAssets
         ["Blue Buff"]="characters/sru_blue/hud/bluesentinel_circle.png",
         ["Red Buff"]="characters/sru_red/hud/brambleback_circle.png",
         ["Gromp"]="characters/sru_gromp/hud/gromp_circle.png",
-        ["Wolves"]="characters/sru_murkwolf/hud/murkwolf_circle.png",
+        ["Wolves"]="characters/sru_murkwolf/hud/greatermurkwolf_circle.png",
         ["Raptors"]="characters/sru_razorbeak/hud/razorbeak_circle.png",
-        ["Krugs"]="characters/sru_krug/hud/krug_circle.png",
+        ["Krugs"]="characters/sru_krug/hud/ancientkrug_circle.png",
         ["Dragon"]="characters/sru_dragon/hud/dragon_circle.png"
     };
     private static readonly SemaphoreSlim Downloads=new(4);
