@@ -11,7 +11,7 @@ using System.Windows.Media.Imaging;
 
 namespace RiotAutoLogin.Services;
 
-internal sealed record AccountArtworkRequest(string Identity, string AvatarPath);
+internal sealed record AccountArtworkRequest(string Identity, string AvatarPath, int PixelSize = 768);
 internal sealed record AccountArtwork(ImageSource? Image, string Caption, string Description);
 
 internal static class AccountArtworkAssets
@@ -30,7 +30,7 @@ internal static class AccountArtworkAssets
             if (Cache.TryGetValue(request, out var saved) && saved.Stamp == stamp && saved.Until > DateTime.UtcNow) work = saved.Work;
             else
             {
-                while (Cache.Count >= 8) Cache.Remove(Cache.Keys.First());
+                while (Cache.Count >= 24) Cache.Remove(Cache.Keys.First());
                 work = LoadAsync(request, path);
                 Cache[request] = (stamp, DateTime.UtcNow.AddMinutes(5), work);
             }
@@ -55,7 +55,7 @@ internal static class AccountArtworkAssets
         {
             if (!string.IsNullOrWhiteSpace(request.AvatarPath))
             {
-                var custom = ReadAvatar(request.AvatarPath);
+                var custom = ReadAvatar(request.AvatarPath, request.PixelSize);
                 if (custom != null) return new(custom, "", "Your account image");
             }
             // Read only a projection, never instantiate the much larger timelines.
@@ -68,17 +68,15 @@ internal static class AccountArtworkAssets
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException) { }
         finally { Reads.Release(); }
         if (profile == null) return new(null, "", "");
-        var image = await ChampionPortraitAssets.GetSplashAsync(profile.Champion).ConfigureAwait(false);
+        var image = await ChampionPortraitAssets.GetSplashAsync(profile.Champion, request.PixelSize).ConfigureAwait(false);
         return new(image, image == null ? "" : profile.Champion,
             $"Most played in saved Analytics history: {profile.Champion} · {profile.Games} of {profile.SavedGames} games. Classic artwork; skin usage is not recorded in match history.");
     }
-    internal static BitmapImage? ReadAvatar(string path)
+    internal static BitmapImage? ReadAvatar(string path, int maximumPixels = 768)
     {
         try
         {
-            using var input = File.OpenRead(path);
-            var image = new BitmapImage();image.BeginInit();image.CacheOption = BitmapCacheOption.OnLoad;
-            image.DecodePixelWidth = 768;image.StreamSource = input;image.EndInit();image.Freeze();return image;
+            return ThumbnailDecoder.Read(path, maximumPixels);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or FileFormatException) { return null; }
     }

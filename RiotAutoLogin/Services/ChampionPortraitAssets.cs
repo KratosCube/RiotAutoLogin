@@ -37,22 +37,15 @@ internal static class ChampionPortraitAssets
             return task;
         }
     }
-    internal static Task<ImageSource?> GetSplashAsync(string champion)
+    internal static Task<ImageSource?> GetSplashAsync(string champion, int maximumPixels = 768)
     {
         string key = Key(champion);
         if (key.Length == 0) return Task.FromResult<ImageSource?>(null);
-        lock (Sync)
-        {
-            string cacheKey = "splash/" + key;
-            if (Images.TryGetValue(cacheKey, out var saved) && saved.Retry > DateTime.UtcNow) return saved.Task;
-            var task = LoadAsync(key, true);
-            Images[cacheKey] = (DateTime.UtcNow.AddMinutes(5), task);
-            return task;
-        }
+        return LoadAsync(key, true, maximumPixels);
     }
-    private static async Task<ImageSource?> LoadAsync(string key, bool splash = false)
+    private static async Task<ImageSource?> LoadAsync(string key, bool splash = false, int maximumPixels = 768)
     {
-        await Downloads.WaitAsync().ConfigureAwait(false);
+        if (!splash) await Downloads.WaitAsync().ConfigureAwait(false);
         try
         {
             var (version, catalog) = await CatalogAsync().ConfigureAwait(false);
@@ -61,11 +54,12 @@ internal static class ChampionPortraitAssets
             string url = splash
                 ? $"https://ddragon.leagueoflegends.com/cdn/img/champion/splash/{Path.GetFileNameWithoutExtension(file)}_0.jpg"
                 : $"https://ddragon.leagueoflegends.com/cdn/{version}/img/champion/{file}";
-            return await DataDragonService.DownloadImageAsync(url).ConfigureAwait(false);
+            return splash ? await DataDragonService.DownloadThumbnailAsync(url, maximumPixels).ConfigureAwait(false)
+                : await DataDragonService.DownloadImageAsync(url).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException)
         { return null; }
-        finally { Downloads.Release(); }
+        finally { if (!splash) Downloads.Release(); }
     }
     private static bool SafeFile(string file) => !string.IsNullOrEmpty(file) && file.EndsWith(".png", StringComparison.Ordinal) && !file.Contains("..", StringComparison.Ordinal) && file.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.');
     private static async Task<(string Version, Dictionary<string, string> Catalog)> CatalogAsync()

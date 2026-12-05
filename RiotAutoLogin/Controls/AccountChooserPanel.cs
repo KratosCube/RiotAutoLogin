@@ -28,7 +28,9 @@ public sealed class AccountChooserPanel : Panel
         if (children.Length == 0) return new Size();
         bool showcase = children.Length <= 3;
         double width = double.IsFinite(available.Width) ? available.Width : 920;
-        _columns = Math.Clamp((int)(width / (showcase ? (children.Length == 3 ? 220 : 260) : 180)), 1, showcase ? children.Length : 4);
+        _columns = Math.Clamp((int)(width / (showcase ? (children.Length == 3 ? 220 : 260) : 220)), 1, showcase ? children.Length : 6);
+        // For example, fifteen accounts use 5×3 instead of 6+6+3.
+        if (!showcase) _columns = (int)Math.Ceiling(children.Length / Math.Ceiling(children.Length / (double)_columns));
         double cellWidth = width / _columns;
         _rowHeight = 0;
         foreach (var child in children)

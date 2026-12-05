@@ -17,7 +17,10 @@ build and confirm that the saved account file stays byte-for-byte unchanged.
 ## Layout and artwork
 
 The chooser uses one, two or three wide artwork cards for up to three saved
-accounts. Additional accounts use a compact four-column grid where space permits.
+accounts. Additional accounts use compact illustrated cards in up to six columns,
+depending on available width. Rows are balanced: fifteen accounts use five columns
+on a wide window, rather than a short trailing row of three. Smaller windows
+retain readable widths and scroll above the reserved summary.
 The artwork header adapts to the actual scroll viewport height; account statistics
 remain inside the card and the reserved bottom summary stays outside the scroller.
 Narrow layouts reduce the column count and scroll rather than overlap cards.
@@ -31,7 +34,8 @@ the image into the statistics area without adding explanatory text.
 
 Artwork priority:
 
-1. The account's existing custom image, decoded to at most 768px wide.
+1. The account's existing custom image, decoded to at most 768px on either axis
+   for showcase cards or 512px for compact cards, preserving aspect ratio.
 2. Classic splash artwork for the most played champion in that account's saved
    Analytics history, across the imported queues. Only the recorded owning player
    counts. The tooltip states the saved sample; this is not a lifetime claim.
@@ -41,11 +45,21 @@ Saved history contains champion usage but no skin usage. No favourite skin is
 inferred from rank, ownership, a hover or the latest selection. Users can already
 choose a skin illustration as their custom account image. Splash assets follow
 [Riot's Data Dragon format](https://developer.riotgames.com/docs/lol#data-dragon_data-assets_champions).
-They share the portrait catalog and the application's persistent image cache.
+They share the portrait catalog and the application's persistent encoded image cache.
+Compact splashes are downsampled directly from that cache, with at most two
+thumbnail loads and 24 shared frozen thumbnail entries. A separate full-resolution
+splash is not retained for each compact card.
 
-Only visible showcase controls request images. Work starts after the initial
-render priority, outside the UI thread, with serialized local file reads, bounded
-eight-entry task/image reuse and file stamps. Successful art is reused until its
+Both card sizes use a shaded artwork header. Compact cards omit the duplicate
+small avatar and keep champion captions/action hints for the larger showcase mode.
+Identity text has additional shading; rank and stats stay on a solid background.
+The normal themed gradient remains when art is unavailable, without loading labels.
+
+Only artwork intersecting the actual scroll viewport requests images. Scroll and
+resize callbacks discover newly visible cards; leaving the viewport releases the
+control's displayed bitmap. Unload detaches scroll/account subscriptions. Work
+starts after initial render priority, outside the UI thread, with serialized local
+file reads, bounded 24-entry task/image reuse and file stamps. Successful art is reused until its
 source changes; failures may retry after five minutes. JSON projection skips
 timeline objects and unrelated statistics, uses the account's normalized Riot ID
 and region, and declines files larger than 128 MiB. Reads permit atomic history
@@ -54,13 +68,14 @@ downloads, Riot API key, background polling or League client are required.
 
 Generation and identity guards discard late image completions after account edits,
 reuse or unloading. Loading failures leave the card usable without status labels.
-No artwork is serialized into the startup account file. Dense grids request no
-splash images.
+No artwork is serialized into the startup account file.
 
 Native Windows checks cover 1/2/3-account cards down to 960×640, dense two-row
-visibility, overflow scrolling, named keyboard buttons, rank/queue changes,
+visibility, fifteen accounts at 960×640 and 1500×1000, viewport-only loading,
+bitmap release/re-entry, balanced columns, overflow scrolling, named keyboard buttons, rank/queue changes,
 shared frozen custom-image decoding, replacement invalidation, stale request
-isolation and rounded artwork rendering at 100–200% raster DPI. CI retains
+isolation, bounded tall-photo decoding, shared cached splash thumbnails and rounded
+artwork rendering at 100–200% raster DPI. CI retains
 `account-chooser-*-preview.png` screenshots with real Riot art and synthetic accounts.
 Pure checks cover history projection, account ownership, missing/malformed games
 and an empty-history fallback.
