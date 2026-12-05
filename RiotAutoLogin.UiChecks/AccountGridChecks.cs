@@ -146,8 +146,9 @@ internal static class AccountGridChecks
             if (Element<AccountCardArtwork>(14, "AccountArt").ArtworkImage != null)
                 throw new Exception("A compact card must release its displayed bitmap outside the viewport.");
             window.Width = 1500;window.Height = 1000;viewer.ScrollToTop();window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
             var panel = Children(list).OfType<AccountChooserPanel>().Single();
-            if (panel.Columns != 5) throw new Exception("Fifteen accounts must form balanced five-column rows in a wide window.");
+            if (panel.Columns != 5) throw new Exception($"Fifteen accounts must form balanced five-column rows in a wide window: columns={panel.Columns}, window={window.ActualWidth}×{window.ActualHeight}, viewer={viewer.ActualWidth}, panel={panel.ActualWidth}, requested={window.Width}.");
             for (int i = 0; i < fifteen.Count; i++)
             {
                 CheckVisibleCard(i);
