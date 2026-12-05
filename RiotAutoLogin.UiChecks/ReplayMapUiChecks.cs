@@ -14,6 +14,7 @@ using Color=System.Windows.Media.Color;
 using Button=System.Windows.Controls.Button;
 using CheckBox=System.Windows.Controls.CheckBox;
 using ComboBox=System.Windows.Controls.ComboBox;
+using TabControl=System.Windows.Controls.TabControl;
 using Control=System.Windows.Controls.Control;
 
 internal static class ReplayMapUiChecks
@@ -132,6 +133,16 @@ internal static class ReplayMapUiChecks
             var eventTimeline=new PerformanceTimeline{MapDetailVersion=1};
             var apiWindow=new ReplayMapTestHost(null,null,false,Path.Combine(dir,"cache"),events:(source,token)=>Task.FromResult(new ReplayTimelineResult(new ReplaySavedGame(source,eventTimeline),"Riot events loaded")));
             try{apiWindow.Show();Check(Await(StartLoad(apiWindow,file))&&ReferenceEquals(apiWindow.CurrentTimeline,eventTimeline),"Opening a replay must attach automatically retrieved, verified events without a JSON chooser.");}finally{apiWindow.Close();}
+            var neutral=new PerformanceMatch{Id=match.Id,Map=11,Seconds=match.Seconds,OwnId=0,Players=match.Players};
+            var eventsOnly=new ReplayMapTestHost(match,null,false,Path.Combine(dir,"cache"),events:(_,_)=>Task.FromResult(new ReplayTimelineResult(new ReplaySavedGame(neutral,timeline),"Riot events loaded")));
+            try
+            {
+                eventsOnly.Show();var update=Descendants(eventsOnly).OfType<Button>().Single(b=>Equals(b.Content,"Update events"));
+                Check(update.IsEnabled,"An identified match can request its visual events before a ROFL is downloaded.");
+                update.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(ReferenceEquals(eventsOnly.CurrentTimeline,timeline)&&eventsOnly.Surface.Data==null&&eventsOnly.View.VisualTimeline.Entries.Any(e=>e.Track==ReplayEventTrack.YourDeaths),"A neutral API timeline preserves the known account's own death track without requiring decoded movement.");
+            }
+            finally{eventsOnly.Close();}
             match.Started=DateTimeOffset.UtcNow.ToUnixTimeSeconds();match.DetailVersion=2;timeline.DetailVersion=2;timeline.MapDetailVersion=1;
             var history=new PerformanceHistory();history.Games[match.Id]=match;history.Timelines[match.Id]=timeline;
             analytics.ShowFixture(new Account{GameName="Replay fixture",TagLine="TEST",Region="eun1"},history);

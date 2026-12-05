@@ -162,7 +162,10 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     private static readonly double[] Rates={.5,1,2,5,10,20};
     internal ReplayMapView(PerformanceMatch? match,PerformanceTimeline? timeline, bool discoverReplay=true, string? replayCacheDirectory=null, IEnumerable<ReplaySavedGame>? savedGames=null, Func<PerformanceMatch,CancellationToken,Task<ReplayTimelineResult>>? events=null, string? discoveryFolder=null,bool embedded=false,bool matchBound=false)
     {
-        this.match=match;this.perspective=match;boundMatch=matchBound?match:null;this.timeline=timeline;cacheDirectory=replayCacheDirectory;this.events=events;this.discoveryFolder=discoveryFolder;
+        this.match=match;this.perspective=match;boundMatch=matchBound?match:null;this.timeline=timeline;
+        replaySource=match;refreshEvents.IsEnabled=events!=null&&match!=null&&ReplayMapFiles.HasMatchName(match.Id);
+        sourceWork=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        cacheDirectory=replayCacheDirectory;this.events=events;this.discoveryFolder=discoveryFolder;
         this.savedGames=(match==null?Array.Empty<ReplaySavedGame>():new[]{new ReplaySavedGame(match,timeline)}).Concat(savedGames??Array.Empty<ReplaySavedGame>()).ToArray();
 
         UseLayoutRounding=true;SnapsToDevicePixels=true;
@@ -228,7 +231,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         root.Children.Add(layout);layout.Children.Add(surface);
         var feedbackContent=new StackPanel();feedbackContent.Children.Add(loadTitle);feedbackContent.Children.Add(loadMessage);feedbackContent.Children.Add(loadProgress);
         loadFeedback.Background=(Brush)FindResource("CardBackgroundBrush");loadFeedback.Child=feedbackContent;layout.Children.Add(loadFeedback);
-        ShowLoadFeedback(boundMatch!=null?"Add replay movement":"Open a replay", boundMatch!=null?"Recorded match events are available below. Open this game’s downloaded ROFL to add the minimap movement.":"Open a local replay. Supported League build: "+ReplayMapReader.Build+".",false,false);
+        ShowLoadFeedback(boundMatch!=null?"Add replay movement":"Open a replay", boundMatch!=null?"Open this game’s downloaded ROFL for movement. Update events loads its visual event timeline independently.":"Open a local replay. Supported League build: "+ReplayMapReader.Build+".",false,false);
         var sidebar=new Border{Background=(Brush)FindResource("CardBackgroundBrush"),CornerRadius=new CornerRadius(10),Padding=new Thickness(12),Margin=new Thickness(10,0,0,0),Visibility=Visibility.Collapsed};
         Grid.SetColumn(sidebar,1);layout.Children.Add(sidebar);
         var side=new StackPanel();sidebar.Child=new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -333,7 +336,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         bool Current()=>!closed&&generation==loadGeneration;
         Pause();open.IsEnabled=false;play.IsEnabled=false;time.IsEnabled=false;status.Text="Reading replay…";
         subtitle.Text="Local replay · "+Path.GetFileName(path);time.Value=0;time.Maximum=1;
-        data=null;surface.Data=null;surface.Drawing.Clear();surface.SetEvents(null,null);timeline=boundMatch==null?null:timeline;match=boundMatch;perspective=boundMatch;replaySource=null;RefreshEventTimeline();eventStatus.Text="";refreshEvents.IsEnabled=false;importTimeline.IsEnabled=false;surface.ClearSelection();detail.Text="Select a marker after the replay loads.";surface.InvalidateVisual();
+        data=null;surface.Data=null;surface.Drawing.Clear();surface.SetEvents(null,null);timeline=boundMatch==null?null:timeline;match=boundMatch;perspective=boundMatch;replaySource=boundMatch;RefreshEventTimeline();eventStatus.Text="";refreshEvents.IsEnabled=false;importTimeline.IsEnabled=false;surface.ClearSelection();detail.Text="Select a marker after the replay loads.";surface.InvalidateVisual();
         ShowLoadFeedback("Reading replay…",Path.GetFileName(path)+"\nThe replay is being processed locally. You can cancel this operation.",true,false);
         try
         {
@@ -386,7 +389,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         finally
         {
             if(ReferenceEquals(activeLoad,request))activeLoad=null;
-            if(Current()){open.IsEnabled=true;cancelLoad.Visibility=Visibility.Collapsed;loadProgress.IsIndeterminate=false;}
+            if(Current()){open.IsEnabled=true;cancelLoad.Visibility=Visibility.Collapsed;loadProgress.IsIndeterminate=false;refreshEvents.IsEnabled=events!=null&&ReplayMapFiles.HasMatchName((replaySource??boundMatch)?.Id??"");}
         }
     }
     private async Task UpdateEvents(PerformanceMatch source,int generation,CancellationToken token)

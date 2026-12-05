@@ -270,7 +270,8 @@ use the recorded taking team. No absent events or player perspective are guessed
 
 `ReplayEventTimeline` is always next to playback and does not require a decoded
 ROFL when a saved Riot timeline is available. If events are missing it explains how
-to complete match analysis. Click a marker to seek; numbered dense groups retain
+to complete match analysis. Update events can also fetch a known match’s events
+without first downloading a ROFL. Click a marker to seek; numbered dense groups retain
 all source events and cycle them on repeated clicks. Hover gives event details;
 Left/Right/Home/End navigates recorded times. Resource plots, the visual timeline,
 playback slider and minimap share one time cursor in both directions. Manual seeks
