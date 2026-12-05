@@ -39,15 +39,15 @@ internal static class ReplayMapChecks
             File.WriteAllText(saved,"broken cache");Check((await ReplayMapCache.LoadAsync(file,match,default,cache)).Wards.Count==1,"Corrupt cache must recover by decoding the source.");
             var metadata=ReplayMapReader.Inspect(file,default);
             Check(metadata.Id=="EUN1_123"&&metadata.Players.Count==10&&metadata.OwnId==0&&metadata.Map==null&&metadata.Started==0,"A local replay must get its own roster/identity without inventing account, map or date metadata.");
-            var saved=new ReplaySavedGame(match,new PerformanceTimeline());
-            Check(ReferenceEquals(ReplayMapSource.FindSaved(metadata,new[]{saved}),saved),"An exact identity/roster/duration match can reuse its saved timeline.");
+            var savedGame=new ReplaySavedGame(match,new PerformanceTimeline());
+            Check(ReferenceEquals(ReplayMapSource.FindSaved(metadata,new[]{savedGame}),savedGame),"An exact identity/roster/duration match can reuse its saved timeline.");
             string wrong=Path.Combine(dir,"NA1_999.rofl");File.Copy(file,wrong);
             var other=ReplayMapReader.Inspect(wrong,default);
             Check(other.Id=="NA1_999"&&ReplayMapReader.Read(wrong,other,default).Players.Length==10,"Another supported replay must decode using its own metadata.");
-            Check(ReplayMapSource.FindSaved(other,new[]{saved})==null,"Selecting another replay must not attach the previously selected game's events.");
+            Check(ReplayMapSource.FindSaved(other,new[]{savedGame})==null,"Selecting another replay must not attach the previously selected game's events.");
             string renamed=Path.Combine(dir,"renamed.rofl");File.Copy(file,renamed);var unknown=ReplayMapReader.Inspect(renamed,default);
-            Check(unknown.Id==""&&ReplayMapReader.Read(renamed,unknown,default).Players.Length==10&&ReplayMapSource.FindSaved(unknown,new[]{saved})==null,"A renamed replay remains viewable locally without guessing a match ID or attaching API data.");
-            metadata.Players[0].Champion="Different";Check(ReplayMapSource.FindSaved(metadata,new[]{saved})==null,"Filename alone is insufficient to attach a saved timeline.");
+            Check(unknown.Id==""&&ReplayMapReader.Read(renamed,unknown,default).Players.Length==10&&ReplayMapSource.FindSaved(unknown,new[]{savedGame})==null,"A renamed replay remains viewable locally without guessing a match ID or attaching API data.");
+            metadata.Players[0].Champion="Different";Check(ReplayMapSource.FindSaved(metadata,new[]{savedGame})==null,"Filename alone is insufficient to attach a saved timeline.");
 
             Reject(()=>ReplayMapReader.Read(wrong,match,default),"All platforms need match identity guards.");
             Check(Reject(()=>ReplayMapReader.Read(wrong,match,default),"Wrong-game replay rejected.").Message.Contains("EUN1-123.rofl"),"A mismatch must show the expected replay filename.");

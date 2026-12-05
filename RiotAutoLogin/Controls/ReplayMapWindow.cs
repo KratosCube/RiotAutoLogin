@@ -22,7 +22,7 @@ public partial class PerformanceView
 {
     private ReplayMapWindow CreateReplayMap(PerformanceMatch? selected=null)
     {
-        var saved=_history.Games.Values.Select(m=>new ReplaySavedGame(m,
+        var saved=_history.Games.Select(m=>new ReplaySavedGame(m,
             m.ReviewKey==selected?.ReviewKey?_timeline??_history.Timelines.GetValueOrDefault(m.ReviewKey):_history.Timelines.GetValueOrDefault(m.ReviewKey))).ToArray();
         var window=new ReplayMapWindow(selected,selected==null?null:_timeline,selected!=null,savedGames:saved);
         if(Window.GetWindow(this) is {} owner)window.Owner=owner;
