@@ -19,6 +19,8 @@ internal static class ReplayMapUiChecks
     internal static void Run()
     {
         string dir=Path.Combine(Path.GetTempPath(),"map-ui-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
+        var analytics=new PerformanceView(()=>Array.Empty<Account>(),default);
+        Check(((Button)analytics.FindName("OpenLocalReplay")).IsEnabled,"Local replay opening must not depend on importing account history.");
         var match=ReplayMapFixture.Match();string file=Path.Combine(dir,"EUN1_123.rofl");ReplayMapFixture.Write(file);
         var data=ReplayMapReader.Read(file,match,default);
         // Add an explicitly synthetic attachment to exercise the native renderer.
@@ -26,7 +28,7 @@ internal static class ReplayMapUiChecks
         data.Attachments.Add(new(3,2,20,40,40));
         var timeline=new PerformanceTimeline();
         timeline.Plays.Add(new ReviewEvent {Kind="BUILDING_KILL",TimestampMs=30000,BuildingTeam=100,BuildingType="TOWER_BUILDING",TowerType="OUTER_TURRET",PositionX=981,PositionZ=10441});
-        var window=new ReplayMapWindow(match,timeline,false);
+        var window=new ReplayMapWindow(match,timeline,false,Path.Combine(dir,"cache"));
         try
         {
             window.SetPreviewData(data);
@@ -87,9 +89,45 @@ internal static class ReplayMapUiChecks
             surface.PlayerFilter=2;surface.SelectedPlayer=2;surface.ShowTrail=true;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==1,"Player filter applies to champions as well as wards.");
             surface.PlayerFilter=-1;surface.Team=200;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("Red team"))==5,"Team filter preserves five opposing champions.");
             surface.Team=0;surface.ShowOld=false;window.TimeSlider.Value=70;Render(surface);Check(!surface.MarkerDetails.Any(t=>t.Contains("Last known")),"Uncertain-position toggle hides only uncertain markers.");
+            // Exercise the real asynchronous load/cache path, not SetPreviewData.
+            Check(Await(StartLoad(window,file))&&!window.LoadFeedbackVisible&&window.TimeSlider.IsEnabled,"Opening a valid ROFL must dismiss feedback and enable playback.");
+            string wrong=Path.Combine(dir,"NA1_999.rofl");File.Copy(file,wrong);
+            Check(Await(StartLoad(window,wrong))&&!window.LoadFeedbackVisible&&window.CurrentReplay?.Id=="NA1_999"&&window.CurrentTimeline==null,"A different replay must replace the selected game and discard its timeline.");
+            window.TimeSlider.Value=30;Render(surface);
+            Check(surface.MarkerDetails.Any(t=>t.Contains("Top outer turret")&&t.Contains("Blue")),"The old game's turret kill must not leak into another replay.");
+            Check(Await(StartLoad(window,file))&&ReferenceEquals(window.CurrentTimeline,timeline),"Returning to the matching replay may reuse its saved timeline.");
+            var standalone=new ReplayMapWindow(null,null,false,Path.Combine(dir,"cache"));
+            try
+            {
+                standalone.Show();Check(Await(StartLoad(standalone,wrong))&&standalone.CurrentReplay?.Players.Count==10&&standalone.CurrentTimeline==null,"Opening a local replay must work without any selected Analytics game.");
+            }
+            finally{standalone.Close();}
+            string unsupported=Path.Combine(dir,"unsupported.rofl");var bytes=File.ReadAllBytes(file);bytes[15]=(byte)'9';File.WriteAllBytes(unsupported,bytes);
+            Check(!Await(StartLoad(window,unsupported))&&window.LoadFeedbackText.Contains("96.23.841.8428")&&window.LoadFeedbackText.Contains(ReplayMapReader.Build),"Unsupported builds must display their actual version.");
+            AccountGridChecks.Capture(window,"replay-map-load-error-preview.png");
+            var stale=StartLoad(window,file);var latest=StartLoad(window,unsupported);
+            Await(Task.WhenAll(stale,latest));
+            Check(window.Surface.Data==null&&window.LoadFeedbackVisible&&window.LoadFeedbackText.Contains("96.23.841.8428"),"A superseded read must not overwrite the latest failure.");
+            Check(Await(StartLoad(window,file))&&window.Surface.Data!=null&&!window.LoadFeedbackVisible,"Opening a valid replay after an error must recover normally.");
+            Console.WriteLine("Standalone replay loading passed: no selected game, switching replay identity, safe timeline association, version errors, stale-load protection and recovery.");
             Console.WriteLine("Replay map native UI: portrait layout, narrow/wide controls, attachment, filters, stationary champions and reversible event seeking passed.");
         }
         finally{window.Close();Directory.Delete(dir,true);}
+    }
+    private static Task<bool> StartLoad(ReplayMapWindow window,string path)=>
+        window.Dispatcher.InvokeAsync(()=>window.OpenReplayAsync(path,false),System.Windows.Threading.DispatcherPriority.Normal).Task.Unwrap();
+    private static T Await<T>(Task<T> task)
+    {
+        var timeout=System.Diagnostics.Stopwatch.StartNew();
+        while(!task.IsCompleted)
+        {
+            // Process load continuations without running unrelated startup-idle
+            // watchers or update prompts in the shared application fixture.
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+            if(timeout.Elapsed>TimeSpan.FromSeconds(30))throw new TimeoutException("Replay loading did not finish in the native UI check.");
+            System.Threading.Thread.Sleep(1);
+        }
+        return task.GetAwaiter().GetResult();
     }
     private static BitmapImage Load(string path){var i=new BitmapImage();i.BeginInit();i.CacheOption=BitmapCacheOption.OnLoad;i.UriSource=new Uri(Path.GetFullPath(path));i.EndInit();i.Freeze();return i;}
     private static void Render(FrameworkElement element){element.InvalidateVisual();element.UpdateLayout();element.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Render);new RenderTargetBitmap(Math.Max(1,(int)element.ActualWidth),Math.Max(1,(int)element.ActualHeight),96,96,PixelFormats.Pbgra32).Render(element);}

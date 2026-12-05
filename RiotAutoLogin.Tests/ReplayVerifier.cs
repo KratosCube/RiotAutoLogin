@@ -1,0 +1,23 @@
+using System.Diagnostics;
+using System.Text.Json;
+using RiotAutoLogin.Services;
+
+internal static class ReplayVerifier
+{
+    internal static void Run(string file)
+    {
+        var watch=Stopwatch.StartNew();
+        var source=ReplayMapReader.Inspect(file,default);
+        var data=ReplayMapReader.Read(file,source,default);
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            build=ReplayMapReader.Build,duration=data.Duration,players=data.Players.Length,
+            movementSamples=data.Players.Sum(p=>p.Samples.Count),
+            firstObservations=data.Players.Select(p=>p.Samples.Min(s=>s.Time)).ToArray(),
+            playersAtZero=data.Players.Count(p=>ReplayMapReader.At(p,0)!=null),
+            wards=data.Wards.Count,knownWardEnds=data.Wards.Count(w=>w.End.HasValue),
+            campIntervals=data.Camps.Count,attachments=data.Attachments.Count,
+            seconds=watch.Elapsed.TotalSeconds,notice=data.Notice
+        }));
+    }
+}

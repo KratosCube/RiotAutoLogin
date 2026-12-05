@@ -13,7 +13,7 @@ namespace RiotAutoLogin.Services;
 // Offline, build-bound ROFL2 reader. No client access, account data or replay is sent anywhere.
 // Research used two matches of this build; native parity still needs those local files.
 // Synthetic native regressions cover the transport and supported joins. Unknown versions fail closed.
-internal static class ReplayMapReader
+internal static partial class ReplayMapReader
 {
     internal const string Build = "16.23.841.8428";
     private const uint First = 0x40000151;
@@ -153,24 +153,16 @@ internal static class ReplayMapReader
     internal static Match Read(string file,PerformanceMatch expected,CancellationToken cancel)
     {
         using var stream=File.OpenRead(file); using var reader=new BinaryReader(stream,Encoding.UTF8,true);
-        Check(stream.Length>=275&&stream.Length<=256L*1024*1024,"Unsupported replay size.");
-        Check(reader.ReadBytes(6).SequenceEqual(new byte[]{82,73,79,84,2,0})&&reader.ReadBytes(8).SequenceEqual(Fingerprint),"This replay version is not supported yet.");
-        int length=reader.ReadByte(); Check(Encoding.ASCII.GetString(reader.ReadBytes(length))==Build,"This replay build is not supported yet.");
-        long start=stream.Position; stream.Position=stream.Length-4; int metaSize=reader.ReadInt32();
-        long end=stream.Length-4-metaSize-256; Check(metaSize>0&&metaSize<=4*1024*1024&&end>=start,"Invalid replay metadata.");
-        stream.Position=end+256;
-        using var metadata=JsonDocument.Parse(reader.ReadBytes(metaSize)); var root=metadata.RootElement;
-        using var statsDoc=JsonDocument.Parse(root.GetProperty("statsJson").GetString()??"[]");
-        var stats=statsDoc.RootElement.EnumerateArray().ToArray();
-        var result=new Match{Duration=Number(root,"gameLength")/1000.0};
-        Check(stats.Length==10&&result.Duration>0&&result.Duration<=10800,"Unsupported match format.");
+        var envelope=ReadEnvelope(reader,cancel);
+        long start=envelope.Start,end=envelope.End;var stats=envelope.Stats;
+        var result=new Match{Duration=envelope.Duration};
         Check(expected.Map==null||expected.Map==11,"Only Summoner's Rift is supported.");
-        Check(Math.Abs(expected.Seconds-result.Duration)<=15,"This replay does not match the selected game.");
+        Check(Math.Abs(expected.Seconds-result.Duration)<=15,"This replay does not match the selected game. Open the corresponding match in Analytics, then choose its replay.");
         result.Players=stats.Select(s=>new Player(Text(s,"SKIN"),Number(s,"TEAM"))).ToArray();
         Check(result.Players.All(p=>p.Team is 100 or 200)&&result.Players.Count(p=>p.Team==100)==5,"Unsupported roster.");
-        Check(expected.Players.Count==10&&result.Players.All(p=>expected.Players.Count(q=>q.Team==p.Team&&NameKey(q.Champion)==NameKey(p.Champion))==1),"The champions in this replay do not match the selected game.");
+        Check(expected.Players.Count==10&&result.Players.All(p=>expected.Players.Count(q=>q.Team==p.Team&&NameKey(q.Champion)==NameKey(p.Champion))==1),"The champions in this replay do not match the selected game. Open the corresponding match in Analytics, then choose its replay.");
         var fileName=System.IO.Path.GetFileNameWithoutExtension(file).Replace('-','_');
-        Check(!ReplayMapFiles.HasMatchName(fileName)||string.Equals(fileName,expected.Id,StringComparison.OrdinalIgnoreCase),"The replay belongs to a different match.");
+        Check(!ReplayMapFiles.HasMatchName(fileName)||string.Equals(fileName,expected.Id,StringComparison.OrdinalIgnoreCase),"The replay belongs to a different match. Expected replay: "+expected.Id.Replace('_','-')+".rofl. Open the corresponding match in Analytics, or choose this game's replay.");
         var creates=new Dictionary<uint,Creation>(); var placements=new Dictionary<uint,(int Owner,Clock At)>();
         var positions=new Dictionary<(uint,Clock),Position>(); var snapshots=new Dictionary<uint,List<Sample>>();
         var ends=new Dictionary<uint,List<double>>(); var keyPresence=new Dictionary<int,HashSet<uint>>(); var keyTimes=new Dictionary<int,double>();

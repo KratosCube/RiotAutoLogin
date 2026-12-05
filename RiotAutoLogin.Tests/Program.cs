@@ -2,6 +2,17 @@ using RiotAutoLogin.Models;
 using RiotAutoLogin.Services;
 using System.Text.Json;
 
+// Offline verifier mode for local ROFL regression checks. Never uploads a replay.
+if (args.Length == 2 && args[0] == "--replay-check")
+{
+    ReplayVerifier.Run(args[1]);return;
+}
+if (args.Length == 1 && args[0] == "--replay-smoke")
+{
+    string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".rofl");
+    try{ReplayMapFixture.Write(path,true);ReplayVerifier.Run(path);}finally{File.Delete(path);}return;
+}
+
 if (args.Length == 3 && args[0] == "--preview-archive")
 {
     PreviewChecks.CheckBuiltArchive(args[1], args[2]);

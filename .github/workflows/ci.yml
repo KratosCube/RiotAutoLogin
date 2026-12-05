@@ -33,6 +33,21 @@ jobs:
           python -m pip install -r tools/replay-research/requirements.txt
           python -m unittest discover -s tools/replay-research -p 'test_*.py' -v
 
+      - name: Setup .NET for the portable offline replay verifier
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build and smoke-test the portable replay verifier
+        run: |
+          dotnet publish RiotAutoLogin.Tests/RiotAutoLogin.Tests.csproj -c Release -r linux-x64 --self-contained true -o build/replay-check-linux
+          build/replay-check-linux/RiotAutoLogin.Tests --replay-smoke
+      - name: Retain the offline replay verifier
+        uses: actions/upload-artifact@v4
+        with:
+          name: replay-check-linux
+          path: build/replay-check-linux
+          retention-days: 7
+
   build:
     runs-on: windows-latest
     steps:
@@ -90,6 +105,7 @@ jobs:
           }
 
       - name: Check Quick Login at startup and open Accounts and Settings on Windows
+        timeout-minutes: 5
         run: dotnet run --project RiotAutoLogin.UiChecks/RiotAutoLogin.UiChecks.csproj --configuration Release
 
       - name: Verify isolated developer build
