@@ -74,7 +74,7 @@ internal static class QuickLoginLayoutPreviewChecks
                         var clock = System.Diagnostics.Stopwatch.StartNew();
                         while (image != null && artwork.ArtworkImage == null && clock.Elapsed.TotalSeconds < 5)
                             window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
-                        AccountGridChecks.Capture(window, "account-chooser-preview-dev.png");
+                        AccountGridChecks.Capture(window, "account-chooser-dev-preview.png");
                     }
                     window.Width = previousWidth;window.Height = previousHeight;window.UpdateLayout();
                 }
