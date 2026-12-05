@@ -1,0 +1,97 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using RiotAutoLogin.Controls;
+using RiotAutoLogin.Models;
+using RiotAutoLogin.Services;
+using Point=System.Windows.Point;
+using Size=System.Windows.Size;
+using Color=System.Windows.Media.Color;
+using Button=System.Windows.Controls.Button;
+using ComboBox=System.Windows.Controls.ComboBox;
+using Control=System.Windows.Controls.Control;
+
+internal static class ReplayMapUiChecks
+{
+    private static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    internal static void Run()
+    {
+        string dir=Path.Combine(Path.GetTempPath(),"map-ui-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
+        var match=ReplayMapFixture.Match();string file=Path.Combine(dir,"EUN1_123.rofl");ReplayMapFixture.Write(file);
+        var data=ReplayMapReader.Read(file,match,default);
+        // Add an explicitly synthetic attachment to exercise the native renderer.
+        data.Players[3]=new ReplayMapReader.Player("Yuumi",100){Samples=data.Players[3].Samples};
+        data.Attachments.Add(new(3,2,20,40,40));
+        var timeline=new PerformanceTimeline();
+        timeline.Plays.Add(new ReviewEvent {Kind="BUILDING_KILL",TimestampMs=30000,BuildingTeam=100,BuildingType="TOWER_BUILDING",TowerType="OUTER_TURRET",PositionX=981,PositionZ=10441});
+        var window=new ReplayMapWindow(match,timeline,false);
+        try
+        {
+            window.SetPreviewData(data);
+            var surface=window.Surface;
+            // Asset validation is optional offline. CI downloads the exact pinned
+            // assets ahead of this test, so screenshots use the real map.
+            string assets=Path.Combine("build","replay-assets");
+            foreach(string key in ReplayMapAssets.Paths.Keys)
+            {
+                string path=Path.Combine(assets,key+".png");
+                if(!File.Exists(path))continue;
+                var image=Load(path);
+                if(key=="Map"){Check(image.PixelWidth==image.PixelHeight&&image.PixelWidth>=256,"Minimap must be square and sufficiently detailed.");surface.MapImage=image;}
+                else surface.Images[key]=image;
+            }
+            foreach(string champion in ReplayMapFixture.Champions)
+                surface.Images[champion]=Load(Path.Combine(AppContext.BaseDirectory,"Fixtures","Portraits",champion+".png"));
+            surface.Images["Yuumi"]=surface.Images["Lulu"]; // test-only stand-in; never production artwork
+            window.Show();
+            foreach(var size in new[]{(1050d,830d),(740d,590d),(1440d,900d)})
+            {
+                window.Width=size.Item1;window.Height=size.Item2;window.UpdateLayout();
+                window.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
+                Check(surface.ActualWidth>300&&surface.ActualHeight>100,"Compact layout must retain map space.");
+                var cursor=window.TimeSlider;Check(cursor.ActualWidth>40,"Playback slider must remain reachable.");
+                foreach(var element in Descendants(window).OfType<Control>().Where(c=>c.IsVisible&&c is Button or ComboBox or Slider))
+                {
+                    var bounds=element.TransformToAncestor(window).TransformBounds(new Rect(element.RenderSize));
+                    Check(bounds.Left>=-1&&bounds.Right<=window.ActualWidth+1&&bounds.Bottom<=window.ActualHeight+1,"Replay controls must fit the native window.");
+                }
+                cursor.Value=30;surface.InvalidateVisual();window.UpdateLayout();
+                AccountGridChecks.Capture(window,$"replay-map-{size.Item1:0}-preview.png");
+            }
+            foreach(double scale in new[]{1d,1.25,1.5,2d})
+            {
+                var probe=new ReplayMapWindow.MapSurface{Data=data,Time=30,MapImage=surface.MapImage};
+                foreach(var image in surface.Images)probe.Images[image.Key]=image.Value;
+                VisualTreeHelper.SetRootDpi(probe,new DpiScale(scale,scale));
+                probe.Measure(new Size(500,500));probe.Arrange(new Rect(0,0,500,500));probe.UpdateLayout();
+                var bitmap=new RenderTargetBitmap((int)(500*scale),(int)(500*scale),96*scale,96*scale,PixelFormats.Pbgra32);bitmap.Render(probe);
+                Check(probe.ActualWidth==probe.ActualHeight&&Math.Abs(VisualTreeHelper.GetDpi(probe).DpiScaleX-scale)<.001&&probe.MarkerDetails.Count>=50,"DPI scaling must propagate to the actual rendered square map and its markers.");
+                if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")
+                {
+                    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var output=File.Create(Path.Combine("build",$"replay-map-dpi-{scale*100:0}-preview.png"));png.Save(output);
+                }
+            }
+            window.Width=1050;window.Height=830;window.UpdateLayout();
+            // Exact hit lists are the same ones used for clickable details.
+            window.TimeSlider.Value=30;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==10,"Show all ten champions, including attached Yuumi.");
+            Check(surface.MarkerDetails.Any(t=>t.Contains("Attached to Jinx")),"Attachment must identify its decoded host.");
+            Check(surface.MarkerDetails.Any(t=>t.Contains("Trinket ward")),"Active ward visible.");
+            Check(!surface.MarkerDetails.Any(t=>t.Contains("Top outer turret")&&t.Contains("Blue")),"Destroyed turret hidden at its event time.");
+            window.TimeSlider.Value=70;Render(surface);Check(!surface.MarkerDetails.Any(t=>t.Contains("Trinket ward")),"Expired ward hidden after seek forward.");
+            Check(surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==10,"Idle champions must not disappear as observations age.");
+            window.TimeSlider.Value=20;Render(surface);Check(surface.MarkerDetails.Any(t=>t.Contains("Trinket ward"))&&surface.MarkerDetails.Any(t=>t.Contains("Top outer turret")&&t.Contains("Blue")),"Seeking backwards restores ward and building.");
+            surface.WardMode=1;window.TimeSlider.Value=70;Render(surface);Check(surface.MarkerDetails.Any(t=>t.Contains("Lifetime 00:50")),"Ward history keeps its actual lifetime.");
+            surface.PlayerFilter=2;surface.SelectedPlayer=2;surface.ShowTrail=true;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==1,"Player filter applies to champions as well as wards.");
+            surface.PlayerFilter=-1;surface.Team=200;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("Red team"))==5,"Team filter preserves five opposing champions.");
+            surface.Team=0;surface.ShowOld=false;window.TimeSlider.Value=70;Render(surface);Check(!surface.MarkerDetails.Any(t=>t.Contains("Last known")),"Uncertain-position toggle hides only uncertain markers.");
+            Console.WriteLine("Replay map native UI: portrait layout, narrow/wide controls, attachment, filters, stationary champions and reversible event seeking passed.");
+        }
+        finally{window.Close();Directory.Delete(dir,true);}
+    }
+    private static BitmapImage Load(string path){var i=new BitmapImage();i.BeginInit();i.CacheOption=BitmapCacheOption.OnLoad;i.UriSource=new Uri(Path.GetFullPath(path));i.EndInit();i.Freeze();return i;}
+    private static void Render(FrameworkElement element){element.InvalidateVisual();element.UpdateLayout();element.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Render);new RenderTargetBitmap(Math.Max(1,(int)element.ActualWidth),Math.Max(1,(int)element.ActualHeight),96,96,PixelFormats.Pbgra32).Render(element);}
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root){for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var c=VisualTreeHelper.GetChild(root,i);yield return c;foreach(var n in Descendants(c))yield return n;}}
+}

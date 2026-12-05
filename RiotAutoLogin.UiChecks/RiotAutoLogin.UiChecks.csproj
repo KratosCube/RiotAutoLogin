@@ -10,6 +10,7 @@
   <ItemGroup>
     <Content Include="Fixtures/Artwork/*.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fixtures/Portraits/*.png" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../RiotAutoLogin.Tests/ReplayMapFixture.cs" Link="ReplayMapFixture.cs" />
     <ProjectReference Include="../RiotAutoLogin/RiotAutoLogin.csproj" />
   </ItemGroup>
 </Project>

@@ -68,6 +68,11 @@
     <Compile Include="../RiotAutoLogin/Services/UpdateDownloadVerifier.cs" Link="UpdateDownloadVerifier.cs" />
     <Compile Include="../RiotAutoLogin/Services/StandaloneUpdater.cs" Link="StandaloneUpdater.cs" />
     <Compile Include="../RiotAutoLogin/Services/LeagueConfigSettingsService.cs" Link="LeagueConfigSettingsService.cs" />
+    <Compile Include="../RiotAutoLogin/Models/ReplayMapData.cs" Link="ReplayMapData.cs" />
+    <Compile Include="../RiotAutoLogin/Services/ReplayMapReader.cs" Link="ReplayMapReader.cs" />
+    <Compile Include="../RiotAutoLogin/Services/ReplayMapFiles.cs" Link="ReplayMapFiles.cs" />
+    <Compile Include="../RiotAutoLogin/Services/ReplayMapCache.cs" Link="ReplayMapCache.cs" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="Velopack" Version="1.2.0" />
   </ItemGroup>
