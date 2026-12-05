@@ -1,4 +1,4 @@
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:conv="clr-namespace:RiotAutoLogin.Converters" xmlns:controls="clr-namespace:RiotAutoLogin.Controls" xmlns:models="clr-namespace:RiotAutoLogin.Models" x:Class="RiotAutoLogin.MainWindow" mc:Ignorable="d" Title="Riot Auto Login" Height="860" Width="1240" MinWidth="960" MinHeight="640" WindowStartupLocation="CenterScreen" Background="{StaticResource MainBackgroundBrush}" FontFamily="Segoe UI Variable Text, Segoe UI" AllowsTransparency="False" WindowStyle="None" ResizeMode="CanResize" UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="Window_Loaded">
+﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:conv="clr-namespace:RiotAutoLogin.Converters" xmlns:controls="clr-namespace:RiotAutoLogin.Controls" xmlns:models="clr-namespace:RiotAutoLogin.Models" x:Class="RiotAutoLogin.MainWindow" mc:Ignorable="d" Title="Riot Auto Login" Height="860" Width="1240" MinWidth="960" MinHeight="640" WindowStartupLocation="CenterScreen" Background="{StaticResource MainBackgroundBrush}" FontFamily="Segoe UI Variable Text, Segoe UI" AllowsTransparency="False" WindowStyle="None" ResizeMode="CanResize" UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="Window_Loaded">
 
     <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="7" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/></shell:WindowChrome.WindowChrome>
 
@@ -337,34 +337,46 @@
                                 <ScrollViewer x:Name="svQuickLogin" Grid.Row="1" Style="{StaticResource DarkScrollViewerStyle}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="False" ClipToBounds="True" Padding="2,0,2,2">
                                     <ItemsControl x:Name="icLoginAccounts" VerticalAlignment="Top" ItemsSource="{Binding ElementName=lbLoginAccounts, Path=ItemsSource}">
                                         <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate>
+                                            <ItemsPanelTemplate><controls:AccountChooserPanel ViewportHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"/></ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border x:Name="AccountCard" Style="{StaticResource InteractiveCardStyle}" Margin="4,3,4,6" Padding="12,13" Tag="{Binding}" MouseDown="LoginCard_MouseDown">
-                                                    <StackPanel>
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                                <ColumnDefinition Width="*"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <Border Width="44" Height="44" Margin="0,0,10,0" CornerRadius="9" Background="{StaticResource SecondaryBackgroundBrush}">
-                                                                <Grid>
-                                                                    <Path Data="M 12,4 A 4,4 0 1 1 11.99,4 M 4,20 C 4,12 20,12 20,20 Z" Width="20" Height="20" Stretch="Uniform" Fill="#647489"/>
-                                                                    <Border CornerRadius="9">
-                                                                        <Border.Background>
-                                                                            <ImageBrush ImageSource="{Binding AvatarThumbnail, IsAsync=True}" Stretch="UniformToFill"/>
-                                                                        </Border.Background>
+                                                <Border x:Name="AccountCard" Margin="4,3,4,6">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border" BasedOn="{StaticResource InteractiveCardStyle}">
+                                                            <Style.Triggers>
+                                                                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/></Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <Button x:Name="LoginCardAction" Tag="{Binding}" Click="LoginCard_Click" Padding="0" BorderThickness="0" Background="Transparent" FocusVisualStyle="{x:Null}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Cursor="Hand">
+                                                        <AutomationProperties.Name><MultiBinding StringFormat="Sign in to {0}#{1} · {2}"><Binding Path="GameName"/><Binding Path="TagLine"/><Binding Path="Region"/></MultiBinding></AutomationProperties.Name>
+                                                        <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/></ControlTemplate></Button.Template>
+                                                        <StackPanel>
+                                                            <Grid x:Name="AccountHero" Height="{Binding Path=(controls:AccountChooserPanel.HeroHeight), RelativeSource={RelativeSource Self}}" ToolTip="{Binding ToolTip, ElementName=AccountArt}">
+                                                                <controls:AccountCardArtwork x:Name="AccountArt" Visibility="Collapsed"/>
+                                                                <Border x:Name="ArtShade" CornerRadius="14" Visibility="Collapsed">
+                                                                    <Border.Background><LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5"><GradientStop Color="#F5141C28" Offset="0"/><GradientStop Color="#A6141C28" Offset="0.34"/><GradientStop Color="#10141C28" Offset="1"/></LinearGradientBrush></Border.Background>
+                                                                </Border>
+                                                                <Border x:Name="ArtFade" CornerRadius="14" Visibility="Collapsed">
+                                                                    <Border.Background><LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1"><GradientStop Color="#00141C28" Offset="0.35"/><GradientStop Color="#FF141C28" Offset="1"/></LinearGradientBrush></Border.Background>
+                                                                </Border>
+                                                                <Grid Margin="12,13" VerticalAlignment="Top">
+                                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                                    <Border x:Name="AvatarBadge" Width="44" Height="44" Margin="0,0,10,0" CornerRadius="9" Background="{StaticResource SecondaryBackgroundBrush}">
+                                                                        <Grid>
+                                                                            <Path Data="M 12,4 A 4,4 0 1 1 11.99,4 M 4,20 C 4,12 20,12 20,20 Z" Width="20" Height="20" Stretch="Uniform" Fill="#647489"/>
+                                                                            <Border CornerRadius="9"><Border.Background><ImageBrush ImageSource="{Binding AvatarThumbnail, IsAsync=True}" Stretch="UniformToFill"/></Border.Background></Border>
+                                                                        </Grid>
                                                                     </Border>
+                                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                                        <TextBlock x:Name="AccountName" Text="{Binding GameName}" ToolTip="{Binding GameName}" Foreground="{StaticResource TextColorBrush}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                                        <TextBlock Margin="0,3,0,0" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="#C2CEDC"><Run Text="#"/><Run Text="{Binding TagLine}"/><Run Text="  ·  "/><Run Text="{Binding Region}"/></TextBlock>
+                                                                    </StackPanel>
                                                                 </Grid>
-                                                            </Border>
-                                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                                <TextBlock Text="{Binding GameName}" ToolTip="{Binding GameName}" Foreground="{StaticResource TextColorBrush}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                                <TextBlock Margin="0,2,0,0" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{StaticResource MutedTextBrush}">
-                                                                    <Run Text="#"/><Run Text="{Binding TagLine}"/><Run Text="  ·  "/><Run Text="{Binding Region}"/>
-                                                                </TextBlock>
-                                                            </StackPanel>
-                                                        </Grid>
+                                                                <TextBlock x:Name="ArtCaption" Text="{Binding Caption, ElementName=AccountArt}" Visibility="Collapsed" Margin="14,0,14,9" VerticalAlignment="Bottom" Foreground="#B8CADB" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                                            </Grid>
+                                                            <StackPanel Margin="12,0,12,12">
                                                         <DockPanel Margin="0,7,0,3" MinHeight="28" ToolTip="{Binding DisplayRankInfo}">
                                                             <Image x:Name="RankEmblem" DockPanel.Dock="Left" Width="30" Height="26" Margin="0,0,6,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding DisplayRank, Converter={StaticResource RankEmblemConverter}}"/>
                                                             <TextBlock Text="{Binding DisplayRankInfo, Converter={StaticResource RankInfoConverter}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextColorBrush}"/>
@@ -378,11 +390,22 @@
                                                             </UniformGrid>
                                                         </Border>
                                                         <ContentPresenter x:Name="WinRate" Margin="0,4,0,0" Content="{Binding}" ContentTemplate="{StaticResource AccountWinRate}"/>
-                                                    </StackPanel>
+
+                                                                <TextBlock x:Name="SignInHint" Text="Sign in  →" Visibility="Collapsed" HorizontalAlignment="Right" Margin="0,12,0,0" Foreground="#B7D7FA" FontSize="12" FontWeight="SemiBold"/>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Button>
                                                 </Border>
                                                 <DataTemplate.Triggers>
-                                                    <Trigger SourceName="RankEmblem" Property="Source" Value="{x:Null}">
-                                                        <Setter TargetName="RankEmblem" Property="Visibility" Value="Collapsed"/>
+                                                    <Trigger SourceName="RankEmblem" Property="Source" Value="{x:Null}"><Setter TargetName="RankEmblem" Property="Visibility" Value="Collapsed"/></Trigger>
+                                                    <Trigger SourceName="AccountCard" Property="controls:AccountChooserPanel.IsShowcase" Value="True">
+                                                        <Setter TargetName="AccountArt" Property="Visibility" Value="Visible"/>
+                                                        <Setter TargetName="ArtShade" Property="Visibility" Value="Visible"/>
+                                                        <Setter TargetName="ArtFade" Property="Visibility" Value="Visible"/>
+                                                        <Setter TargetName="ArtCaption" Property="Visibility" Value="Visible"/>
+                                                        <Setter TargetName="AvatarBadge" Property="Visibility" Value="Collapsed"/>
+                                                        <Setter TargetName="AccountName" Property="FontSize" Value="20"/>
+                                                        <Setter TargetName="SignInHint" Property="Visibility" Value="Visible"/>
                                                     </Trigger>
                                                 </DataTemplate.Triggers>
                                             </DataTemplate>

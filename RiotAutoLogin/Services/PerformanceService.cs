@@ -14,7 +14,7 @@ namespace RiotAutoLogin.Services;
 internal sealed class PerformanceStore(string directory)
 {
     internal static string DefaultDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), BuildChannel.DataDirectoryName, "Performance");
-    private string PathFor(string identity) => Path.Combine(directory, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))) + ".json");
+    internal string PathFor(string identity) => Path.Combine(directory, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))) + ".json");
     internal PerformanceHistory Load(string identity)
     {
         string path = PathFor(identity);

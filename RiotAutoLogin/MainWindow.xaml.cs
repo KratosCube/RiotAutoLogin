@@ -667,9 +667,9 @@ namespace RiotAutoLogin
             }
         }
 
-        private async void LoginCard_MouseDown(object sender, MouseButtonEventArgs e)
+        private async void LoginCard_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is Border clickedBorder && clickedBorder.Tag is Account account)
+            if (sender is System.Windows.Controls.Button clickedButton && clickedButton.Tag is Account account)
             {
                 Console.WriteLine($"🎯 LOGIN card clicked: {account.GameName}");
                 await StartLoginAsync(account);

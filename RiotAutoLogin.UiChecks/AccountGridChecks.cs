@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using RiotAutoLogin;
 using RiotAutoLogin.Models;
 using RiotAutoLogin.Services;
+using RiotAutoLogin.Controls;
 using TabControl = System.Windows.Controls.TabControl;
 using Image = System.Windows.Controls.Image;
 using Size = System.Windows.Size;
@@ -20,6 +21,17 @@ internal static class AccountGridChecks
         var previousItems = list.ItemsSource;
         var previousTab = tabs.SelectedItem;
         var previousSize = new Size(window.Width, window.Height);
+        var previousMinimum = new Size(window.MinWidth, window.MinHeight);
+        var artworkLoader = AccountCardArtwork.LoadArtwork;
+        int imageRequests = 0;
+        AccountCardArtwork.LoadArtwork = request =>
+        {
+            imageRequests++;
+            string champion = request.Identity.Contains("ASHEN", StringComparison.Ordinal) ? "Ahri" : request.Identity.Contains("NIGHT", StringComparison.Ordinal) ? "Lux" : "Yasuo";
+            string path = Path.GetFullPath(Path.Combine("build", "account-art", champion + ".jpg"));
+            ImageSource? source = File.Exists(path) ? AccountArtworkAssets.ReadAvatar(path) : null;
+            return Task.FromResult(new AccountArtwork(source, champion, "Preview fixture · synthetic account history"));
+        };
         string[] names = ["Ashen Fox", "Night Orchard", "North Star", "Pocket Support", "Juniper", "River Ward", "Weekend Crew", "A longer summoner name"];
         string[] tiers = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"];
         var accounts = Enumerable.Range(0, 20).Select(i => new Account
@@ -75,10 +87,42 @@ internal static class AccountGridChecks
             }
 
             var twoRowHeight = Element<Border>(0, "AccountCard").ActualHeight;
-            list.SetCurrentValue(ItemsControl.ItemsSourceProperty, accounts.Take(1).ToList());
-            window.UpdateLayout();
-            if (Math.Abs(Element<Border>(0, "AccountCard").ActualHeight - twoRowHeight) > 1)
-                throw new Exception("A single account was stretched to fill the grid.");
+            if (imageRequests != 0) throw new Exception("Dense account grids must not request decorative splash images.");
+            window.MinWidth = 960;window.MinHeight = 640;
+            foreach (int count in new[] { 1, 2, 3 })
+            {
+                list.SetCurrentValue(ItemsControl.ItemsSourceProperty, accounts.Take(count).ToList());
+                foreach (var size in new[] { previousSize, previousMinimum, new Size(960, 640) })
+                {
+                    window.Width = size.Width;window.Height = size.Height;viewer.ScrollToTop();window.UpdateLayout();
+                    window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
+                    for (int i = 0; i < count; i++)
+                    {
+                        CheckVisibleCard(i);
+                        var card = Element<Border>(i, "AccountCard");
+                        if (!AccountChooserPanel.GetIsShowcase(card) || card.ActualHeight <= twoRowHeight * 1.15 || card.ActualWidth < viewer.ActualWidth / count - 16)
+                            throw new Exception("Few-account cards must use the available width and substantial artwork height.");
+                        var action = Element<System.Windows.Controls.Button>(i, "LoginCardAction");
+                        if (!action.Focusable || !action.IsTabStop || !ReferenceEquals(action.Tag, accounts[i]) || System.Windows.Automation.AutomationProperties.GetName(action).Length == 0)
+                            throw new Exception("The full account card must remain a named keyboard-accessible login button.");
+                        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+                        {
+                            var art = Element<AccountCardArtwork>(i, "AccountArt");
+                            var waiting = System.Diagnostics.Stopwatch.StartNew();
+                            while (art.ArtworkImage == null && waiting.Elapsed.TotalSeconds < 5)
+                            {
+                                // Loaded queues decoration after first render; await that completion,
+                                // rather than assuming a single dispatcher drain has already run it.
+                                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);Thread.Sleep(1);
+                            }
+                            if (art.ArtworkImage == null) throw new Exception($"Native preview must render champion artwork: {count} accounts, {size.Width}px, loaded={art.IsLoaded}, visible={art.IsVisible}, requests={imageRequests}.");
+                        }
+                    }
+                    Capture(window, $"account-chooser-{count}-{size.Width:0}-preview.png");
+                }
+            }
+            window.MinWidth = previousMinimum.Width;window.MinHeight = previousMinimum.Height;
+            window.Width = previousMinimum.Width;window.Height = previousMinimum.Height;
 
             list.SetCurrentValue(ItemsControl.ItemsSourceProperty, accounts);
             window.UpdateLayout();
@@ -115,10 +159,12 @@ internal static class AccountGridChecks
         }
         finally
         {
+            AccountCardArtwork.LoadArtwork = artworkLoader;
             list.SetCurrentValue(ItemsControl.ItemsSourceProperty, previousItems);
             tabs.SelectedItem = previousTab;
             window.Width = previousSize.Width;
             window.Height = previousSize.Height;
+            window.MinWidth = previousMinimum.Width;window.MinHeight = previousMinimum.Height;
         }
 
         T Element<T>(int index, string name) where T : FrameworkElement
