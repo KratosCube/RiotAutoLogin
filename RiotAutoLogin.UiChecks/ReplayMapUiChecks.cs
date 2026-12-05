@@ -14,6 +14,7 @@ using Color=System.Windows.Media.Color;
 using Button=System.Windows.Controls.Button;
 using CheckBox=System.Windows.Controls.CheckBox;
 using ComboBox=System.Windows.Controls.ComboBox;
+using TabControl=System.Windows.Controls.TabControl;
 using Control=System.Windows.Controls.Control;
 
 internal static class ReplayMapUiChecks
@@ -132,7 +133,19 @@ internal static class ReplayMapUiChecks
             var eventTimeline=new PerformanceTimeline{MapDetailVersion=1};
             var apiWindow=new ReplayMapTestHost(null,null,false,Path.Combine(dir,"cache"),events:(source,token)=>Task.FromResult(new ReplayTimelineResult(new ReplaySavedGame(source,eventTimeline),"Riot events loaded")));
             try{apiWindow.Show();Check(Await(StartLoad(apiWindow,file))&&ReferenceEquals(apiWindow.CurrentTimeline,eventTimeline),"Opening a replay must attach automatically retrieved, verified events without a JSON chooser.");}finally{apiWindow.Close();}
-            analytics.ShowFixtures();
+            var neutral=new PerformanceMatch{Id=match.Id,Map=11,Seconds=match.Seconds,OwnId=0,Players=match.Players};
+            var eventsOnly=new ReplayMapTestHost(match,null,false,Path.Combine(dir,"cache"),events:(_,_)=>Task.FromResult(new ReplayTimelineResult(new ReplaySavedGame(neutral,timeline),"Riot events loaded")));
+            try
+            {
+                eventsOnly.Show();var update=Descendants(eventsOnly).OfType<Button>().Single(b=>Equals(b.Content,"Update events"));
+                Check(update.IsEnabled,"An identified match can request its visual events before a ROFL is downloaded.");
+                update.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(ReferenceEquals(eventsOnly.CurrentTimeline,timeline)&&eventsOnly.Surface.Data==null&&eventsOnly.View.VisualTimeline.Entries.Any(e=>e.Track==ReplayEventTrack.YourDeaths),"A neutral API timeline preserves the known account's own death track without requiring decoded movement.");
+            }
+            finally{eventsOnly.Close();}
+            match.Started=DateTimeOffset.UtcNow.ToUnixTimeSeconds();match.DetailVersion=2;timeline.DetailVersion=2;timeline.MapDetailVersion=1;
+            var history=new PerformanceHistory();history.Games[match.Id]=match;history.Timelines[match.Id]=timeline;
+            analytics.ShowFixture(new Account{GameName="Replay fixture",TagLine="TEST",Region="eun1"},history);
             var inlineHost=new Window{Content=analytics,Width=1280,Height=900,Background=(Brush)Application.Current.FindResource("MainBackgroundBrush")};
             try
             {
@@ -140,8 +153,17 @@ internal static class ReplayMapUiChecks
                 Check(Await(analytics.Dispatcher.InvokeAsync(()=>analytics.OpenEmbeddedReplayAsync(file,false)).Task.Unwrap()),"Open replay embeds a reusable viewer in Analytics.");
                 Check(Application.Current.Windows.Count==windows&&analytics.EmbeddedReplay!=null&&ReferenceEquals(Window.GetWindow(analytics.EmbeddedReplay),inlineHost),"Opening the map must not create another production window.");
                 var embedded=analytics.EmbeddedReplay!;embedded.Surface.MapImage=surface.MapImage;foreach(var image in surface.Images)embedded.Surface.Images[image.Key]=image.Value;
+                embedded.TimeSlider.Value=31;inlineHost.UpdateLayout();Render(embedded.Surface);
+                var shared=(Slider)analytics.FindName("Replay");Check(Math.Abs(shared.Value-31)<.001,"Map playback shares the match analytics cursor.");
+                shared.Value=65;Check(Math.Abs(embedded.TimeSlider.Value-65)<.001&&Math.Abs(embedded.VisualTimeline.CursorSeconds-65)<.001,"Seeking in match analytics updates both the map and its visual timeline.");
+                ((ComboBox)analytics.FindName("ReviewPlayer")).SelectedIndex=6;
+                Check(embedded.VisualTimeline.Entries.Any(e=>e.Track==ReplayEventTrack.YourDeaths&&e.Original.Victim==match.OwnId),"Inspecting another player must not replace the account's own death track.");
+                Check(ReferenceEquals(((ContentControl)analytics.FindName("MatchReplayHost")).Content,embedded),"The map is inside the same selected match detail as its statistics.");
+                Check(!Await(analytics.Dispatcher.InvokeAsync(()=>embedded.OpenReplayAsync(wrong,false)).Task.Unwrap())&&embedded.CurrentReplay?.Id==match.Id,"A match-bound map rejects another replay without changing the analytics identity.");
+                Check(Await(analytics.Dispatcher.InvokeAsync(()=>embedded.OpenReplayAsync(file,false)).Task.Unwrap()),"Recover the bound map after a wrong-file selection.");
                 embedded.TimeSlider.Value=30;inlineHost.UpdateLayout();Render(embedded.Surface);
-                Check(!((FrameworkElement)analytics.FindName("AnalyticsFilters")).IsVisible&&embedded.Surface.ActualHeight>400,"Replay mode hides unrelated account/import controls to preserve map space.");
+                Check(!((FrameworkElement)analytics.FindName("AnalyticsFilters")).IsVisible&&embedded.Surface.ActualHeight>100&&embedded.VisualTimeline.IsVisible,"Matches replay mode hides unrelated account/import controls and keeps the event timeline visible.");
+                Check(((TabControl)analytics.FindName("Workspace")).SelectedItem==analytics.FindName("ReviewTab"),"Local replays open under Matches, never in the Replays file library tab.");
                 AccountGridChecks.Capture(inlineHost,"replay-map-inline-preview.png");
             }
             finally{analytics.EmbeddedReplay?.Dispose();inlineHost.Close();}

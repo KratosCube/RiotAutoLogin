@@ -277,6 +277,7 @@ internal static class Program
             Console.WriteLine("The main window reopened and Settings reused its controls.");
             PerformanceUiChecks.Run(window, tabs);
             ReplayMapUiChecks.Run();
+            ReplayTimelineUiChecks.Run();
             tabs.SelectedItem = window.FindName("SettingsTab");
             ((System.Windows.Controls.ListBox)window.FindName("settingsNav")).SelectedIndex = 5;
             window.UpdateLayout();
