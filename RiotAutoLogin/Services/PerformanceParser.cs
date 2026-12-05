@@ -12,7 +12,7 @@ internal static class PerformanceParser
     internal static int Number(JsonElement e, string key) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : 0;
     internal static int? Optional(JsonElement e, string key) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) && n >= 0 ? n : null;
     private static bool Flag(JsonElement e, string key) => e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
-    internal static PerformanceMatch Match(JsonElement json, string id, string puuid)
+    internal static PerformanceMatch Match(JsonElement json, string id, string? puuid)
     {
         if (Text(json.GetProperty("metadata"), "matchId") != id) throw new InvalidOperationException("Riot returned a different match.");
         var info = json.GetProperty("info");
@@ -42,9 +42,9 @@ internal static class PerformanceParser
                         foreach (var rune in selections.EnumerateArray()) if (Number(rune, "perk") is > 0 and var perk) player.Runes.Add(perk);
             match.Players.Add(player);
         }
-        if (match.Players.Count(p => p.Puuid == puuid) != 1 || match.Players.Any(p => p.Id <= 0) || match.Players.Select(p => p.Id).Distinct().Count() != match.Players.Count)
+        if (puuid != null && match.Players.Count(p => p.Puuid == puuid) != 1 || match.Players.Any(p => p.Id <= 0) || match.Players.Select(p => p.Id).Distinct().Count() != match.Players.Count)
             throw new InvalidOperationException("Match participants could not be matched to this account.");
-        match.OwnId = match.Players.Single(p => p.Puuid == puuid).Id;
+        if (puuid != null) match.OwnId = match.Players.Single(p => p.Puuid == puuid).Id;
         if (info.TryGetProperty("teams", out var teams))
             foreach (var team in teams.EnumerateArray())
                 if (team.TryGetProperty("objectives", out var objectives))
@@ -55,9 +55,9 @@ internal static class PerformanceParser
     internal static PerformanceTimeline Timeline(JsonElement json, PerformanceMatch match)
     {
         if (Text(json.GetProperty("metadata"), "matchId") != match.Id) throw new InvalidOperationException("Riot returned a different timeline.");
-        var own = match.Own;
-        var opponent = MatchReview.RoleOpponent(match, own);
-        var result = new PerformanceTimeline { DetailVersion = 2, Status = opponent != null ? "Compared with the opponent in the same team position." : "Role opponent unavailable; lane differences cannot be calculated for this match." };
+        var own = match.OwnId == 0 ? null : match.Own;
+        var opponent = own == null ? null : MatchReview.RoleOpponent(match, own);
+        var result = new PerformanceTimeline { DetailVersion = 2, MapDetailVersion = 1, Status = own == null ? "Replay event timeline." : opponent != null ? "Compared with the opponent in the same team position." : "Role opponent unavailable; lane differences cannot be calculated for this match." };
         foreach (var frame in json.GetProperty("info").GetProperty("frames").EnumerateArray())
         {
             if (Optional(frame, "timestamp") is not { } timestamp) continue;
@@ -81,7 +81,7 @@ internal static class PerformanceParser
                 snapshot.BlueGold = TeamGold(100); snapshot.RedGold = TeamGold(200);
                 result.Frames.Add(snapshot);
             }
-            if (timestamp >= 0 && timestamp <= match.Seconds * 1000L && timestamp % 60000 <= 15000 && opponent != null &&
+            if (timestamp >= 0 && timestamp <= match.Seconds * 1000L && timestamp % 60000 <= 15000 && own != null && opponent != null &&
                 frame.TryGetProperty("participantFrames", out var players) && players.TryGetProperty(own.Id.ToString(), out var a) &&
                 players.TryGetProperty(opponent.Id.ToString(), out var b) && HasFrame(a) && HasFrame(b))
                 result.Lane.Add(new LaneFrame { Minute = minute, Seconds = timestamp / 1000, Gold = Number(a, "totalGold") - Number(b, "totalGold"),
@@ -120,7 +120,7 @@ internal static class PerformanceParser
                     string actor = match.Players.FirstOrDefault(p => p.Id == Number(e, type == "ITEM_PURCHASED" ? "participantId" : "killerId"))?.Champion ?? "Team";
                     string detail = type switch { "CHAMPION_KILL" => "killed " + (match.Players.FirstOrDefault(p => p.Id == Number(e, "victimId"))?.Champion ?? "champion"),
                         "ELITE_MONSTER_KILL" => Text(e, "monsterType") + " " + Text(e, "monsterSubType"), "BUILDING_KILL" => Text(e, "buildingType"), _ => "purchased item " + Number(e, "itemId") };
-                    if (type != "ITEM_PURCHASED" || Number(e, "participantId") == own.Id)
+                    if (type != "ITEM_PURCHASED" || own != null && Number(e, "participantId") == own.Id)
                         result.Events.Add($"{at / 60000:00}:{at / 1000 % 60:00}  {actor} · {detail}");
                 }
         }

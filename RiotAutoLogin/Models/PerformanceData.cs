@@ -86,6 +86,7 @@ public sealed class LaneFrame
 
 public sealed class PerformanceTimeline
 {
+    public int MapDetailVersion { get; set; }
     public int DetailVersion { get; set; }
     public List<LaneFrame> Lane { get; set; } = new();
     public List<string> Events { get; set; } = new();

@@ -165,12 +165,13 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         if (_initializing || !ReferenceEquals(e.Source, Workspace)) return;
         UpdateWorkspace();
         if (Workspace.SelectedItem == PicksTab && _picksDirty) RenderPicks(true);
+        if (Workspace.SelectedItem == ReplaysTab)EnsureReplayLibrary();
 
     }
     private void UpdateWorkspace()
     {
         bool detail = Workspace.SelectedItem == ReviewTab && _reviewOpen;
-        var visibility = Workspace.SelectedItem == PicksTab || detail ? Visibility.Collapsed : Visibility.Visible;
+        var visibility = Workspace.SelectedItem == PicksTab || Workspace.SelectedItem == ReplaysTab || detail ? Visibility.Collapsed : Visibility.Visible;
         PatchFilter.Visibility = PeriodFilter.Visibility = detail ? Visibility.Collapsed : Visibility.Visible;
         QueueFilter.Visibility = RoleFilter.Visibility = ChampionFilter.Visibility = visibility;
     }

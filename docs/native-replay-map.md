@@ -118,3 +118,55 @@ The app itself still needs neither this verifier nor Python to open a replay.
 This change supersedes the earlier guidance requiring the selected Analytics game
 for a manual file open. Explicit match-bound decoder calls still enforce their
 identity guard; standalone opening first creates a context from the selected file.
+
+## Automatic discovery, association and Riot events
+
+Analytics → **Replays** watches Documents/League of Legends/Replays by default.
+Choose folder supports a custom replay location; folder/watch/download preferences
+persist in the separate stable/dev profile. This library is active while its tab
+is loaded. A short debounce groups filesystem changes. Missing/partial files retry
+on changes or a bounded fallback timer; unchanged valid headers are reused. The
+library reads header/footer metadata only, does not copy files, decode full matches
+or perform a network scan. Deleted/renamed files update their identity association.
+A matching saved game is shown only after the existing ID/roster/duration checks.
+The match-detail viewer searches the configured folder automatically.
+
+Opening a supported replay requests **one game detail and one Match-v5 timeline**
+when no complete parsed event cache is available. The game's platform prefix picks
+its regional API route, independent of the currently logged-in client/account.
+The API key is read from existing Settings and never stored in the replay cache.
+`RiotApiClient.Shared` provides existing persistent raw cache, cooldowns and budgets.
+Parsed event caches are bounded to 64 games and reused without a key/network.
+Background folder discovery does not fetch timelines for every replay.
+
+The API detail must match source ID, teams/champions, duration and map 11 before any
+API timeline is attached. The parser supports a neutral `OwnId=0` replay context;
+no account owner is invented. `MapDetailVersion=1` distinguishes freshly mapped
+building/plate fields from old timeline summaries. Per-window cancellation and
+source generations prevent late results from attaching to another replay.
+
+The normal **Update events** button retries automatic retrieval. Its context menu
+retains manual JSON import as an advanced fallback for known participant contexts;
+users do not need to obtain or manage timeline JSON for normal playback. Missing
+keys, rejected credentials, network failures and unavailable API games leave local
+ROFL playback functional and show a concise events status.
+
+### Optional client downloads
+
+**Auto-download the client's latest game** is off by default. While the Replays
+library is open, it checks at a bounded interval and requests at most the newest
+completed game of the currently signed-in client. It requires the client's replay
+folder to match the watched folder and uses the existing local LCU connection.
+It checks phase (avoids in-game/selection), region/platform, current PUUID, the
+client's replay metadata state, existing files and prior requests. Account/region
+and phase are checked again before POST. It never starts/switches accounts, starts
+the client, watches a replay or downloads a historical batch. Accepted requests
+remain pending until the client writes a complete file, then discovery picks it up.
+
+LCU operation shape comes from the client-generated API schema:
+POST `/lol-replays/v1/rofls/{gameId}/download` with ReplayContextData.componentType.
+The configured folder uses GET `/lol-replays/v1/rofls/path`; availability uses GET
+`/lol-replays/v1/metadata/{gameId}`. These local interfaces require validation with
+an actual signed-in client; synthetic protocol guards are not an end-to-end live
+download test. Source references: https://lcu.kebs.dev/ and the existing LCUService.
+Riot events: https://developer.riotgames.com/apis (Match-v5).
