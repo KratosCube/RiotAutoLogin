@@ -15,13 +15,9 @@ internal sealed partial class ReplayMapView
         internal bool DrawingMode;
         internal int InkColor;
         private static readonly Brush[] InkColors={Brushes.Gold,Brushes.DeepSkyBlue,Brushes.HotPink};
-        private Rect MapRect
-        {
-            get{double size=Math.Min(ActualWidth,ActualHeight);return new((ActualWidth-size)/2,(ActualHeight-size)/2,size,size);}
-        }
         private ReplayInkPoint? InkPoint(Point p)
         {
-            var rect=MapRect;if(rect.Width<20||!rect.Contains(p))return null;
+            var rect=MapRect;if(rect.Width<20||!new Rect(RenderSize).Contains(p)||!rect.Contains(p))return null;
             return new((p.X-rect.X)/rect.Width,(p.Y-rect.Y)/rect.Height);
         }
         private void HandlePointerDown(object sender,MouseButtonEventArgs e)
@@ -32,20 +28,16 @@ internal sealed partial class ReplayMapView
                 if(BeginDrawing(p))CaptureMouse();
                 InvalidateVisual();e.Handled=true;return;
             }
-            var hit=hits.LastOrDefault(h=>(h.Center-p).Length<=h.Radius*markerScale+4);
-            if(hit.Text!=null){SelectedPlayer=hit.Player;selectedKey=hit.Key;Selected?.Invoke(hit.Text);InvalidateVisual();}
+            if(Data!=null){BeginPan(MouseButton.Left,p);e.Handled=true;}
         }
         internal bool BeginDrawing(Point p)=>Data!=null&&InkPoint(p) is {} q&&Drawing.Begin(q,InkColor);
         internal void ContinueDrawing(Point p){if(InkPoint(p) is {} q)Drawing.Add(q);}
-        private void HandlePointerMove(object sender,MouseEventArgs e)
+        private void HandlePointerMove(object sender,MouseEventArgs e)=>MovePointer(e);
+        internal void FinishStroke()
         {
-            Cursor=DrawingMode?Cursors.Pen:Cursors.Arrow;
-            if(!DrawingMode||!IsMouseCaptured)return;
-            if(e.LeftButton!=MouseButtonState.Pressed){FinishStroke();return;}
-            ContinueDrawing(e.GetPosition(this));
-            InvalidateVisual();e.Handled=true;
+            Drawing.End();pointerStart=lastPointer=null;panButton=null;panning=dragged=false;
+            if(IsMouseCaptured)ReleaseMouseCapture();
         }
-        internal void FinishStroke(){Drawing.End();if(IsMouseCaptured)ReleaseMouseCapture();}
         private void DrawInk(DrawingContext dc,Rect rect)
         {
             Point XY(ReplayInkPoint p)=>new(rect.X+p.X*rect.Width,rect.Y+p.Y*rect.Height);

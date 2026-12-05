@@ -284,3 +284,34 @@ erase a known account perspective. This remains a recorded-event timeline, not a
 recall detector or an alive/dead simulation. The supported patch profiles and all
 existing uncertainty rules are unchanged. Compact layer filters overlay the map
 while open, preserving its height alongside the new timeline.
+
+## Replay camera and review order
+
+Normal match review starts with the match summary/player controls and gameplay
+statistics; the replay card follows those sections. Explicitly opening a ROFL from
+the file library can still scroll to the replay card, as an intentional file-open
+action. The map remains on the same Matches detail page.
+
+The floating viewport toolbar provides − / percentage / +, **Fill** and **Fit**.
+Fit (100%) shows the entire square terrain. Fill covers the available rectangular
+viewport by cropping the square, with panning to explore its edges; it never
+stretches the map. Scale is limited to 1–6× relative to Fit. Ctrl + wheel zooms at
+the pointer; ordinary wheel input is left to the review page. Drag to pan when
+zoomed, or right-drag to pan while Draw is active. +/− and 0 work with map focus;
+arrow keys pan when enlarged. Click selection is deferred until mouse-up and a
+pan gesture does not select a champion accidentally. Zoom is reset for a new file,
+preserved through seeking/resizing, and does not change the playback cursor.
+
+`ReplayMapViewport` is the shared square transform used by terrain, world markers,
+ward positions, trails, hit targets and normalized annotation coordinates. Each
+axis clamps panning to terrain boundaries, or stays centered when the map is smaller
+than that viewport axis. Pointer anchoring is preserved where those bounds allow.
+Ink input applies the inverse camera transform and rejects points outside the
+visible viewport/terrain. Changing the camera ends a current drawing stroke;
+annotations stay attached to their world positions. Capture is released on unload.
+
+Synthetic core checks cover fit/fill, pointer anchoring, pan limits, zoom limits,
+resize and invertible ink coordinates. Native WPF checks use the actual toolbar,
+verify champion hit tests after zoom/pan, drawing alignment, full-map reset and
+review section ordering. CI retains replay-map-zoom-preview.png and
+replay-map-review-layout-preview.png alongside the existing replay screenshots.
