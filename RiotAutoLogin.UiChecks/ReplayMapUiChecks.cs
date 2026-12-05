@@ -53,8 +53,8 @@ internal static class ReplayMapUiChecks
             foreach(string champion in ReplayMapFixture.Champions)
                 surface.Images[champion]=Load(Path.Combine(AppContext.BaseDirectory,"Fixtures","Portraits",champion+".png"));
             surface.Images["Yuumi"]=surface.Images["Lulu"]; // test-only stand-in; never production artwork
-            window.Show();
-            foreach(var size in new[]{(1050d,830d),(740d,590d),(1440d,900d)})
+            window.MinWidth=600;window.Show();
+            foreach(var size in new[]{(1050d,830d),(740d,590d),(600d,700d),(1440d,900d)})
             {
                 window.Width=size.Item1;window.Height=size.Item2;window.UpdateLayout();
                 window.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
@@ -69,6 +69,7 @@ internal static class ReplayMapUiChecks
                     Check(timelineBounds.Left>=mapBounds.Right,"Wide layouts put event playback beside the map rather than below it.");
                 }
                 else Check(timelineBounds.Top>=mapBounds.Bottom,"Compact windows must stack playback below the map.");
+                if(size.Item1==740)Check(window.View.IsSideBySide&&surface.ActualHeight>=350,"The smallest desktop window must retain a substantial square map beside playback.");
                 foreach(var element in Descendants(window).OfType<Control>().Where(c=>c.IsVisible&&c is Button or ComboBox or Slider))
                 {
                     var bounds=element.TransformToAncestor(window).TransformBounds(new Rect(element.RenderSize));
@@ -111,7 +112,7 @@ internal static class ReplayMapUiChecks
             var fitButton=Descendants(window).OfType<Button>().Single(b=>Equals(b.Content,"Fit"));fitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Render(surface);
             Check(surface.Zoom==1&&surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==10,"Fit restores the full map and all ten champions.");
             var sameData=surface.Data;surface.ZoomAt(2,new Point(surface.ActualWidth/2,surface.ActualHeight/2));
-            window.Width=740;window.UpdateLayout();Render(surface);Check(!window.View.IsSideBySide&&surface.Zoom==2&&ReferenceEquals(surface.Data,sameData),"Compact reflow preserves the same replay and zoom.");
+            window.Width=600;window.UpdateLayout();Render(surface);Check(!window.View.IsSideBySide&&surface.Zoom==2&&ReferenceEquals(surface.Data,sameData),"Compact reflow preserves the same replay and zoom.");
             window.Width=1050;window.UpdateLayout();Render(surface);Check(window.View.IsSideBySide&&surface.Zoom==2&&ReferenceEquals(surface.Data,sameData),"Wide reflow restores the square map without resetting camera or replay.");
             surface.FitViewport();Render(surface);
             foreach(double scale in new[]{1d,1.25,1.5,2d})

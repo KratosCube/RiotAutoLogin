@@ -325,7 +325,9 @@ size allowed by the workspace height and a legible right panel (320 logical pixe
 minimum). Remaining width belongs to the event panel, rather than empty map margins.
 This increases actual full-map size without cropping terrain or requiring zoom.
 
-Below 860 logical pixels of workspace width, the same controls stack underneath.
+Below 680 logical pixels of workspace width, the same controls stack underneath.
+The smallest 740px desktop test window still has a substantial square beside the
+controls; a separate 600px check exercises the stacked fallback.
 The compact control panel has a bounded height and local scrolling so expanded
 filters cannot replace the map. At desktop widths, filters/drawing/detail changes
 only affect the right panel and do not shrink the map. Wheel input at the panel's

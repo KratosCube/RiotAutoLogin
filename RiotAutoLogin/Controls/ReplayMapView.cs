@@ -285,7 +285,9 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         detailCard.Child=detail;bottom.Children.Add(detailCard);
         void Layout()
         {
-            bool wide=workspace.ActualWidth>=860;
+            // Keep a useful 346px square beside a 320px control panel even in
+            // the smallest desktop window; stack only when both cannot fit.
+            bool wide=workspace.ActualWidth>=680;
             IsSideBySide=wide;
             subtitle.Visibility=ActualWidth<900&&boundMatch==null?Visibility.Collapsed:Visibility.Visible;
             if(wide)
