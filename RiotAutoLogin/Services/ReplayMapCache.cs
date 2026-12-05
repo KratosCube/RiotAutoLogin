@@ -58,7 +58,7 @@ internal static class ReplayMapCache
                 if (saved != null && Valid(saved, match)) return saved;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException) { }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException) { }
         token.ThrowIfCancellationRequested();
         // Holding the source open denies writes while the reader opens it too.
         var decoded = ReplayMapReader.Read(file, match, token);
@@ -68,13 +68,15 @@ internal static class ReplayMapCache
         {
             Directory.CreateDirectory(directory);
             using (var output = File.Create(temp))
-            using (var gzip = new GZipStream(output, CompressionLevel.Fastest)) JsonSerializer.Serialize(gzip, decoded, Json);
+            using (var gzip = new GZipStream(output, CompressionLevel.Fastest))
+            using (var bounded = new BoundedWriter(gzip)) JsonSerializer.Serialize(bounded, decoded, Json);
+            if (new FileInfo(temp).Length > 64L * 1024 * 1024) throw new InvalidDataException("Replay cache too large.");
             File.Move(temp, path, true);
             // Keep at most eight decoded matches; ROFL inputs are never modified.
             foreach (var old in new DirectoryInfo(directory).EnumerateFiles("*.json.gz").OrderByDescending(f => f.LastWriteTimeUtc).Skip(8)) old.Delete();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
-        finally { try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException) { }
+        finally { try { File.Delete(temp); } catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { } }
         return decoded;
     }
     private static bool Valid(ReplayMapReader.Match d, PerformanceMatch match) =>
@@ -85,7 +87,27 @@ internal static class ReplayMapCache
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
         d.Wards != null && d.Camps != null && d.Attachments != null &&
         d.Wards.All(w => w != null && w.Owner >= 0 && w.Owner < 10 && w.Point.Valid && double.IsFinite(w.Start) && w.Start >= 0 &&
-            (w.End == null || double.IsFinite(w.End.Value) && w.End > w.Start) && w.Snapshots != null && w.Snapshots.All(s => s.Path.Length > 0 && s.Path.All(p => p.Valid) && double.IsFinite(s.Time))) &&
-        d.Camps.All(c => c != null && c.Point.Valid && double.IsFinite(c.Start) && (c.End == null || double.IsFinite(c.End.Value) && c.End > c.Start)) &&
+            (w.End == null || double.IsFinite(w.End.Value) && w.End > w.Start) && w.Snapshots != null && w.Snapshots.All(s => s != null && s.Path is {Length: > 0 and <= 64} && s.Path.All(p => p.Valid) && double.IsFinite(s.Time))) &&
+        d.Camps.All(c => c != null && !string.IsNullOrEmpty(c.Name) && c.Point.Valid && double.IsFinite(c.Start) && (c.End == null || double.IsFinite(c.End.Value) && c.End > c.Start)) &&
         d.Attachments.All(a => a != null && a.Player >= 0 && a.Player < 10 && a.Host >= 0 && a.Host < 10 && a.Host != a.Player && d.Players[a.Player].Team == d.Players[a.Host].Team && double.IsFinite(a.Start) && double.IsFinite(a.End) && double.IsFinite(a.HostUntil) && a.Start < a.End && a.HostUntil >= a.Start && a.HostUntil <= a.End);
+    private sealed class BoundedWriter(Stream target) : Stream
+    {
+        private long written;
+        public override bool CanRead=>false;
+        public override bool CanSeek=>false;
+        public override bool CanWrite=>true;
+        public override long Length=>written;
+        public override long Position {get=>written;set=>throw new NotSupportedException();}
+        public override void Flush()=>target.Flush();
+        public override void Write(byte[] buffer,int offset,int count)=>Write(buffer.AsSpan(offset,count));
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if(written+buffer.Length>MaxJson)throw new InvalidDataException("Replay cache too large.");
+            target.Write(buffer);written+=buffer.Length;
+        }
+        public override int Read(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
+        public override long Seek(long offset,SeekOrigin origin)=>throw new NotSupportedException();
+        public override void SetLength(long value)=>throw new NotSupportedException();
+    }
+
 }

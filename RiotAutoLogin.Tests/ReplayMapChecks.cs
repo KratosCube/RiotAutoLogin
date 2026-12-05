@@ -44,5 +44,5 @@ internal static class ReplayMapChecks
         }
         finally{Directory.Delete(dir,true);}
     }
-    private static void Reject(Action action,string message){try{action();}catch(IOException){return;}throw new Exception(message);}
+    private static void Reject(Action action,string message){try{action();}catch(Exception ex) when(ex is IOException or InvalidDataException){return;}throw new Exception(message);}
 }

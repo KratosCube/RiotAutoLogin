@@ -59,6 +59,20 @@ internal static class ReplayMapUiChecks
                 cursor.Value=30;surface.InvalidateVisual();window.UpdateLayout();
                 AccountGridChecks.Capture(window,$"replay-map-{size.Item1:0}-preview.png");
             }
+            foreach(double scale in new[]{1d,1.25,1.5,2d})
+            {
+                var probe=new ReplayMapWindow.MapSurface{Data=data,Time=30,MapImage=surface.MapImage};
+                foreach(var image in surface.Images)probe.Images[image.Key]=image.Value;
+                VisualTreeHelper.SetRootDpi(probe,new DpiScale(scale,scale));
+                probe.Measure(new Size(500,500));probe.Arrange(new Rect(0,0,500,500));probe.UpdateLayout();
+                var bitmap=new RenderTargetBitmap((int)(500*scale),(int)(500*scale),96*scale,96*scale,PixelFormats.Pbgra32);bitmap.Render(probe);
+                Check(probe.ActualWidth==probe.ActualHeight&&bitmap.PixelWidth==(int)(500*scale),"DPI scaling must preserve the square map.");
+                if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")
+                {
+                    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var output=File.Create(Path.Combine("build",$"replay-map-dpi-{scale*100:0}-preview.png"));png.Save(output);
+                }
+            }
             window.Width=1050;window.Height=830;window.UpdateLayout();
             // Exact hit lists are the same ones used for clickable details.
             window.TimeSlider.Value=30;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==10,"Show all ten champions, including attached Yuumi.");

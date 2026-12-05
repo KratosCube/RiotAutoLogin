@@ -349,9 +349,17 @@ internal sealed class ReplayMapWindow : Window
                     if(!ShowOld&&uncertain)continue;
                     if(ShowTrail&&SelectedPlayer==i&&!attached)
                     {
-                        ReplayMapReader.Sample? prev=null;
-                        foreach(var sample in player.Samples.Where(s=>s.Time>=Time-15&&s.Time<=Time))
-                        {if(prev!=null&&sample.Time-prev.Time<=4&&prev.Point.Distance(sample.Point)<900)dc.DrawLine(new Pen(player.Team==100?Blue:Red,1.5),XY(prev.Point),XY(sample.Point));prev=sample;}
+                        // Bound per-frame work independently of match length.
+                        // Sample the same reconstructed path used for portraits.
+                        ReplayMapReader.LocatedPosition? prev=null;
+                        var trailPen=new Pen(player.Team==100?Blue:Red,1.5);
+                        for(double at=Math.Max(0,Time-15);at<=Time;at+=.25)
+                        {
+                            var next=ReplayMapReader.At(player,at);
+                            if(prev is {} a&&next is {} b&&!a.Uncertain&&!b.Uncertain&&a.Point.Distance(b.Point)<900)
+                                dc.DrawLine(trailPen,XY(a.Point),XY(b.Point));
+                            prev=next;
+                        }
                     }
                     var p=XY(q);if(attached){p.Offset(15,-13);}
                     var color=player.Team==100?Blue:Red;dc.PushOpacity(uncertain?.55:1);
