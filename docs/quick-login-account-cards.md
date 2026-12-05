@@ -1,5 +1,21 @@
 # Quick Login account cards
 
+## Trying few-account layouts in DEV
+
+In **Quick Login → Choose an account → DEV · Preview**, select **1 account**,
+**2 accounts** or **3 accounts**. The chooser temporarily displays the first N
+saved accounts, using their real artwork and login actions. Select **All accounts**
+to restore the full chooser. A count beside the selector identifies the preview.
+
+This developer-only control does not delete accounts, change credentials, limit
+the hotkey popup, alter statistics or write a preference. It starts at All accounts
+in every new main window. Account refreshes retain the active preview and use the
+current saved list; selecting three when only one remains displays one. Stable
+builds hide and ignore this control. Native tests exercise the real developer
+build and confirm that the saved account file stays byte-for-byte unchanged.
+
+## Layout and artwork
+
 The chooser uses one, two or three wide artwork cards for up to three saved
 accounts. Additional accounts use a compact four-column grid where space permits.
 The artwork header adapts to the actual scroll viewport height; account statistics
