@@ -12,6 +12,7 @@ using Point=System.Windows.Point;
 using Size=System.Windows.Size;
 using Color=System.Windows.Media.Color;
 using Button=System.Windows.Controls.Button;
+using CheckBox=System.Windows.Controls.CheckBox;
 using ComboBox=System.Windows.Controls.ComboBox;
 using Control=System.Windows.Controls.Control;
 
