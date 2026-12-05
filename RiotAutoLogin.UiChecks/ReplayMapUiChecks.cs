@@ -15,6 +15,7 @@ using Button=System.Windows.Controls.Button;
 using CheckBox=System.Windows.Controls.CheckBox;
 using ComboBox=System.Windows.Controls.ComboBox;
 using TabControl=System.Windows.Controls.TabControl;
+using Panel=System.Windows.Controls.Panel;
 using Control=System.Windows.Controls.Control;
 
 internal static class ReplayMapUiChecks

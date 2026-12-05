@@ -22,7 +22,7 @@ internal sealed partial class ReplayMapView
         }
         internal Point MapToScreen(ReplayInkPoint p){_ = MapRect;var q=camera.ToScreen(p);return new(q.X,q.Y);}
         internal ReplayInkPoint ScreenToMap(Point p){_ = MapRect;return camera.ToMap(p.X,p.Y);}
-        private void ViewChanged(){hits.Clear();InvalidateVisual();ViewportChanged?.Invoke();}
+        private void ViewChanged(){Cursor=panning?Cursors.SizeAll:DrawingMode?Cursors.Pen:Zoom>1?Cursors.Hand:Cursors.Arrow;hits.Clear();InvalidateVisual();ViewportChanged?.Invoke();}
         internal void FitViewport(){FinishStroke();camera.Fit();ViewChanged();}
         internal void FillViewport(){if(Data==null)return;FinishStroke();_ = MapRect;camera.Fill();ViewChanged();}
         internal void ZoomAt(double zoom,Point point){if(Data==null)return;FinishStroke();_ = MapRect;camera.ZoomAt(zoom,point.X,point.Y);ViewChanged();}
@@ -36,7 +36,7 @@ internal sealed partial class ReplayMapView
         {
             if(panButton==button)
             {
-                bool click=button==MouseButton.Left&&!dragged&&!panning;
+                bool click=button==MouseButton.Left&&!dragged&&!panning&&pointerStart is {} start&&(point-start).Length<=4;
                 FinishStroke();if(click)SelectMarkerAt(point);
             }
             else if(button==MouseButton.Left&&DrawingMode)FinishStroke();

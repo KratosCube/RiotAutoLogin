@@ -36,6 +36,7 @@ internal sealed partial class ReplayMapView
         internal void FinishStroke()
         {
             Drawing.End();pointerStart=lastPointer=null;panButton=null;panning=dragged=false;
+            Cursor=DrawingMode?Cursors.Pen:Zoom>1?Cursors.Hand:Cursors.Arrow;
             if(IsMouseCaptured)ReleaseMouseCapture();
         }
         private void DrawInk(DrawingContext dc,Rect rect)
