@@ -300,9 +300,9 @@ internal static class AccountGridChecks
                 panel.Arrange(new Rect(0, 0, sample.Width, panel.DesiredSize.Height));
                 if (panel.Columns != sample.Columns)
                     throw new Exception($"Account count must not suppress a width breakpoint: {count} accounts, width={sample.Width}, columns={panel.Columns}.");
-                var first = panel.Children[0];
+                var first = (FrameworkElement)panel.Children[0];
                 if (System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(first).Top != 0 ||
-                    count > sample.Columns && System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(panel.Children[sample.Columns]).Top <= 0)
+                    count > sample.Columns && System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot((FrameworkElement)panel.Children[sample.Columns]).Top <= 0)
                     throw new Exception("Cards must wrap at the width-selected column count.");
             }
         }
