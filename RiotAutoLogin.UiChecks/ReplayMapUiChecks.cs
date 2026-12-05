@@ -62,6 +62,10 @@ internal static class ReplayMapUiChecks
                     var bounds=element.TransformToAncestor(window).TransformBounds(new Rect(element.RenderSize));
                     Check(bounds.Left>=-1&&bounds.Right<=window.ActualWidth+1&&bounds.Bottom<=window.ActualHeight+1,"Replay controls must fit the native window.");
                 }
+                var layersButton=Descendants(window).OfType<Button>().Single(b=>Equals(b.Content,"Layers"));
+                layersButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));window.UpdateLayout();
+                Check(Descendants(window).OfType<CheckBox>().Any(c=>c.IsVisible&&Equals(c.Content,"Activity markers"))&&surface.ActualHeight>100,"Layer options must remain reachable on compact layouts without replacing the map.");
+                layersButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));window.UpdateLayout();
                 cursor.Value=30;surface.InvalidateVisual();window.UpdateLayout();
                 AccountGridChecks.Capture(window,$"replay-map-{size.Item1:0}-preview.png");
             }
@@ -83,11 +87,14 @@ internal static class ReplayMapUiChecks
             // Exact hit lists are the same ones used for clickable details.
             window.TimeSlider.Value=31;Render(surface);Check(surface.MarkerDetails.Any(t=>t.Contains("Death recorded")),"Recorded deaths have a distinct clickable map marker.");
             window.TimeSlider.Value=20;Render(surface);Check(!surface.MarkerDetails.Any(t=>t.Contains("Death recorded")),"Seeking before the death removes its marker.");
+            var drawButton=Descendants(window).OfType<Button>().Single(b=>Equals(b.Content,"Draw"));
+            drawButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));window.UpdateLayout();
+            Check(surface.DrawingMode&&Descendants(window).OfType<Button>().Any(b=>b.IsVisible&&Equals(b.Content,"Undo")),"Draw exposes the annotation toolbar.");
             var center=new Point(surface.ActualWidth/2,surface.ActualHeight/2);
-            surface.DrawingMode=true;Check(surface.BeginDrawing(center),"The native surface accepts map-relative drawing input.");
+            Check(surface.BeginDrawing(center),"The native surface accepts map-relative drawing input.");
             surface.ContinueDrawing(new Point(center.X+40,center.Y+20));surface.FinishStroke();Render(surface);
             Check(surface.Drawing.Strokes.Count==1&&surface.Drawing.Strokes[0].Points.Count==2,"Native drawing uses the same bounded model as pointer input.");
-            AccountGridChecks.Capture(window,"replay-map-drawing-preview.png");surface.DrawingMode=false;
+            AccountGridChecks.Capture(window,"replay-map-drawing-preview.png");drawButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             window.TimeSlider.Value=30;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==10,"Show all ten champions, including attached Yuumi.");
             Check(surface.MarkerDetails.Any(t=>t.Contains("Attached to Jinx")),"Attachment must identify its decoded host.");
@@ -133,6 +140,7 @@ internal static class ReplayMapUiChecks
                 Check(Application.Current.Windows.Count==windows&&analytics.EmbeddedReplay!=null&&ReferenceEquals(Window.GetWindow(analytics.EmbeddedReplay),inlineHost),"Opening the map must not create another production window.");
                 var embedded=analytics.EmbeddedReplay!;embedded.Surface.MapImage=surface.MapImage;foreach(var image in surface.Images)embedded.Surface.Images[image.Key]=image.Value;
                 embedded.TimeSlider.Value=30;inlineHost.UpdateLayout();Render(embedded.Surface);
+                Check(!((FrameworkElement)analytics.FindName("AnalyticsFilters")).IsVisible&&embedded.Surface.ActualHeight>400,"Replay mode hides unrelated account/import controls to preserve map space.");
                 AccountGridChecks.Capture(inlineHost,"replay-map-inline-preview.png");
             }
             finally{analytics.EmbeddedReplay?.Dispose();inlineHost.Close();}

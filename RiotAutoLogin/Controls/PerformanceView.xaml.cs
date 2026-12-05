@@ -171,6 +171,9 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     }
     private void UpdateWorkspace()
     {
+        bool replays = Workspace.SelectedItem == ReplaysTab;
+        AnalyticsHeading.Visibility = AnalyticsFilters.Visibility = replays ? Visibility.Collapsed : Visibility.Visible;
+        if(replays)AccountPopup.IsOpen=false;
         bool detail = Workspace.SelectedItem == ReviewTab && _reviewOpen;
         var visibility = Workspace.SelectedItem == PicksTab || Workspace.SelectedItem == ReplaysTab || detail ? Visibility.Collapsed : Visibility.Visible;
         PatchFilter.Visibility = PeriodFilter.Visibility = detail || Workspace.SelectedItem == ReplaysTab ? Visibility.Collapsed : Visibility.Visible;
