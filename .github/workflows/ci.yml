@@ -104,6 +104,14 @@ jobs:
             Invoke-WebRequest $url -OutFile $path -TimeoutSec 30 -MaximumRetryCount 2
           }
 
+      - name: Fetch official champion artwork for native account previews
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/account-art | Out-Null
+          foreach ($champion in @('Ahri', 'Lux', 'Yasuo')) {
+            Invoke-WebRequest "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champion}_0.jpg" -OutFile "build/account-art/${champion}.jpg" -TimeoutSec 30 -MaximumRetryCount 2
+          }
+
       - name: Check Quick Login at startup and open Accounts and Settings on Windows
         timeout-minutes: 5
         run: dotnet run --project RiotAutoLogin.UiChecks/RiotAutoLogin.UiChecks.csproj --configuration Release
@@ -181,6 +189,7 @@ jobs:
           name: account-grid-preview
           path: |
             build/account-grid-preview.png
+            build/account-chooser-*-preview.png
             build/quick-login-preview.png
             build/farm-statistics-preview.png
             build/accounts-editor-preview.png

@@ -31,6 +31,7 @@ await OpponentRankChecks.Run();
 await PublicOpponentRankChecks.Run();
 await AnnualCsChecks.Run();
 await PerformanceChecks.Run();
+AccountArtworkChecks.Run();
 await ReplayMapChecks.Run();
 await ReplayAutomationChecks.Run();
 ReplayMapInteractionChecks.Run();
