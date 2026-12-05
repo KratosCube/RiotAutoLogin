@@ -229,6 +229,26 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         player.SelectionChanged+=(_,_)=>{surface.PlayerFilter=player.SelectedIndex-1;surface.SelectedPlayer=surface.PlayerFilter;surface.InvalidateVisual();};
         var layout=new Grid();layout.RowDefinitions.Add(new RowDefinition());layout.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(215)});
         root.Children.Add(layout);layout.Children.Add(surface);
+        var zoomPanel=new StackPanel{Orientation=Orientation.Horizontal};
+        var zoomBadge=new TextBlock{MinWidth=42,TextAlignment=TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center,FontSize=11};
+        var zoomOut=Button("−",()=>{surface.ZoomBy(.8);surface.Focus();return Task.CompletedTask;});
+        var zoomIn=Button("+",()=>{surface.ZoomBy(1.25);surface.Focus();return Task.CompletedTask;});
+        var fill=Button("Fill",()=>{surface.FillViewport();surface.Focus();return Task.CompletedTask;});
+        var fit=Button("Fit",()=>{surface.FitViewport();surface.Focus();return Task.CompletedTask;});
+        System.Windows.Automation.AutomationProperties.SetName(zoomIn,"Zoom in on replay map");
+        System.Windows.Automation.AutomationProperties.SetName(zoomOut,"Zoom out on replay map");
+        zoomIn.ToolTip="Zoom in · Ctrl + mouse wheel zooms at the pointer";zoomOut.ToolTip="Zoom out";
+        fit.ToolTip="Show the entire map (100%)";fill.ToolTip="Fill the viewport without stretching; drag to explore the cropped parts";
+        foreach(var b in new[]{zoomOut,zoomIn,fill,fit}){b.Padding=new Thickness(8,4,8,4);b.MinHeight=28;b.Margin=new Thickness(2,0,2,0);}
+        zoomPanel.Children.Add(zoomOut);zoomPanel.Children.Add(zoomBadge);zoomPanel.Children.Add(zoomIn);zoomPanel.Children.Add(fill);zoomPanel.Children.Add(fit);
+        var zoomChrome=new Border{Child=zoomPanel,Background=new SolidColorBrush(Color.FromArgb(230,16,23,31)),BorderBrush=(Brush)FindResource("BorderBrush"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Padding=new Thickness(3),Margin=new Thickness(8),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom};
+        layout.Children.Add(zoomChrome);
+        void UpdateZoom()
+        {
+            bool ready=surface.Data!=null;zoomBadge.Text=Math.Round(surface.Zoom*100)+"%";
+            zoomOut.IsEnabled=ready&&surface.Zoom>1.001;zoomIn.IsEnabled=ready&&surface.Zoom<ReplayMapViewport.MaxZoom-.001;fill.IsEnabled=fit.IsEnabled=ready;
+        }
+        surface.ViewportChanged+=UpdateZoom;UpdateZoom();
         var feedbackContent=new StackPanel();feedbackContent.Children.Add(loadTitle);feedbackContent.Children.Add(loadMessage);feedbackContent.Children.Add(loadProgress);
         loadFeedback.Background=(Brush)FindResource("CardBackgroundBrush");loadFeedback.Child=feedbackContent;layout.Children.Add(loadFeedback);
         ShowLoadFeedback(boundMatch!=null?"Add replay movement":"Open a replay", boundMatch!=null?"Open this game’s downloaded ROFL for movement. Update events loads its visual event timeline independently.":"Open a local replay. Supported League build: "+ReplayMapReader.Build+".",false,false);
@@ -272,7 +292,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     }
     internal void SetPreviewData(ReplayMapReader.Match preview)
     {
-        data=preview;surface.Data=preview;surface.SetEvents(timeline,match);time.Maximum=preview.Duration;time.IsEnabled=play.IsEnabled=true;
+        data=preview;surface.Data=preview;surface.FitViewport();surface.SetEvents(timeline,match);time.Maximum=preview.Duration;time.IsEnabled=play.IsEnabled=true;
         player.ItemsSource=new[]{"All players"}.Concat(preview.Players.Select(p=>p.Champion)).ToArray();player.SelectedIndex=0;
         RefreshEventTimeline();status.Visibility=Visibility.Visible;status.Text="Test data · not a decoded match";loadFeedback.Visibility=Visibility.Collapsed;surface.InvalidateVisual();
     }
@@ -342,7 +362,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         bool Current()=>!closed&&generation==loadGeneration;
         Pause();open.IsEnabled=false;play.IsEnabled=false;time.IsEnabled=false;status.Visibility=Visibility.Collapsed;status.Text="Reading replay…";
         subtitle.Text="Local replay · "+Path.GetFileName(path);time.Value=0;time.Maximum=1;
-        data=null;surface.Data=null;surface.Drawing.Clear();surface.SetEvents(null,null);timeline=boundMatch==null?null:timeline;match=boundMatch;perspective=boundMatch;replaySource=boundMatch;RefreshEventTimeline();eventStatus.Text="";refreshEvents.IsEnabled=false;importTimeline.IsEnabled=false;surface.ClearSelection();detail.Text="Select a marker after the replay loads.";surface.InvalidateVisual();
+        data=null;surface.Data=null;surface.FitViewport();surface.Drawing.Clear();surface.SetEvents(null,null);timeline=boundMatch==null?null:timeline;match=boundMatch;perspective=boundMatch;replaySource=boundMatch;RefreshEventTimeline();eventStatus.Text="";refreshEvents.IsEnabled=false;importTimeline.IsEnabled=false;surface.ClearSelection();detail.Text="Select a marker after the replay loads.";surface.InvalidateVisual();
         ShowLoadFeedback("Reading replay…",Path.GetFileName(path)+"\nThe replay is being processed locally. You can cancel this operation.",true,false);
         try
         {
@@ -363,7 +383,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
             importTimeline.ToolTip=importTimeline.IsEnabled?"Import events for this matched game":"Requires matching saved Analytics player data; local replay playback works independently.";
 
             subtitle.Text=(linked==null?"Local replay · "+Format(loaded.Duration):Summary(linked.Match,loaded.Duration))+" · League "+match.Patch;
-            data=loaded;surface.Data=loaded;surface.SetEvents(timeline,match);time.Maximum=loaded.Duration;time.Value=0;time.IsEnabled=play.IsEnabled=true;
+            data=loaded;surface.Data=loaded;surface.FitViewport();surface.SetEvents(timeline,match);time.Maximum=loaded.Duration;time.Value=0;time.IsEnabled=play.IsEnabled=true;
             RefreshEventTimeline();player.ItemsSource=new[]{"All players"}.Concat(loaded.Players.Select(p=>p.Champion)).ToArray();player.SelectedIndex=0;
             status.Text=loaded.Notice;status.Visibility=string.IsNullOrWhiteSpace(loaded.Notice)?Visibility.Collapsed:Visibility.Visible;
             loadFeedback.Visibility=Visibility.Collapsed;loadProgress.IsIndeterminate=false;cancelLoad.Visibility=Visibility.Collapsed;open.IsEnabled=true;
@@ -525,8 +545,14 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
             ClipToBounds=true;Focusable=true;
             MouseLeftButtonDown+=HandlePointerDown;
             MouseMove+=HandlePointerMove;
-            MouseLeftButtonUp+=(_,e)=>{if(IsMouseCaptured){FinishStroke();e.Handled=true;}};
-            LostMouseCapture+=(_,_)=>Drawing.End();
+            MouseLeftButtonUp+=(_,e)=>{if(IsMouseCaptured){EndPointer(MouseButton.Left,e.GetPosition(this));e.Handled=true;}};
+            MouseRightButtonDown+=(_,e)=>{if(Data!=null){Focus();BeginPan(MouseButton.Right,e.GetPosition(this));e.Handled=true;}};
+            MouseRightButtonUp+=(_,e)=>{if(IsMouseCaptured){EndPointer(MouseButton.Right,e.GetPosition(this));e.Handled=true;}};
+            MouseWheel+=(_,e)=>{if(Data!=null&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){ZoomAt(Zoom*Math.Pow(1.25,e.Delta/120d),e.GetPosition(this));e.Handled=true;}};
+            SizeChanged+=(_,_)=>{camera.Resize(ActualWidth,ActualHeight);ViewChanged();};
+            ToolTip="Ctrl + wheel: zoom at pointer · drag: pan when zoomed · right-drag: pan while drawing · 0: fit";
+            KeyDown+=(_,e)=>ViewportKey(e);
+            LostMouseCapture+=(_,_)=>{Drawing.End();pointerStart=lastPointer=null;panButton=null;panning=dragged=false;};
             KeyDown+=(_,e)=>{if(DrawingMode&&e.Key==Key.Z&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){Drawing.Undo();InvalidateVisual();e.Handled=true;}};
         }
         private ReplayActivity[] activity=Array.Empty<ReplayActivity>();
@@ -551,9 +577,10 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         }
         protected override void OnRender(DrawingContext dc)
         {
-            base.OnRender(dc);hits.Clear();double size=Math.Min(ActualWidth,ActualHeight);if(size<20)return;
-            var rect=new Rect((ActualWidth-size)/2,(ActualHeight-size)/2,size,size);
-            markerScale=Math.Clamp(size/480,.65,1.3);
+            base.OnRender(dc);hits.Clear();double fitted=Math.Min(ActualWidth,ActualHeight);if(fitted<20)return;
+            var rect=MapRect;double size=rect.Width;
+            markerScale=Math.Clamp(fitted/480*Math.Sqrt(Zoom),.65,1.5);
+            dc.DrawRectangle(Brushes.Transparent,null,new Rect(RenderSize));
             dc.DrawRoundedRectangle(Dark,new Pen(Brushes.DimGray,1),rect,9,9);
             dc.PushClip(new RectangleGeometry(rect,9,9));
             if(MapImage!=null)dc.DrawImage(MapImage,rect);

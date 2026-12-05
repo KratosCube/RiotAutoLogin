@@ -35,6 +35,7 @@ await ReplayMapChecks.Run();
 await ReplayAutomationChecks.Run();
 ReplayMapInteractionChecks.Run();
 ReplayTimelineChecks.Run();
+ReplayViewportChecks.Run();
 GameplayReviewChecks.Run();
 VisionReviewChecks.Run();
 ContextAnalysisChecks.Run();

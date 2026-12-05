@@ -15,6 +15,7 @@ using Button=System.Windows.Controls.Button;
 using CheckBox=System.Windows.Controls.CheckBox;
 using ComboBox=System.Windows.Controls.ComboBox;
 using TabControl=System.Windows.Controls.TabControl;
+using Panel=System.Windows.Controls.Panel;
 using Control=System.Windows.Controls.Control;
 
 internal static class ReplayMapUiChecks
@@ -71,6 +72,33 @@ internal static class ReplayMapUiChecks
                 cursor.Value=30;surface.InvalidateVisual();window.UpdateLayout();
                 AccountGridChecks.Capture(window,$"replay-map-{size.Item1:0}-preview.png");
             }
+            // Exercise the actual zoom controls and the same projection used by
+            // marker clicks and drawing, rather than a cosmetic image resize.
+            var plus=Descendants(window).OfType<Button>().Single(b=>Equals(b.Content,"+"));
+            plus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Render(surface);
+            Check(surface.Zoom>1,"Zoom in must change the map camera.");
+            var fillButton=Descendants(window).OfType<Button>().Single(b=>Equals(b.Content,"Fill"));
+            fillButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Render(surface);
+            Check(surface.MapRect.Width+1>=surface.ActualWidth&&surface.MapRect.Height+1>=surface.ActualHeight,"Fill must cover the available viewport without stretching the terrain.");
+            var world=new ReplayInkPoint(.5,.5);var screen=surface.MapToScreen(world);var backToMap=surface.ScreenToMap(screen);
+            Check(Math.Abs(world.X-backToMap.X)<.000001&&Math.Abs(world.Y-backToMap.Y)<.000001,"Zoomed input must invert the render projection.");
+            var rootPlayer=data.Players[2];var located=ReplayMapReader.At(rootPlayer,window.TimeSlider.Value)!.Value;
+            var normalized=ReplayMapProjection.Normalize(located.Point.X,located.Point.Z);
+            var target=surface.MapToScreen(new(normalized.X,normalized.Y));
+            // Focus the visible champion before hit-testing, independently of
+            // which part of the map was centered by the previous fill action.
+            surface.ZoomAt(2,new Point(surface.ActualWidth/2,surface.ActualHeight/2));
+            target=surface.MapToScreen(new(normalized.X,normalized.Y));
+            surface.PanViewport(surface.ActualWidth/2-target.X,surface.ActualHeight/2-target.Y);Render(surface);
+            target=surface.MapToScreen(new(normalized.X,normalized.Y));
+            Check(surface.SelectMarkerAt(target)&&surface.SelectedPlayer==2,"Champion hit testing must follow zoom and pan.");
+            surface.DrawingMode=true;var midpoint=new Point(surface.ActualWidth/2,surface.ActualHeight/2);var inkAt=surface.ScreenToMap(midpoint);
+            Check(surface.BeginDrawing(midpoint),"Drawing is available in the zoomed viewport.");surface.ContinueDrawing(new Point(midpoint.X+12,midpoint.Y+8));surface.FinishStroke();
+            surface.PanViewport(15,-12);Render(surface);var projected=surface.MapToScreen(inkAt);backToMap=surface.ScreenToMap(projected);
+            Check(Math.Abs(backToMap.X-inkAt.X)<.000001&&surface.Drawing.Strokes[0].Points[0]==inkAt,"Pan preserves drawings at their recorded normalized terrain position.");
+            surface.DrawingMode=false;AccountGridChecks.Capture(window,"replay-map-zoom-preview.png");surface.Drawing.Clear();surface.ClearSelection();
+            var fitButton=Descendants(window).OfType<Button>().Single(b=>Equals(b.Content,"Fit"));fitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Render(surface);
+            Check(surface.Zoom==1&&surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==10,"Fit restores the full map and all ten champions.");
             foreach(double scale in new[]{1d,1.25,1.5,2d})
             {
                 var probe=new ReplayMapView.MapSurface{Data=data,Time=30,MapImage=surface.MapImage};
@@ -164,7 +192,11 @@ internal static class ReplayMapUiChecks
                 embedded.TimeSlider.Value=30;inlineHost.UpdateLayout();Render(embedded.Surface);
                 Check(!((FrameworkElement)analytics.FindName("AnalyticsFilters")).IsVisible&&embedded.Surface.ActualHeight>100&&embedded.VisualTimeline.IsVisible,"Matches replay mode hides unrelated account/import controls and keeps the event timeline visible.");
                 Check(((TabControl)analytics.FindName("Workspace")).SelectedItem==analytics.FindName("ReviewTab"),"Local replays open under Matches, never in the Replays file library tab.");
+                var detailPanel=(Panel)analytics.FindName("Detail");var replaySection=(FrameworkElement)analytics.FindName("MatchReplaySection");
+                Check(detailPanel.Children.IndexOf((UIElement)analytics.FindName("GameplayCards"))<detailPanel.Children.IndexOf(replaySection),"The review summary and gameplay statistics must precede the replay map.");
                 AccountGridChecks.Capture(inlineHost,"replay-map-inline-preview.png");
+                ((ScrollViewer)analytics.FindName("ReviewScroll")).ScrollToTop();inlineHost.UpdateLayout();
+                AccountGridChecks.Capture(inlineHost,"replay-map-review-layout-preview.png");
             }
             finally{analytics.EmbeddedReplay?.Dispose();inlineHost.Close();}
             string librarySettings=Path.Combine(dir,"library.json");new ReplayLibrarySettings{Folder=dir,Watch=true}.Save(librarySettings);
