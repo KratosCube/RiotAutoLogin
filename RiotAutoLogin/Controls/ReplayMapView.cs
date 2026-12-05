@@ -130,7 +130,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     private readonly string? cacheDirectory;
     private readonly string? discoveryFolder;
     private readonly Func<PerformanceMatch,CancellationToken,Task<ReplayTimelineResult>>? events;
-    private readonly TextBlock eventStatus=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock eventStatus=new(){TextWrapping=TextWrapping.Wrap,Visibility=Visibility.Collapsed};
     private PerformanceMatch? replaySource;
     private readonly Button refreshEvents=new(){Content="Update events",IsEnabled=false};
     private int loadGeneration;
@@ -143,7 +143,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     private readonly ProgressBar loadProgress=new(){Height=4,Margin=new Thickness(0,14,0,0),IsIndeterminate=false,Visibility=Visibility.Collapsed};
     private readonly Button cancelLoad=new(){Content="Cancel loading",Visibility=Visibility.Collapsed};
     private readonly MapSurface surface=new();
-    private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap}, detail=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Visibility=Visibility.Collapsed}, detail=new(){TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock clock=new(){FontSize=24,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,MinWidth=76};
     private readonly Slider time=new(){Minimum=0,Maximum=1,IsEnabled=false,IsMoveToPointEnabled=true,SmallChange=1,LargeChange=30,VerticalAlignment=VerticalAlignment.Center};
     private readonly Button open=new(){Content="Open replay"},play=new(){Content="▶ Play",IsEnabled=false,MinWidth=84};
@@ -274,7 +274,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     {
         data=preview;surface.Data=preview;surface.SetEvents(timeline,match);time.Maximum=preview.Duration;time.IsEnabled=play.IsEnabled=true;
         player.ItemsSource=new[]{"All players"}.Concat(preview.Players.Select(p=>p.Champion)).ToArray();player.SelectedIndex=0;
-        RefreshEventTimeline();status.Text="Test data · not a decoded match";loadFeedback.Visibility=Visibility.Collapsed;surface.InvalidateVisual();
+        RefreshEventTimeline();status.Visibility=Visibility.Visible;status.Text="Test data · not a decoded match";loadFeedback.Visibility=Visibility.Collapsed;surface.InvalidateVisual();
     }
     internal ReplayEventTimeline VisualTimeline=>eventTimeline;
     internal void Seek(double seconds,bool pause=false){if(pause)Pause();double next=Math.Clamp(seconds,0,time.Maximum);if(Math.Abs(time.Value-next)>.001)time.Value=next;}
@@ -319,6 +319,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         loadTitle.Foreground=error?(Brush)FindResource("WarningBrush"):Foreground;
         loadProgress.IsIndeterminate=busy;loadProgress.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
         loadFeedback.Visibility=Visibility.Visible;cancelLoad.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
+        status.Visibility=error?Visibility.Visible:Visibility.Collapsed;
         status.Foreground=error?(Brush)FindResource("WarningBrush"):muted;
     }
     private async Task ChooseReplay()
@@ -339,7 +340,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         using var request=CancellationTokenSource.CreateLinkedTokenSource(sourceWork.Token);activeLoad=request;
         var token=request.Token;
         bool Current()=>!closed&&generation==loadGeneration;
-        Pause();open.IsEnabled=false;play.IsEnabled=false;time.IsEnabled=false;status.Text="Reading replay…";
+        Pause();open.IsEnabled=false;play.IsEnabled=false;time.IsEnabled=false;status.Visibility=Visibility.Collapsed;status.Text="Reading replay…";
         subtitle.Text="Local replay · "+Path.GetFileName(path);time.Value=0;time.Maximum=1;
         data=null;surface.Data=null;surface.Drawing.Clear();surface.SetEvents(null,null);timeline=boundMatch==null?null:timeline;match=boundMatch;perspective=boundMatch;replaySource=boundMatch;RefreshEventTimeline();eventStatus.Text="";refreshEvents.IsEnabled=false;importTimeline.IsEnabled=false;surface.ClearSelection();detail.Text="Select a marker after the replay loads.";surface.InvalidateVisual();
         ShowLoadFeedback("Reading replay…",Path.GetFileName(path)+"\nThe replay is being processed locally. You can cancel this operation.",true,false);
@@ -364,7 +365,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
             subtitle.Text=(linked==null?"Local replay · "+Format(loaded.Duration):Summary(linked.Match,loaded.Duration))+" · League "+match.Patch;
             data=loaded;surface.Data=loaded;surface.SetEvents(timeline,match);time.Maximum=loaded.Duration;time.Value=0;time.IsEnabled=play.IsEnabled=true;
             RefreshEventTimeline();player.ItemsSource=new[]{"All players"}.Concat(loaded.Players.Select(p=>p.Champion)).ToArray();player.SelectedIndex=0;
-            status.Text=(linked==null?"Local replay · Summoner’s Rift view":"Saved match linked")+" · "+loaded.Wards.Count+" wards · "+loaded.Camps.Select(c=>c.Name).Distinct().Count()+" observed camps. "+loaded.Notice;
+            status.Text=loaded.Notice;status.Visibility=string.IsNullOrWhiteSpace(loaded.Notice)?Visibility.Collapsed:Visibility.Visible;
             loadFeedback.Visibility=Visibility.Collapsed;loadProgress.IsIndeterminate=false;cancelLoad.Visibility=Visibility.Collapsed;open.IsEnabled=true;
             surface.InvalidateVisual();
             var cosmetics=loadAssets?LoadAssets(loaded,generation,token):Task.CompletedTask;
@@ -400,21 +401,23 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     private async Task UpdateEvents(PerformanceMatch source,int generation,CancellationToken token)
     {
         if(events==null)return;
-        refreshEvents.IsEnabled=false;eventStatus.Text="Loading Riot events…";
+        refreshEvents.IsEnabled=false;eventStatus.Visibility=Visibility.Collapsed;eventStatus.Text="Loading Riot events…";
         try
         {
             var result=await events(source,token);
             if(closed||token.IsCancellationRequested||generation!=loadGeneration)return;
-            if(result.Game is {} game&&ReplayMapSource.FindSaved(source,new[]{game})!=null)
+            bool accepted=result.Game!=null&&ReplayMapSource.FindSaved(source,new[]{result.Game})!=null;
+            if(result.Game is {} game&&accepted)
             {
                 match=game.Match;timeline=game.Timeline;importTimeline.IsEnabled=true;surface.SetEvents(timeline,match);RefreshEventTimeline();surface.InvalidateVisual();
                 if(timeline!=null)EventsLoaded?.Invoke(game.Match,timeline);
                 if(data!=null)subtitle.Text=Summary(perspective??match,data.Duration)+" · League "+match.Patch;
             }
-            eventStatus.Text=result.Game!=null&&ReplayMapSource.FindSaved(source,new[]{result.Game})==null?"Riot data does not match this replay and was not attached.":result.Message;
+            eventStatus.Visibility=accepted?Visibility.Collapsed:Visibility.Visible;
+            eventStatus.Text=result.Game!=null&&!accepted?"Riot data does not match this replay and was not attached.":result.Message;
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested){}
-        catch(Exception){if(!closed&&generation==loadGeneration)eventStatus.Text="Riot events are unavailable; replay playback is available.";}
+        catch(Exception){if(!closed&&generation==loadGeneration){eventStatus.Text="Riot events are unavailable; replay playback is available.";eventStatus.Visibility=Visibility.Visible;}}
         finally{if(!closed&&generation==loadGeneration)refreshEvents.IsEnabled=true;}
     }
     private async Task LoadAssets(ReplayMapReader.Match loaded,int generation,CancellationToken token)
@@ -428,7 +431,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
                 if(key=="Map")
                 {
                     if(surface.MapImage==null)surface.MapImage=img;
-                    if(surface.MapImage==null)status.Text+=" Map image unavailable · choose a current minimap image.";
+                    if(surface.MapImage==null){status.Text+=" Map image unavailable · choose a current minimap image.";status.Visibility=Visibility.Visible;}
                 }
                 else if(img!=null)surface.Images[key]=img;
                 surface.InvalidateVisual();
@@ -457,10 +460,10 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
                 bitmap.DecodePixelWidth=width;bitmap.StreamSource=f;bitmap.EndInit();bitmap.Freeze();return bitmap;
             },lifetime.Token);
             if(closed)return;
-            surface.MapImage=image;status.Text="Custom map image · alignment has not been verified.";surface.InvalidateVisual();
+            surface.MapImage=image;status.Visibility=Visibility.Visible;status.Text="Custom map image · alignment has not been verified.";surface.InvalidateVisual();
         }
         catch(OperationCanceledException) when(closed){}
-        catch(Exception){if(!closed)status.Text="Choose a valid square minimap image of at least 256 pixels.";}
+        catch(Exception){if(!closed){status.Text="Choose a valid square minimap image of at least 256 pixels.";status.Visibility=Visibility.Visible;}}
     }
     private async Task ImportTimeline()
     {
@@ -477,9 +480,9 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
                 if(json.RootElement.GetProperty("metadata").GetProperty("matchId").GetString()!=selected.Id)throw new InvalidDataException();
                 return PerformanceParser.Timeline(json.RootElement,selected);
             });
-            if(closed||generation!=loadGeneration)return;timeline=parsed;surface.SetEvents(parsed,match);RefreshEventTimeline();surface.InvalidateVisual();if(match!=null)EventsLoaded?.Invoke(match,parsed);status.Text="Match timeline imported. Building and plate events are available.";
+            if(closed||generation!=loadGeneration)return;timeline=parsed;surface.SetEvents(parsed,match);RefreshEventTimeline();surface.InvalidateVisual();if(match!=null)EventsLoaded?.Invoke(match,parsed);status.Visibility=Visibility.Visible;status.Text="Match timeline imported. Building and plate events are available.";
         }
-        catch(Exception){if(!closed&&generation==loadGeneration)status.Text="Could not import a valid timeline for this match.";}
+        catch(Exception){if(!closed&&generation==loadGeneration){status.Text="Could not import a valid timeline for this match.";status.Visibility=Visibility.Visible;}}
     }
 
     internal sealed partial class MapSurface : FrameworkElement

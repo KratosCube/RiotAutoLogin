@@ -182,7 +182,7 @@ replacing/closing a viewer cancels decoding and event work. Source generations
 continue to prevent stale assets/events from attaching to another replay.
 
 Replay mode hides the unrelated global account/import panels; other Analytics tabs
-retain them. The persistent footer holds playback only. Layers opens the optional filter panel
+retain them. The footer keeps playback and the visual event timeline together. Layers opens the optional filter panel
 (right side on wider layouts, a bounded scroll area below the map on compact ones).
 Clicking a marker shows a short detail strip. Advanced timeline/custom-image
 operations remain on Update events' context menu. Hidden filters stay active.

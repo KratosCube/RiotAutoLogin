@@ -36,7 +36,7 @@ internal sealed class ReplayEventTimeline : FrameworkElement
     internal event Action<double>? TimeSelected;
     internal ReplayEventTimeline()
     {
-        MinWidth=260;Height=190;Focusable=true;ClipToBounds=true;
+        MinWidth=260;Height=166;Focusable=true;ClipToBounds=true;
         AutomationProperties.SetName(this,"Replay timeline: your deaths, team deaths, monsters and buildings");
         AutomationProperties.SetHelpText(this,"Click to seek. Click a numbered group again to cycle its events. Left/Right moves between recorded events.");
         MouseLeftButtonDown+=(_,e)=>{if(ChooseAt(e.GetPosition(this))){Focus();e.Handled=true;}};
@@ -52,7 +52,7 @@ internal sealed class ReplayEventTimeline : FrameworkElement
     internal void SetContext(PerformanceMatch? match,PerformanceTimeline? timeline,double duration)
     {
         context=match;available=timeline!=null;entries=ReplayTimelineEvents.Build(match,timeline);Duration=Math.Clamp(double.IsFinite(duration)?duration:1,1,10800);
-        selected=null;scene=null;hits.Clear();Height=entries.Any(e=>e.Track==ReplayEventTrack.UnknownDeaths)?216:190;
+        selected=null;scene=null;hits.Clear();Height=entries.Any(e=>e.Track==ReplayEventTrack.UnknownDeaths)?188:166;
         readout=!available?"Timeline not available · complete match analysis to load events.":entries.Length==0?"No recorded deaths or objectives in this timeline.":"Select an event · numbered groups cycle through every event";
         InvalidateVisual();
     }
@@ -88,15 +88,15 @@ internal sealed class ReplayEventTimeline : FrameworkElement
     {
         hits.Clear();var muted=(Brush)FindResource("MutedTextBrush");var grid=(Brush)FindResource("BorderBrush");
         var rows=Enum.GetValues<ReplayEventTrack>().Where(r=>r!=ReplayEventTrack.UnknownDeaths||entries.Any(e=>e.Track==r)).ToArray();
-        PlotBounds=new(100,10,Math.Max(10,ActualWidth-112),rows.Length*26);
+        PlotBounds=new(100,10,Math.Max(10,ActualWidth-112),rows.Length*22);
         dc.DrawRectangle(Brushes.Transparent,null,new Rect(RenderSize));
         dc.DrawRoundedRectangle((Brush)FindResource("CardBackgroundBrush"),null,PlotBounds,5,5);
         for(int i=0;i<rows.Length;i++)
         {
-            var track=rows[i];double y=PlotBounds.Top+i*26+13;
+            var track=rows[i];double y=PlotBounds.Top+i*22+11;
             string name=track switch{ReplayEventTrack.YourDeaths=>context?.OwnId>0?"Your deaths":"No account",ReplayEventTrack.BlueDeaths=>"Blue deaths",ReplayEventTrack.RedDeaths=>"Red deaths",ReplayEventTrack.UnknownDeaths=>"Other deaths",ReplayEventTrack.Monsters=>"Monsters",_=>"Buildings"};
             Write(dc,name,new(0,y-7),track==ReplayEventTrack.YourDeaths?Gold:muted,96);
-            dc.DrawLine(new Pen(grid,.5),new(PlotBounds.Left,y+13),new(PlotBounds.Right,y+13));
+            dc.DrawLine(new Pen(grid,.5),new(PlotBounds.Left,y+11),new(PlotBounds.Right,y+11));
             int bins=Math.Max(1,(int)(PlotBounds.Width/20));
             foreach(var group in entries.Where(e=>e.Track==track&&e.Time<=Duration).GroupBy(e=>Math.Min(bins-1,(int)(e.Time/Duration*bins))))
             {
@@ -111,7 +111,7 @@ internal sealed class ReplayEventTimeline : FrameworkElement
                 }
                 else{dc.DrawLine(new Pen(track==ReplayEventTrack.YourDeaths?Red:color,1.7),new(x-3,y-3),new(x+3,y+3));dc.DrawLine(new Pen(track==ReplayEventTrack.YourDeaths?Red:color,1.7),new(x-3,y+3),new(x+3,y-3));}
                 if(all.Length>1){dc.DrawEllipse(Gold,null,new(x+6,y-6),6,6);Write(dc,all.Length>9?"+":all.Length.ToString(),new(x+3,y-12),Brushes.Black,12,9);}
-                hits.Add((new Rect(x-9,y-11,19,23),all));
+                hits.Add((new Rect(x-9,y-10,19,20),all));
             }
         }
         int step=new[]{60,120,300,600,900,1800}.FirstOrDefault(s=>Duration/s<=Math.Max(2,PlotBounds.Width/70),3600);
