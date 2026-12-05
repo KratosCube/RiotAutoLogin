@@ -190,6 +190,7 @@ jobs:
             build/performance-*-preview.png
             build/polish-*.png
             build/replay-map-*-preview.png
+            build/replay-library-preview.png
             build/replay-assets/*.png
             build/performance-*-benchmark.json
             build/remote-*-preview.png

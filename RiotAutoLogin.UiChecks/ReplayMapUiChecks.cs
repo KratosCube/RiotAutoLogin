@@ -109,6 +109,27 @@ internal static class ReplayMapUiChecks
             Await(Task.WhenAll(stale,latest));
             Check(window.Surface.Data==null&&window.LoadFeedbackVisible&&window.LoadFeedbackText.Contains("96.23.841.8428"),"A superseded read must not overwrite the latest failure.");
             Check(Await(StartLoad(window,file))&&window.Surface.Data!=null&&!window.LoadFeedbackVisible,"Opening a valid replay after an error must recover normally.");
+            var eventTimeline=new PerformanceTimeline{MapDetailVersion=1};
+            var apiWindow=new ReplayMapWindow(null,null,false,Path.Combine(dir,"cache"),events:(source,token)=>Task.FromResult(new ReplayTimelineResult(new ReplaySavedGame(source,eventTimeline),"Riot events loaded")));
+            try{apiWindow.Show();Check(Await(StartLoad(apiWindow,file))&&ReferenceEquals(apiWindow.CurrentTimeline,eventTimeline),"Opening a replay must attach automatically retrieved, verified events without a JSON chooser.");}finally{apiWindow.Close();}
+            string librarySettings=Path.Combine(dir,"library.json");new ReplayLibrarySettings{Folder=dir,Watch=true}.Save(librarySettings);
+            var replayLibrary=new ReplayLibraryControl(()=>new[]{new ReplaySavedGame(match,timeline)},settingsPath:librarySettings);
+            var libraryHost=new Window{Content=replayLibrary,Width=960,Height=640,Background=(System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("MainBackgroundBrush"),Foreground=(System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("TextColorBrush")};
+            try
+            {
+                libraryHost.Show();Await(libraryHost.Dispatcher.InvokeAsync(async ()=>{await replayLibrary.RefreshAsync();return true;}).Task.Unwrap());
+                // Loaded may already be scanning; pump a second refresh through the queued follow-up.
+                libraryHost.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+                var deadline=System.Diagnostics.Stopwatch.StartNew();
+                while(replayLibrary.Rows.Length==0&&deadline.Elapsed<TimeSpan.FromSeconds(10)){libraryHost.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);System.Threading.Thread.Sleep(1);}
+                Check(replayLibrary.Rows.Any(r=>r.Entry.File=="EUN1_123.rofl"&&r.Linked!=null),"The replay library must identify and associate downloaded files without decoding the game.");
+                string discovered=Path.Combine(dir,"EUW1-456.rofl");ReplayMapFixture.Write(discovered);
+                deadline.Restart();
+                while(!replayLibrary.Rows.Any(r=>r.Entry.File=="EUW1-456.rofl")&&deadline.Elapsed<TimeSpan.FromSeconds(10)){libraryHost.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);System.Threading.Thread.Sleep(1);}
+                Check(replayLibrary.Rows.Any(r=>r.Entry.File=="EUW1-456.rofl"&&r.Entry.Ready),"A filesystem event must discover a new completed replay without pressing Refresh.");
+                AccountGridChecks.Capture(libraryHost,"replay-library-preview.png");
+            }
+            finally{libraryHost.Close();}
             Console.WriteLine("Standalone replay loading passed: no selected game, switching replay identity, safe timeline association, version errors, stale-load protection and recovery.");
             Console.WriteLine("Replay map native UI: portrait layout, narrow/wide controls, attachment, filters, stationary champions and reversible event seeking passed.");
         }

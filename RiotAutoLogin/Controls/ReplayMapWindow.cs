@@ -20,11 +20,25 @@ namespace RiotAutoLogin.Controls;
 
 public partial class PerformanceView
 {
+    private ReplayTimelineService? replayEvents;
+    private ReplayLibraryControl? replayLibrary;
+    private ReplaySavedGame[] SavedReplayGames()=>_history.Games.Select(m=>new ReplaySavedGame(m,_history.Timelines.GetValueOrDefault(m.ReviewKey))).ToArray();
+    private void EnsureReplayLibrary()
+    {
+        if(replayLibrary!=null)return;
+        ReplayAutoDownload? downloader=_fixture?null:new((method,path,body,token)=>LCUService.ClientRequestAsync(method,path,body,token));
+        replayLibrary=new ReplayLibraryControl(SavedReplayGames,downloader);
+        replayLibrary.OpenReplay+=async entry=>{var window=CreateReplayMap();window.Show();await window.OpenReplayAsync(entry.Path);};
+        ReplayLibraryHost.Content=replayLibrary;
+    }
     private ReplayMapWindow CreateReplayMap(PerformanceMatch? selected=null)
     {
         var saved=_history.Games.Select(m=>new ReplaySavedGame(m,
             m.ReviewKey==selected?.ReviewKey?_timeline??_history.Timelines.GetValueOrDefault(m.ReviewKey):_history.Timelines.GetValueOrDefault(m.ReviewKey))).ToArray();
-        var window=new ReplayMapWindow(selected,selected==null?null:_timeline,selected!=null,savedGames:saved);
+        if(!_fixture)replayEvents??=new ReplayTimelineService(RiotApiClient.Shared.GetAsync,ApiKeyManager.GetApiKey,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),BuildChannel.DataDirectoryName,"ReplayEvents"));
+        var window=new ReplayMapWindow(selected,selected==null?null:_timeline,selected!=null,savedGames:saved,
+            events:_fixture?null:replayEvents!.ReadAsync,discoveryFolder:ReplayLibrarySettings.Load().Folder);
         if(Window.GetWindow(this) is {} owner)window.Owner=owner;
         return window;
     }
@@ -47,8 +61,13 @@ internal sealed class ReplayMapWindow : Window
     private PerformanceMatch? match;
     private readonly ReplaySavedGame[] savedGames;
     private readonly TextBlock subtitle=new(){TextWrapping=TextWrapping.Wrap};
-    private readonly Button importTimeline=new(){Content="Import timeline",IsEnabled=false};
+    private readonly System.Windows.Controls.MenuItem importTimeline=new(){Header="Import timeline JSON (advanced)",IsEnabled=false};
     private readonly string? cacheDirectory;
+    private readonly string? discoveryFolder;
+    private readonly Func<PerformanceMatch,CancellationToken,Task<ReplayTimelineResult>>? events;
+    private readonly TextBlock eventStatus=new(){TextWrapping=TextWrapping.Wrap};
+    private PerformanceMatch? replaySource;
+    private readonly Button refreshEvents=new(){Content="Update events",IsEnabled=false};
     private int loadGeneration;
     private bool replaySelectionStarted;
     private CancellationTokenSource? activeLoad;
@@ -75,9 +94,9 @@ internal sealed class ReplayMapWindow : Window
     private ReplayMapReader.Match? data;
     private PerformanceTimeline? timeline;
     private static readonly double[] Rates={.5,1,2,5,10,20};
-    internal ReplayMapWindow(PerformanceMatch? match,PerformanceTimeline? timeline, bool discoverReplay=true, string? replayCacheDirectory=null, IEnumerable<ReplaySavedGame>? savedGames=null)
+    internal ReplayMapWindow(PerformanceMatch? match,PerformanceTimeline? timeline, bool discoverReplay=true, string? replayCacheDirectory=null, IEnumerable<ReplaySavedGame>? savedGames=null, Func<PerformanceMatch,CancellationToken,Task<ReplayTimelineResult>>? events=null, string? discoveryFolder=null)
     {
-        this.match=match;this.timeline=timeline;cacheDirectory=replayCacheDirectory;
+        this.match=match;this.timeline=timeline;cacheDirectory=replayCacheDirectory;this.events=events;this.discoveryFolder=discoveryFolder;
         this.savedGames=(match==null?Array.Empty<ReplaySavedGame>():new[]{new ReplaySavedGame(match,timeline)}).Concat(savedGames??Array.Empty<ReplaySavedGame>()).ToArray();
         Title="Replay map";Width=1050;Height=830;MinWidth=740;MinHeight=590;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -92,9 +111,15 @@ internal sealed class ReplayMapWindow : Window
         subtitle.Text=match==null?"Open a local Summoner’s Rift replay":match.QueueLabel+" · "+match.DurationLabel;subtitle.Foreground=muted;subtitle.Margin=new Thickness(0,4,0,0);header.Children.Add(subtitle);
         Add(actions,cancelLoad);cancelLoad.Click+=(_,_)=>activeLoad?.Cancel();
         Add(actions,open);open.Click+=async (_,_)=>await ChooseReplay();
-        Add(actions,importTimeline);importTimeline.Click+=async (_,_)=>await ImportTimeline();
+        Add(actions,refreshEvents);refreshEvents.Click+=async (_,_)=>
+        {
+            if(replaySource!=null)await UpdateEvents(replaySource,loadGeneration,lifetime.Token);
+        };
+        // Manual JSON is an advanced fallback, not the normal event-loading flow.
+        var advanced=new System.Windows.Controls.ContextMenu();
+        importTimeline.Click+=async (_,_)=>await ImportTimeline();advanced.Items.Add(importTimeline);refreshEvents.ContextMenu=advanced;
         Add(actions,Button("Change minimap",ChooseMap));
-        status.Foreground=muted;status.Margin=new Thickness(0,8,0,0);status.Text="Open any supported local Summoner’s Rift replay.";header.Children.Add(status);
+        status.Foreground=muted;status.Margin=new Thickness(0,8,0,0);status.Text="Open any supported local Summoner’s Rift replay.";header.Children.Add(status);eventStatus.Foreground=muted;eventStatus.Margin=new Thickness(0,4,0,0);header.Children.Add(eventStatus);
         var bottom=new StackPanel{Margin=new Thickness(0,14,0,0)};DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
         var controls=new DockPanel{LastChildFill=true};bottom.Children.Add(controls);
         DockPanel.SetDock(play,Dock.Left);play.Margin=new Thickness(0,0,10,0);controls.Children.Add(play);
@@ -153,7 +178,7 @@ internal sealed class ReplayMapWindow : Window
         Loaded+=async (_,_)=>
         {
             if(!discoverReplay||match==null)return;
-            string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"League of Legends","Replays");
+            string folder=discoveryFolder??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"League of Legends","Replays");
             int generation=loadGeneration;
             string? path=await Task.Run(()=>ReplayMapFiles.Find(folder,match.Id));
             if(!closed&&!replaySelectionStarted&&generation==loadGeneration&&path!=null)await OpenReplayAsync(path);
@@ -215,7 +240,7 @@ internal sealed class ReplayMapWindow : Window
         bool Current()=>!closed&&generation==loadGeneration;
         Pause();open.IsEnabled=false;play.IsEnabled=false;time.IsEnabled=false;status.Text="Reading replay…";
         Title="Replay map · "+Path.GetFileName(path);subtitle.Text="Local replay · "+Path.GetFileName(path);time.Value=0;time.Maximum=1;
-        data=null;surface.Data=null;surface.SetEvents(null);timeline=null;importTimeline.IsEnabled=false;surface.ClearSelection();detail.Text="Select a marker after the replay loads.";surface.InvalidateVisual();
+        data=null;surface.Data=null;surface.SetEvents(null);timeline=null;replaySource=null;eventStatus.Text="";refreshEvents.IsEnabled=false;importTimeline.IsEnabled=false;surface.ClearSelection();detail.Text="Select a marker after the replay loads.";surface.InvalidateVisual();
         ShowLoadFeedback("Reading replay…",Path.GetFileName(path)+"\nThe replay is being processed locally. You can cancel this operation.",true,false);
         try
         {
@@ -228,8 +253,9 @@ internal sealed class ReplayMapWindow : Window
             var loaded=await ReplayMapCache.LoadAsync(path,replay,token,cacheDirectory);
             if(!Current())return false;
             token.ThrowIfCancellationRequested();
-            match=linked?.Match??replay;timeline=linked?.Timeline;surface.SetEvents(timeline);
-            importTimeline.IsEnabled=linked!=null&&linked.Match.Players.Any(p=>p.Id==linked.Match.OwnId);
+            match=linked?.Match??replay;replaySource=replay;timeline=linked?.Timeline;surface.SetEvents(timeline);
+            refreshEvents.IsEnabled=events!=null&&ReplayMapFiles.HasMatchName(replay.Id);
+            importTimeline.IsEnabled=linked!=null;
             importTimeline.ToolTip=importTimeline.IsEnabled?"Import events for this matched game":"Requires matching saved Analytics player data; local replay playback works independently.";
             Title="Replay map · "+Path.GetFileName(path);
             subtitle.Text=(linked==null?"Local replay":linked.Match.QueueLabel)+" · "+Format(loaded.Duration)+" · League "+ReplayMapReader.Build;
@@ -238,7 +264,10 @@ internal sealed class ReplayMapWindow : Window
             status.Text=(linked==null?"Local replay · Summoner’s Rift view":"Saved match linked")+" · "+loaded.Wards.Count+" wards · "+loaded.Camps.Select(c=>c.Name).Distinct().Count()+" observed camps. "+loaded.Notice;
             loadFeedback.Visibility=Visibility.Collapsed;loadProgress.IsIndeterminate=false;cancelLoad.Visibility=Visibility.Collapsed;open.IsEnabled=true;
             surface.InvalidateVisual();
-            if(loadAssets)await LoadAssets(loaded,generation,token);
+            var cosmetics=loadAssets?LoadAssets(loaded,generation,token):Task.CompletedTask;
+            var api=timeline?.MapDetailVersion>=1?Task.CompletedTask:UpdateEvents(replay,generation,token);
+            if(timeline?.MapDetailVersion>=1)eventStatus.Text="Riot events · saved locally";
+            await Task.WhenAll(cosmetics,api);
             return Current()&&!token.IsCancellationRequested;
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested)
@@ -264,6 +293,25 @@ internal sealed class ReplayMapWindow : Window
             if(ReferenceEquals(activeLoad,request))activeLoad=null;
             if(Current()){open.IsEnabled=true;cancelLoad.Visibility=Visibility.Collapsed;loadProgress.IsIndeterminate=false;}
         }
+    }
+    private async Task UpdateEvents(PerformanceMatch source,int generation,CancellationToken token)
+    {
+        if(events==null)return;
+        refreshEvents.IsEnabled=false;eventStatus.Text="Loading Riot events…";
+        try
+        {
+            var result=await events(source,token);
+            if(closed||token.IsCancellationRequested||generation!=loadGeneration)return;
+            if(result.Game is {} game&&ReplayMapSource.FindSaved(source,new[]{game})!=null)
+            {
+                match=game.Match;timeline=game.Timeline;importTimeline.IsEnabled=true;surface.SetEvents(timeline);surface.InvalidateVisual();
+                if(data!=null)subtitle.Text=match.QueueLabel+" · "+Format(data.Duration)+" · League "+ReplayMapReader.Build;
+            }
+            eventStatus.Text=result.Game!=null&&ReplayMapSource.FindSaved(source,new[]{result.Game})==null?"Riot data does not match this replay and was not attached.":result.Message;
+        }
+        catch(OperationCanceledException) when(token.IsCancellationRequested){}
+        catch(Exception){if(!closed&&generation==loadGeneration)eventStatus.Text="Riot events are unavailable; replay playback is available.";}
+        finally{if(!closed&&generation==loadGeneration)refreshEvents.IsEnabled=true;}
     }
     private async Task LoadAssets(ReplayMapReader.Match loaded,int generation,CancellationToken token)
     {
@@ -313,7 +361,7 @@ internal sealed class ReplayMapWindow : Window
     private async Task ImportTimeline()
     {
         var selected=match;
-        if(data==null||selected==null||!ReplayMapFiles.HasMatchName(selected.Id)||!selected.Players.Any(p=>p.Id==selected.OwnId))return;
+        if(data==null||selected==null||!importTimeline.IsEnabled||!ReplayMapFiles.HasMatchName(selected.Id))return;
         int generation=loadGeneration;
         var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Riot Match V5 timeline (*.json)|*.json",CheckFileExists=true};
         if(dialog.ShowDialog(this)!=true)return;

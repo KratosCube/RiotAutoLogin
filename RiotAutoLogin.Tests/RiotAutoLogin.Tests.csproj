@@ -70,6 +70,9 @@
     <Compile Include="../RiotAutoLogin/Services/LeagueConfigSettingsService.cs" Link="LeagueConfigSettingsService.cs" />
     <Compile Include="../RiotAutoLogin/Models/ReplayMapData.cs" Link="ReplayMapData.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayMapReader.Metadata.cs" Link="ReplayMapReader.Metadata.cs" />
+    <Compile Include="../RiotAutoLogin/Services/ReplayTimelineService.cs" Link="ReplayTimelineService.cs" />
+    <Compile Include="../RiotAutoLogin/Services/ReplayLibrary.cs" Link="ReplayLibrary.cs" />
+    <Compile Include="../RiotAutoLogin/Services/ReplayAutoDownload.cs" Link="ReplayAutoDownload.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayMapSource.cs" Link="ReplayMapSource.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayMapReader.cs" Link="ReplayMapReader.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayMapFiles.cs" Link="ReplayMapFiles.cs" />

@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Standalone local replay minimap for League build 16.23.841.8428. Open replay now reads the selected ROFL directly without requiring an Analytics match. Switching files replaces the roster and duration and clears unrelated API events. Matching saved statistics are attached only after identity, roster and duration checks. Includes visible loading/version errors, caching, native controls and offline C# verification. Summoners Rift view only; unfinished decoding is not inferred.' }}
+            ${{ inputs.notes || 'Replay library automatically indexes downloaded ROFL files in the selected folder and links matching saved games. Riot Match-V5 details and timeline load automatically when opening a replay, using the API key from Settings and a local cache; manual JSON import is only an advanced fallback. Optional client download of the newest completed game is off by default and checks account, region and client phase. Supports the existing SR decoder profile only.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
