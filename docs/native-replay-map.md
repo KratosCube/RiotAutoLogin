@@ -242,3 +242,44 @@ unavailable/error states and metadata that has not confirmed availability. The
 app does not force a download when the client has not offered it. Availability
 can depend on Riot's replay retention/patch cycle; check the same match's download
 button in the League client's history. Live-client validation is still required.
+
+## Match Analytics placement and visual replay timeline
+
+The match viewer now lives at the top of **Analytics → Matches → match detail**,
+with the statistics and analysis below it on the same page. Replays is only the
+watched-file library. Selecting a known file opens its saved match detail, preferring
+the current account perspective when several selected accounts played that match.
+A known game outside the current history filters is temporarily revealed for this
+explicit open; returning to history restores the filtered list. Unassociated local
+files use a neutral viewer under Matches, without borrowing another game's stats
+or inventing an account owner. No separate application window is created.
+
+Match-bound file selection validates ID, roster, duration and map before attaching
+movement. A wrong file shows an error rather than changing the identity of the
+statistics page. The global file chooser/library can still open another supported
+replay. Leaving a match disposes its source work; late events/cursors are guarded
+by viewer reference, match identity and the existing load generation checks.
+
+`ReplayTimelineEvents` maps recorded CHAMPION_KILL events by **victim**, retaining
+original timestamp milliseconds. The account's OwnId defines Your deaths; inspecting
+another player does not change it. Other deaths use the victim's blue/red team.
+Unknown victims have a separate neutral track. Epic monster takedowns and building/
+plate events have separate objective tracks with the existing vector illustrations.
+Your deaths have a gold outline/red cross; other victims use team colors. Objectives
+use the recorded taking team. No absent events or player perspective are guessed.
+
+`ReplayEventTimeline` is always next to playback and does not require a decoded
+ROFL when a saved Riot timeline is available. If events are missing it explains how
+to complete match analysis. Click a marker to seek; numbered dense groups retain
+all source events and cycle them on repeated clicks. Hover gives event details;
+Left/Right/Home/End navigates recorded times. Resource plots, the visual timeline,
+playback slider and minimap share one time cursor in both directions. Manual seeks
+pause playback. The full static event scene is cached; playback redraws only the
+cursor/selection, with a bounded number of scene clusters.
+
+Automatic replay API events update this same analysis view only after matching
+validation, and reuse the replay-event disk cache. Neutral API parsing does not
+erase a known account perspective. This remains a recorded-event timeline, not a
+recall detector or an alive/dead simulation. The supported patch profiles and all
+existing uncertainty rules are unchanged. Compact layer filters overlay the map
+while open, preserving its height alongside the new timeline.

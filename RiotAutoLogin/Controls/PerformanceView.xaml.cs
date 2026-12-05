@@ -102,6 +102,8 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         foreach (var chart in _overviewCharts) if (chart.Height != chartHeight) chart.Height = chartHeight;
         double reviewHeight = ActualWidth >= 1250 ? 310 : ActualWidth >= 1050 ? 280 : 250;
         foreach (var chart in TimeCharts) if (chart.Height != reviewHeight) chart.Height = reviewHeight;
+        double mapHeight=Math.Clamp(ActualHeight-140,480,800);
+        if(MatchReplayHost.Height!=mapHeight)MatchReplayHost.Height=mapHeight;
         // AdaptiveGrid measures each section's real inner width independently.
         // Tables retain their full columns, with a local scrollbar when needed.
         bool compact = ActualWidth < 850;
@@ -172,9 +174,9 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     private void UpdateWorkspace()
     {
         bool replays = Workspace.SelectedItem == ReplaysTab;
-        AnalyticsHeading.Visibility = AnalyticsFilters.Visibility = replays ? Visibility.Collapsed : Visibility.Visible;
-        if(replays)AccountPopup.IsOpen=false;
-        bool detail = Workspace.SelectedItem == ReviewTab && _reviewOpen;
+        bool detail = Workspace.SelectedItem == ReviewTab && (_reviewOpen||ReplayViewerHost.Visibility==Visibility.Visible);
+        AnalyticsHeading.Visibility = AnalyticsFilters.Visibility = replays||detail ? Visibility.Collapsed : Visibility.Visible;
+        if(replays||detail)AccountPopup.IsOpen=false;
         var visibility = Workspace.SelectedItem == PicksTab || Workspace.SelectedItem == ReplaysTab || detail ? Visibility.Collapsed : Visibility.Visible;
         PatchFilter.Visibility = PeriodFilter.Visibility = detail || Workspace.SelectedItem == ReplaysTab ? Visibility.Collapsed : Visibility.Visible;
         QueueFilter.Visibility = RoleFilter.Visibility = ChampionFilter.Visibility = visibility;

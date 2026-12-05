@@ -64,8 +64,9 @@ public partial class PerformanceView
     private void BackToHistory_Click(object sender, RoutedEventArgs e) => ShowHistory();
     private void ShowHistory()
     {
+        bool restoreLibrary=replayOutsideFilters;replayOutsideFilters=false;CloseMatchReplay();
         _reviewOpen = false; HistoryPanel.Visibility = Visibility.Visible; ReviewPanel.Visibility = Visibility.Collapsed;
-        UpdateWorkspace();
+        UpdateWorkspace();if(restoreLibrary)RenderLibrary();
         if (Matches.SelectedItem is { } selected) { Matches.ScrollIntoView(selected); Matches.Focus(); }
     }
     private void HistoryReview_Click(object sender, RoutedEventArgs e)
@@ -85,6 +86,7 @@ public partial class PerformanceView
     private void Recent_Changed(object sender, SelectionChangedEventArgs e) { if (!_initializing && !_rendering && RecentMatches.SelectedItem is PerformanceMatch match) OpenMatch(match); }
     private void OpenMatch(PerformanceMatch match)
     {
+        ++replayOpenGeneration;ReplayViewerHost.Visibility=Visibility.Collapsed;
         // Browsing keeps the user's search/result context. A chart shortcut
         // only clears those filters when they would hide its exact match ID.
         if (!Matches.Items.Cast<PerformanceMatch>().Any(g => g.ReviewKey == match.ReviewKey))
@@ -118,7 +120,7 @@ public partial class PerformanceView
         Objectives.Text = string.Join("\n", match.Objectives);
         NewerMatch.IsEnabled = Matches.SelectedIndex > 0; OlderMatch.IsEnabled = Matches.SelectedIndex < Matches.Items.Count - 1;
         _timeline = _history.Timelines.GetValueOrDefault(match.ReviewKey);
-        UpdateOpponent(); DisplayTimeline(); RenderPlayers();
+        UpdateOpponent(); DisplayTimeline(); RenderPlayers(); EnsureMatchReplay(match);
     }
     private void ReviewPlayer_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -252,6 +254,7 @@ public partial class PerformanceView
         _teamLead.Average = Array.Empty<double>(); _teamLead.XValues = _teamGold.XValues; _teamLead.Labels = _teamGold.Labels;
         _teamLead.SeriesName = "Blue − red"; _teamLead.Unit = "Team gold lead"; _teamLead.XLabel = "Game time (minutes)";
         _teamLead.Markers = _teamGold.Markers; _teamLead.InvalidateVisual();
+        if(replayReviewKey!=null&&replayReviewKey==match?.ReviewKey)replayViewer?.UseAnalysisContext(match!,_timeline);
         DrawLane(); RenderEvents(); RenderFrame();
     }
     private static string Clock(int seconds) => $"{seconds / 60:00}:{seconds % 60:00}";
@@ -308,9 +311,10 @@ public partial class PerformanceView
             chart.Unit = pair.Level ? "Level" : "Total experience (XP)"; chart.XLabel = "Game time (minutes)"; chart.InvalidateVisual();
         }
     }
-    private void Replay_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) { if (!_initializing) { RenderFrame(); if (EventWindow.SelectedIndex == 4) RenderEvents(); } }
+    private void Replay_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) { if (!_initializing) { if(!syncReplayClock&&replayReviewKey!=null&&replayReviewKey==(Matches.SelectedItem as PerformanceMatch)?.ReviewKey)replayViewer?.Seek(Replay.Value,true); RenderFrame(); if (EventWindow.SelectedIndex == 4) RenderEvents(); } }
     private void RenderFrame()
     {
+        if(replayReviewKey!=null&&replayReviewKey==(Matches.SelectedItem as PerformanceMatch)?.ReviewKey)replayViewer?.Seek(Replay.Value);
         var frames = _timeline?.Frames ?? new();
         foreach (var chart in TimeCharts) chart.SelectAtOrBefore(Replay.Value / 60.0);
         var frame = frames.LastOrDefault(f => f.Seconds <= Replay.Value + .001);
