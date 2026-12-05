@@ -76,6 +76,19 @@ jobs:
           $env:NODE_PATH = Join-Path $tools "node_modules"
           node RiotAutoLogin.UiChecks/remote-pick.cjs
 
+      - name: Verify pinned replay minimap and monster assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/replay-assets | Out-Null
+          $manifest = Get-Content RiotAutoLogin/Services/ReplayMapAssets.cs -Raw
+          $entries = [regex]::Matches($manifest, '\["(?<name>[^"\]]+)"\]="(?<path>[^"\r\n]+)"')
+          if ($entries.Count -ne 8) { throw 'Unexpected replay asset manifest.' }
+          foreach ($entry in $entries) {
+            $url = 'https://raw.communitydragon.org/16.23/game/assets/' + $entry.Groups['path'].Value
+            $path = Join-Path build/replay-assets ($entry.Groups['name'].Value + '.png')
+            Invoke-WebRequest $url -OutFile $path -TimeoutSec 30 -MaximumRetryCount 2
+          }
+
       - name: Check Quick Login at startup and open Accounts and Settings on Windows
         run: dotnet run --project RiotAutoLogin.UiChecks/RiotAutoLogin.UiChecks.csproj --configuration Release
 
@@ -159,6 +172,7 @@ jobs:
             build/preview-switch-*-preview.png
             build/performance-*-preview.png
             build/polish-*.png
+            build/replay-map-*-preview.png
             build/performance-*-benchmark.json
             build/remote-*-preview.png
           if-no-files-found: ignore

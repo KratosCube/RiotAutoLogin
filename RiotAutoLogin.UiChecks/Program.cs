@@ -276,6 +276,7 @@ internal static class Program
                 throw new Exception("Reopening Settings recreated its alert controls.");
             Console.WriteLine("The main window reopened and Settings reused its controls.");
             PerformanceUiChecks.Run(window, tabs);
+            ReplayMapUiChecks.Run();
             tabs.SelectedItem = window.FindName("SettingsTab");
             ((System.Windows.Controls.ListBox)window.FindName("settingsNav")).SelectedIndex = 5;
             window.UpdateLayout();

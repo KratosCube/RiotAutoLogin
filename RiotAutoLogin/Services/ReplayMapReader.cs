@@ -11,7 +11,8 @@ using ZstdSharp;
 namespace RiotAutoLogin.Services;
 
 // Offline, build-bound ROFL2 reader. No client access, account data or replay is sent anywhere.
-// The profile was checked on two matches of the same build. Unknown versions fail closed.
+// Research used two matches of this build; native parity still needs those local files.
+// Synthetic native regressions cover the transport and supported joins. Unknown versions fail closed.
 internal static class ReplayMapReader
 {
     internal const string Build = "16.23.841.8428";
@@ -34,22 +35,26 @@ internal static class ReplayMapReader
     }
     internal sealed class Player
     {
-        internal string Champion { get; }
-        internal int Team { get; }
-        internal List<Sample> Samples { get; } = new();
-        internal Player(string champion,int team) { Champion=champion; Team=team; }
+        public string Champion { get; }
+        public int Team { get; }
+        public List<Sample> Samples { get; set; } = new();
+        public Player(string champion,int team) { Champion=champion; Team=team; }
     }
     internal sealed record Ward(int Owner, string Type, double Start, double? End, Position Point, Sample[] Snapshots);
     internal sealed record Camp(string Name, Position Point, double Start, double? End);
     internal sealed record Attachment(int Player,int Host,double Start,double End,double HostUntil);
     internal sealed class Match
     {
-        internal double Duration;
-        internal Player[] Players = Array.Empty<Player>();
-        internal List<Ward> Wards = new();
-        internal List<Camp> Camps = new();
-        internal List<Attachment> Attachments = new();
-        internal string Notice = "";
+        public double Duration;
+        public Player[] Players = Array.Empty<Player>();
+        public List<Ward> Wards = new();
+        public List<Camp> Camps = new();
+        public List<Attachment> Attachments = new();
+        public string Notice = "";
+        public Match() {}
+        public List<ReplayObjectiveObservation> Objectives = new();
+        public List<ReplayChampionStatus> ChampionStates = new();
+        public List<ReplayBuildingObservation> BuildingObservations = new();
     }
     private readonly record struct Clock(int Chunk,double Time,float Extra);
     private sealed record Creation(Clock At,uint Entity,byte[] Bytes);
@@ -139,7 +144,7 @@ internal static class ReplayMapReader
         int at=i+8; var pts=Path(p,ref at,count/2);
         return pts!=null&&at==n?new(t,pts,speed):null;
     }
-    private static readonly (string Name,Position Point)[] Anchors = {
+    internal static readonly (string Name,Position Point)[] Anchors = {
         ("Blue Wolves",new(3813,6467)),("Blue Blue Buff",new(3894,7870)),("Blue Gromp",new(2178,8430)),
         ("Red Blue Buff",new(11032,6991)),("Blue Red Buff",new(7765,4020)),("Red Red Buff",new(7102,10901)),
         ("Red Gromp",new(12626,6434)),("Red Wolves",new(10980,8357)),("Blue Raptors",new(6969,5422)),
@@ -165,7 +170,7 @@ internal static class ReplayMapReader
         Check(result.Players.All(p=>p.Team is 100 or 200)&&result.Players.Count(p=>p.Team==100)==5,"Unsupported roster.");
         Check(expected.Players.Count==10&&result.Players.All(p=>expected.Players.Count(q=>q.Team==p.Team&&NameKey(q.Champion)==NameKey(p.Champion))==1),"The champions in this replay do not match the selected game.");
         var fileName=System.IO.Path.GetFileNameWithoutExtension(file).Replace('-','_');
-        Check(!fileName.StartsWith("EUW1_",StringComparison.OrdinalIgnoreCase)||string.Equals(fileName,expected.Id,StringComparison.OrdinalIgnoreCase),"The replay belongs to a different match.");
+        Check(!ReplayMapFiles.HasMatchName(fileName)||string.Equals(fileName,expected.Id,StringComparison.OrdinalIgnoreCase),"The replay belongs to a different match.");
         var creates=new Dictionary<uint,Creation>(); var placements=new Dictionary<uint,(int Owner,Clock At)>();
         var positions=new Dictionary<(uint,Clock),Position>(); var snapshots=new Dictionary<uint,List<Sample>>();
         var ends=new Dictionary<uint,List<double>>(); var keyPresence=new Dictionary<int,HashSet<uint>>(); var keyTimes=new Dictionary<int,double>();
@@ -292,46 +297,39 @@ internal static class ReplayMapReader
         return result;
     }
 
-    internal static (Position Point,bool Uncertain)? At(Player player,double t)
+    internal readonly record struct LocatedPosition(Position Point, ReplayEvidence Evidence)
+    {
+        internal bool Uncertain => Evidence is ReplayEvidence.Projected or ReplayEvidence.LastKnown or ReplayEvidence.Unknown;
+    }
+    internal static LocatedPosition? At(Player player,double t)
     {
         var a=player.Samples; int lo=0,hi=a.Count;
         while(lo<hi) { int m=lo+(hi-lo)/2; if(a[m].Time<=t)lo=m+1;else hi=m; }
+        // Never borrow a future observation for the opening of a replay.
         if(lo==0) return null;
         var u=a[lo-1]; double age=t-u.Time; var p=u.Point;
-        if(age<.025) return (p,false);
+        if(age<.025) return new(p,ReplayEvidence.Recorded);
         if(lo<a.Count)
         {
             var v=a[lo]; double dt=v.Time-u.Time, distance=p.Distance(v.Point);
-            if(dt>0&&dt<=45&&distance<=60&&u.Path.Length==1) return (p,false);
-            if(dt>0&&dt<=4&&distance<=Math.Min(1500,Math.Max(450,u.Speed*1.5+100))*dt+80)
+            // Short, plausible intervals only. Teleports, recalls and deaths are
+            // not decoded yet, so a large correction must snap at its timestamp.
+            if(dt>0&&dt<=4&&distance<=1500&&distance<=Math.Max(450,u.Speed*1.5+100)*dt+80)
             {
                 double f=Math.Clamp(age/dt,0,1);
                 if(u.Path.Length>1&&u.Speed>0)
                 {
                     var end=Along(u.Path,u.Speed*dt); var now=Along(u.Path,u.Speed*age);
                     if(end.Distance(v.Point)<=100)
-                    { var q=new Position(now.X+f*(v.Point.X-end.X),now.Z+f*(v.Point.Z-end.Z)); if(q.Valid)return(q,false); }
+                    { var q=new Position(now.X+f*(v.Point.X-end.X),now.Z+f*(v.Point.Z-end.Z)); if(q.Valid)return new(q,ReplayEvidence.Interpolated); }
                 }
-                return(p.Mix(v.Point,f),false);
-            }
-            // Longer paths are only interpolated if the next observation projects
-            // closely to the recorded path and implied speed is reasonable.
-            if(dt>0&&dt<=25&&u.Path.Length>1&&u.Speed>0)
-            {
-                double best=double.MaxValue,along=0,total=0; Position hit=p;
-                for(int i=1;i<u.Path.Length;i++)
-                {
-                    var x=u.Path[i-1];var y=u.Path[i]; double d=x.Distance(y); if(d<1e-6)continue;
-                    double f=Math.Clamp(((v.Point.X-x.X)*(y.X-x.X)+(v.Point.Z-x.Z)*(y.Z-x.Z))/(d*d),0,1);
-                    var q=x.Mix(y,f); double error=q.Distance(v.Point);
-                    if(error<best){best=error;along=total+d*f;hit=q;}total+=d;
-                }
-                if(best<=100&&along/dt>=u.Speed*.25&&along/dt<=Math.Min(1500,u.Speed*1.5+50))
-                { double f=Math.Clamp(age/dt,0,1);var q=Along(u.Path,along*f);var corrected=new Position(q.X+f*(v.Point.X-hit.X),q.Z+f*(v.Point.Z-hit.Z));if(corrected.Valid)return(corrected,false); }
+                return new(p.Mix(v.Point,f),ReplayEvidence.Interpolated);
             }
         }
-        if(t<=60&&u.Path.Length>1&&u.Speed>0)return(Along(u.Path,u.Speed*Math.Min(age,15)),true);
-        return(p,age>3);
+        // A waypoint is an observed *plan*, not a future position. Only the
+        // researched opening projection is used, always visibly uncertain.
+        if(t<=60&&u.Path.Length>1&&u.Speed>0)return new(Along(u.Path,u.Speed*Math.Min(age,15)),ReplayEvidence.Projected);
+        return new(p,ReplayEvidence.LastKnown);
     }
     private static Position Along(Position[] path,double remaining)
     {

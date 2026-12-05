@@ -20,6 +20,7 @@ await OpponentRankChecks.Run();
 await PublicOpponentRankChecks.Run();
 await AnnualCsChecks.Run();
 await PerformanceChecks.Run();
+await ReplayMapChecks.Run();
 GameplayReviewChecks.Run();
 VisionReviewChecks.Run();
 ContextAnalysisChecks.Run();

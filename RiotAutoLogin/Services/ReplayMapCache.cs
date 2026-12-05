@@ -1,0 +1,91 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using RiotAutoLogin.Models;
+
+namespace RiotAutoLogin.Services;
+
+internal static class ReplayMapCache
+{
+    // Bump when decoding, coordinate profile or serialized semantics change.
+    private const string Schema = "replay-map-v2-16.23.841.8428";
+    private const int MaxJson = 128 * 1024 * 1024;
+    private static readonly JsonSerializerOptions Json = new() { IncludeFields = true, MaxDepth = 32 };
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    internal static async Task<ReplayMapReader.Match> LoadAsync(string file, PerformanceMatch match, CancellationToken token, string? directory = null)
+    {
+        // Bound simultaneous decompressions across windows on smaller PCs.
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try { return await Task.Run(() => Load(file, match, token, directory), token).ConfigureAwait(false); }
+        finally { Gate.Release(); }
+    }
+    private static ReplayMapReader.Match Load(string file, PerformanceMatch match, CancellationToken token, string? directory)
+    {
+        using var source = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (source.Length < 275 || source.Length > 256L * 1024 * 1024) throw new InvalidDataException("Unsupported replay size.");
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[128 * 1024]; int count;
+        while ((count = source.Read(buffer)) > 0) { token.ThrowIfCancellationRequested(); hash.AppendData(buffer, 0, count); }
+        // A renamed replay still needs the file-name identity check on a hit.
+        string stem = Path.GetFileNameWithoutExtension(file).Replace('-', '_');
+        if (ReplayMapFiles.HasMatchName(stem) && !string.Equals(stem, match.Id, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The replay belongs to a different match.");
+        string scope = Schema + "|" + Convert.ToHexString(hash.GetHashAndReset()) + "|" + match.Id + "|" + match.Map + "|" + match.Seconds + "|" +
+            string.Join(";", match.Players.Select(p => p.Team + ":" + p.Champion).OrderBy(p => p, StringComparer.Ordinal));
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
+        directory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), BuildChannel.DataDirectoryName, "ReplayMaps");
+        string path = Path.Combine(directory, key + ".json.gz");
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.Exists && info.Length <= 64L * 1024 * 1024)
+            {
+                using var input = File.OpenRead(path); using var gzip = new GZipStream(input, CompressionMode.Decompress);
+                using var bytes = new MemoryStream();
+                while ((count = gzip.Read(buffer)) > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (bytes.Length + count > MaxJson) throw new InvalidDataException("Replay cache too large.");
+                    bytes.Write(buffer, 0, count);
+                }
+                var saved = JsonSerializer.Deserialize<ReplayMapReader.Match>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), Json);
+                if (saved != null && Valid(saved, match)) return saved;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException) { }
+        token.ThrowIfCancellationRequested();
+        // Holding the source open denies writes while the reader opens it too.
+        var decoded = ReplayMapReader.Read(file, match, token);
+        token.ThrowIfCancellationRequested();
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(directory);
+            using (var output = File.Create(temp))
+            using (var gzip = new GZipStream(output, CompressionLevel.Fastest)) JsonSerializer.Serialize(gzip, decoded, Json);
+            File.Move(temp, path, true);
+            // Keep at most eight decoded matches; ROFL inputs are never modified.
+            foreach (var old in new DirectoryInfo(directory).EnumerateFiles("*.json.gz").OrderByDescending(f => f.LastWriteTimeUtc).Skip(8)) old.Delete();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
+        finally { try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+        return decoded;
+    }
+    private static bool Valid(ReplayMapReader.Match d, PerformanceMatch match) =>
+        double.IsFinite(d.Duration) && d.Duration > 0 && d.Duration <= 10800 && Math.Abs(d.Duration - match.Seconds) <= 15 &&
+        d.Players is { Length: 10 } && match.Players.Count == 10 && d.Players.All(p => p != null &&
+            match.Players.Count(q => q.Team == p.Team && q.Champion == p.Champion) == 1 && p.Samples is { Count: > 0 and <= 4000000 } &&
+            p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
+            p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
+        d.Wards != null && d.Camps != null && d.Attachments != null &&
+        d.Wards.All(w => w != null && w.Owner >= 0 && w.Owner < 10 && w.Point.Valid && double.IsFinite(w.Start) && w.Start >= 0 &&
+            (w.End == null || double.IsFinite(w.End.Value) && w.End > w.Start) && w.Snapshots != null && w.Snapshots.All(s => s.Path.Length > 0 && s.Path.All(p => p.Valid) && double.IsFinite(s.Time))) &&
+        d.Camps.All(c => c != null && c.Point.Valid && double.IsFinite(c.Start) && (c.End == null || double.IsFinite(c.End.Value) && c.End > c.Start)) &&
+        d.Attachments.All(a => a != null && a.Player >= 0 && a.Player < 10 && a.Host >= 0 && a.Host < 10 && a.Host != a.Player && d.Players[a.Player].Team == d.Players[a.Host].Team && double.IsFinite(a.Start) && double.IsFinite(a.End) && double.IsFinite(a.HostUntil) && a.Start < a.End && a.HostUntil >= a.Start && a.HostUntil <= a.End);
+}
