@@ -105,8 +105,18 @@ internal static class AccountGridChecks
                         var action = Element<System.Windows.Controls.Button>(i, "LoginCardAction");
                         if (!action.Focusable || !action.IsTabStop || !ReferenceEquals(action.Tag, accounts[i]) || System.Windows.Automation.AutomationProperties.GetName(action).Length == 0)
                             throw new Exception("The full account card must remain a named keyboard-accessible login button.");
-                        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" && Element<AccountCardArtwork>(i, "AccountArt").ArtworkImage == null)
-                            throw new Exception("Native preview must render the real champion artwork.");
+                        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+                        {
+                            var art = Element<AccountCardArtwork>(i, "AccountArt");
+                            var waiting = System.Diagnostics.Stopwatch.StartNew();
+                            while (art.ArtworkImage == null && waiting.Elapsed.TotalSeconds < 5)
+                            {
+                                // Loaded queues decoration after first render; await that completion,
+                                // rather than assuming a single dispatcher drain has already run it.
+                                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);Thread.Sleep(1);
+                            }
+                            if (art.ArtworkImage == null) throw new Exception($"Native preview must render champion artwork: {count} accounts, {size.Width}px, loaded={art.IsLoaded}, visible={art.IsVisible}, requests={imageRequests}.");
+                        }
                     }
                     Capture(window, $"account-chooser-{count}-{size.Width:0}-preview.png");
                 }
