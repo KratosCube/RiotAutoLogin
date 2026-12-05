@@ -369,16 +369,13 @@
                                                             <Grid x:Name="AccountHero" Height="{Binding Path=(controls:AccountChooserPanel.HeroHeight), RelativeSource={RelativeSource Self}}" ToolTip="{Binding ToolTip, ElementName=AccountArt}">
                                                                 <Border CornerRadius="14"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0.5"><GradientStop Color="#162230" Offset="0"/><GradientStop Color="#2B4556" Offset="1"/></LinearGradientBrush></Border.Background></Border>
                                                                 <controls:AccountCardArtwork x:Name="AccountArt" PixelSize="512"/>
-                                                                <Border x:Name="ArtShade" CornerRadius="14">
+                                                                <Border x:Name="ArtShade" CornerRadius="14" Visibility="Collapsed">
                                                                     <Border.Background><LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5"><GradientStop Color="#F5141C28" Offset="0"/><GradientStop Color="#A6141C28" Offset="0.34"/><GradientStop Color="#10141C28" Offset="1"/></LinearGradientBrush></Border.Background>
                                                                 </Border>
                                                                 <Border x:Name="ArtFade" CornerRadius="14">
-                                                                    <Border.Background><LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1"><GradientStop Color="#00141C28" Offset="0.35"/><GradientStop Color="#FF141C28" Offset="1"/></LinearGradientBrush></Border.Background>
+                                                                    <Border.Background><LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1"><GradientStop Color="#00141C28" Offset="0.32"/><GradientStop Color="#80141C28" Offset="0.59"/><GradientStop Color="#F5141C28" Offset="0.82"/><GradientStop Color="#FF141C28" Offset="1"/></LinearGradientBrush></Border.Background>
                                                                 </Border>
-                                                                <Border x:Name="CompactTextShade" CornerRadius="14">
-                                                                    <Border.Background><LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1"><GradientStop Color="#BF141C28" Offset="0"/><GradientStop Color="#00141C28" Offset="0.8"/></LinearGradientBrush></Border.Background>
-                                                                </Border>
-                                                                <Grid Margin="12,13" VerticalAlignment="Top">
+                                                                <Grid x:Name="AccountIdentity" Margin="12,0,12,10" VerticalAlignment="Bottom">
                                                                     <StackPanel VerticalAlignment="Center">
                                                                         <TextBlock x:Name="AccountName" Text="{Binding GameName}" ToolTip="{Binding GameName}" Foreground="{StaticResource TextColorBrush}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                                                         <TextBlock Margin="0,3,0,0" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="#C2CEDC"><Run Text="#"/><Run Text="{Binding TagLine}"/><Run Text="  ·  "/><Run Text="{Binding Region}"/></TextBlock>
@@ -411,7 +408,10 @@
                                                     <Trigger SourceName="AccountCard" Property="controls:AccountChooserPanel.IsShowcase" Value="True">
                                                         <Setter TargetName="ArtCaption" Property="Visibility" Value="Visible"/>
                                                         <Setter TargetName="AccountArt" Property="PixelSize" Value="768"/>
-                                                        <Setter TargetName="CompactTextShade" Property="Visibility" Value="Collapsed"/>
+                                                        <Setter TargetName="ArtShade" Property="Visibility" Value="Visible"/>
+                                                        <Setter TargetName="AccountIdentity" Property="VerticalAlignment" Value="Top"/>
+                                                        <Setter TargetName="AccountIdentity" Property="Margin" Value="12,13"/>
+                                                        <Setter TargetName="ArtFade" Property="Background"><Setter.Value><LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1"><GradientStop Color="#00141C28" Offset="0.35"/><GradientStop Color="#FF141C28" Offset="1"/></LinearGradientBrush></Setter.Value></Setter>
                                                         <Setter TargetName="AccountName" Property="FontSize" Value="20"/>
                                                         <Setter TargetName="SignInHint" Property="Visibility" Value="Visible"/>
                                                     </Trigger>

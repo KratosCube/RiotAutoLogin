@@ -108,7 +108,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force build/account-art | Out-Null
-          foreach ($champion in @('Ahri', 'Lux', 'Yasuo')) {
+          foreach ($champion in @('Ahri', 'Lux', 'Yasuo', 'Caitlyn', 'Ezreal', 'LeeSin', 'Thresh', 'Ashe')) {
             Invoke-WebRequest "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champion}_0.jpg" -OutFile "build/account-art/${champion}.jpg" -TimeoutSec 30 -MaximumRetryCount 2
           }
 

@@ -14,7 +14,7 @@ public sealed class AccountChooserPanel : Panel
     public static bool GetIsShowcase(DependencyObject value) => (bool)value.GetValue(IsShowcaseProperty);
     public static void SetIsShowcase(DependencyObject value, bool enabled) => value.SetValue(IsShowcaseProperty, enabled);
     public static readonly DependencyProperty HeroHeightProperty = DependencyProperty.RegisterAttached(
-        "HeroHeight", typeof(double), typeof(AccountChooserPanel), new FrameworkPropertyMetadata(72d, FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsMeasure));
+        "HeroHeight", typeof(double), typeof(AccountChooserPanel), new FrameworkPropertyMetadata(144d, FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsMeasure));
     public static double GetHeroHeight(DependencyObject value) => (double)value.GetValue(HeroHeightProperty);
     public static void SetHeroHeight(DependencyObject value, double height) => value.SetValue(HeroHeightProperty, height);
     public static readonly DependencyProperty ViewportHeightProperty = DependencyProperty.Register(nameof(ViewportHeight), typeof(double), typeof(AccountChooserPanel), new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsMeasure));
@@ -36,7 +36,9 @@ public sealed class AccountChooserPanel : Panel
         foreach (var child in children)
         {
             SetIsShowcase(child, showcase);
-            SetHeroHeight(child, showcase ? Math.Clamp((ViewportHeight > 0 ? ViewportHeight : 380) - 166, 96, 238) : 72);
+            // Keep a recognisable splash above the identity strip. Dense grids
+            // scroll instead of squeezing the artwork back into a dark sliver.
+            SetHeroHeight(child, showcase ? Math.Clamp((ViewportHeight > 0 ? ViewportHeight : 380) - 166, 96, 238) : Math.Clamp((cellWidth - 10) * .68, 144, 184));
             child.Measure(new Size(cellWidth, double.PositiveInfinity));
             _rowHeight = Math.Max(_rowHeight, child.DesiredSize.Height);
         }

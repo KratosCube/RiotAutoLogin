@@ -21,7 +21,9 @@ accounts. Additional accounts use compact illustrated cards in up to six columns
 depending on available width. Rows are balanced: fifteen accounts use five columns
 on a wide window, rather than a short trailing row of three. Smaller windows
 retain readable widths and scroll above the reserved summary.
-The artwork header adapts to the actual scroll viewport height; account statistics
+The showcase artwork header adapts to the actual scroll viewport height. Compact
+headers use 68% of their card width, bounded to 144–184 DIPs, instead of the former
+72-DIP strip. Account statistics
 remain inside the card and the reserved bottom summary stays outside the scroller.
 Narrow layouts reduce the column count and scroll rather than overlap cards.
 
@@ -29,8 +31,12 @@ The whole card is a normal WPF Button: mouse, keyboard and accessibility activat
 use the existing login/switching flow. The name, Riot ID, region, selected queue's
 rank emblem, opponent-rank estimate, LP, wins/losses and win-rate graphic remain
 available. Keyboard focus has an accent outline. Decorative artwork never handles
-input. Horizontal shading protects the identity text and a vertical fade blends
-the image into the statistics area without adding explanatory text.
+input. Showcase cards use horizontal shading behind their top-aligned identity.
+Compact cards place the identity at the bottom of the artwork, over a vertical
+scrim, leaving the upper image unobscured. The fade blends into the statistics
+area without adding explanatory text. More accounts can require additional
+vertical scrolling: artwork is not shrunk to force two or three complete rows
+into a short window.
 
 Artwork priority:
 
@@ -52,7 +58,7 @@ splash is not retained for each compact card.
 
 Both card sizes use a shaded artwork header. Compact cards omit the duplicate
 small avatar and keep champion captions/action hints for the larger showcase mode.
-Identity text has additional shading; rank and stats stay on a solid background.
+Identity text has local bottom shading; rank and stats stay on a solid background.
 The normal themed gradient remains when art is unavailable, without loading labels.
 
 Only artwork intersecting the actual scroll viewport requests images. Scroll and
@@ -70,12 +76,15 @@ Generation and identity guards discard late image completions after account edit
 reuse or unloading. Loading failures leave the card usable without status labels.
 No artwork is serialized into the startup account file.
 
-Native Windows checks cover 1/2/3-account cards down to 960×640, dense two-row
-visibility, fifteen accounts at 960×640 and 1500×1000, viewport-only loading,
+Native Windows checks cover 1/2/3-account cards down to 960×640, taller compact
+artwork and first/last-row visibility when scrolled, fifteen accounts at 960×640
+and 1500×1000, viewport-only loading,
 bitmap release/re-entry, balanced columns, overflow scrolling, named keyboard buttons, rank/queue changes,
 shared frozen custom-image decoding, replacement invalidation, stale request
 isolation, bounded tall-photo decoding, shared cached splash thumbnails and rounded
 artwork rendering at 100–200% raster DPI. CI retains
 `account-chooser-*-preview.png` screenshots with real Riot art and synthetic accounts.
+The `account-chooser-gallery-*-preview.png` series captures 2, 3, 8 and 15 accounts
+at 1120×760, 1500×1000 and 1920×1080, including the bottom of overflowing grids.
 Pure checks cover history projection, account ownership, missing/malformed games
 and an empty-history fallback.
