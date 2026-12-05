@@ -134,6 +134,7 @@ internal static class AccountGridChecks
             // reading histories/decoding images below the scroll viewport.
             window.MinWidth = 960;window.MinHeight = 640;window.Width = 960;window.Height = 640;
             var fifteen = accounts.Take(15).ToList();list.SetCurrentValue(ItemsControl.ItemsSourceProperty, fifteen);
+            UIService.UpdateTotalGameStats(window, fifteen, RankedQueue.SoloDuo);
             viewer.ScrollToTop();window.UpdateLayout();window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
             string lastIdentity = AnnualCsStore.Identity(fifteen[^1]);
             if (requests.Any(r => r.Identity == lastIdentity) || Element<AccountCardArtwork>(14, "AccountArt").ArtworkImage != null)
@@ -145,6 +146,10 @@ internal static class AccountGridChecks
             viewer.ScrollToTop();window.UpdateLayout();window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
             if (Element<AccountCardArtwork>(14, "AccountArt").ArtworkImage != null)
                 throw new Exception("A compact card must release its displayed bitmap outside the viewport.");
+            // Hosted Windows may only have a 1024×768 desktop. As in the
+            // Analytics wide-layout checks, minimum size wins native tracking
+            // limits so this is a real 1500×1000 layout, not a coerced 1044px one.
+            window.MinWidth = 1500;window.MinHeight = 1000;
             window.Width = 1500;window.Height = 1000;viewer.ScrollToTop();window.UpdateLayout();
             window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
             var panel = Children(list).OfType<AccountChooserPanel>().Single();
@@ -155,8 +160,8 @@ internal static class AccountGridChecks
                 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") AwaitArtwork(i);
             }
             Capture(window, "account-chooser-15-1500-preview.png");
-            window.Width = previousMinimum.Width;window.Height = previousMinimum.Height;
             window.MinWidth = previousMinimum.Width;window.MinHeight = previousMinimum.Height;
+            window.Width = previousMinimum.Width;window.Height = previousMinimum.Height;
 
             list.SetCurrentValue(ItemsControl.ItemsSourceProperty, accounts);
             window.UpdateLayout();
@@ -196,9 +201,9 @@ internal static class AccountGridChecks
             AccountCardArtwork.LoadArtwork = artworkLoader;
             list.SetCurrentValue(ItemsControl.ItemsSourceProperty, previousItems);
             tabs.SelectedItem = previousTab;
+            window.MinWidth = previousMinimum.Width;window.MinHeight = previousMinimum.Height;
             window.Width = previousSize.Width;
             window.Height = previousSize.Height;
-            window.MinWidth = previousMinimum.Width;window.MinHeight = previousMinimum.Height;
         }
 
         T Element<T>(int index, string name) where T : FrameworkElement
