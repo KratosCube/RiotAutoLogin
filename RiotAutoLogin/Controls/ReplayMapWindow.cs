@@ -37,8 +37,8 @@ internal sealed class ReplayMapWindow : Window
     private readonly MapSurface surface=new();
     private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap}, detail=new(){TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock clock=new(){FontSize=24,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,MinWidth=76};
-    private readonly Slider time=new(){Minimum=0,Maximum=1,IsEnabled=false,VerticalAlignment=VerticalAlignment.Center};
-    private readonly Button open=new(){Content="Open replay"},play=new(){Content="▶ Play",IsEnabled=false};
+    private readonly Slider time=new(){Minimum=0,Maximum=1,IsEnabled=false,IsMoveToPointEnabled=true,SmallChange=1,LargeChange=30,VerticalAlignment=VerticalAlignment.Center};
+    private readonly Button open=new(){Content="Open replay"},play=new(){Content="▶ Play",IsEnabled=false,MinWidth=84};
     private readonly ComboBox speed=new(){ItemsSource=new[]{"0.5×","1×","2×","5×","10×","20×"},SelectedIndex=1,Width=75};
     private readonly ComboBox team=new(){ItemsSource=new[]{"Both teams","Blue team","Red team"},SelectedIndex=0,Width=115};
     private readonly ComboBox wardType=new(){ItemsSource=new[]{"All wards","Trinket ward","Support ward","Control ward","Unknown ward"},SelectedIndex=0,Width=128};
@@ -67,7 +67,7 @@ internal sealed class ReplayMapWindow : Window
         var actions=new WrapPanel();header.Children.Add(actions);
         Add(actions,open);open.Click+=async (_,_)=>await ChooseReplay();
         Add(actions,Button("Import timeline",async ()=>await ImportTimeline()));
-        Add(actions,Button("Change minimap",()=>{ChooseMap();return Task.CompletedTask;}));
+        Add(actions,Button("Change minimap",ChooseMap));
         status.Foreground=muted;status.Margin=new Thickness(0,8,0,0);status.Text="Choose the downloaded replay for this match.";header.Children.Add(status);
         var bottom=new StackPanel{Margin=new Thickness(0,14,0,0)};DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
         var controls=new DockPanel{LastChildFill=true};bottom.Children.Add(controls);
@@ -198,17 +198,27 @@ internal sealed class ReplayMapWindow : Window
         foreach(var key in ReplayMapAssets.Paths.Keys)tasks.Add(Assign(key,ReplayMapAssets.GetAsync(key,lifetime.Token)));
         await Task.WhenAll(tasks);
     }
-    private void ChooseMap()
+    private async Task ChooseMap()
     {
         var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Minimap image (*.png;*.jpg)|*.png;*.jpg;*.jpeg",CheckFileExists=true};
         if(dialog.ShowDialog(this)!=true)return;
         try
         {
-            if(new FileInfo(dialog.FileName).Length>12*1024*1024)throw new IOException();
-            using var f=File.OpenRead(dialog.FileName);var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=2048;image.StreamSource=f;image.EndInit();image.Freeze();
-            surface.MapImage=image;surface.InvalidateVisual();
+            var image=await Task.Run(()=>
+            {
+                if(new FileInfo(dialog.FileName).Length>12*1024*1024)throw new InvalidDataException();
+                using var f=File.OpenRead(dialog.FileName);
+                var frame=BitmapFrame.Create(f,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
+                if(frame.PixelWidth!=frame.PixelHeight||frame.PixelWidth<256)throw new InvalidDataException();
+                int width=Math.Min(2048,frame.PixelWidth);f.Position=0;
+                var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;
+                bitmap.DecodePixelWidth=width;bitmap.StreamSource=f;bitmap.EndInit();bitmap.Freeze();return bitmap;
+            },lifetime.Token);
+            if(closed)return;
+            surface.MapImage=image;status.Text="Custom map image · alignment has not been verified.";surface.InvalidateVisual();
         }
-        catch(Exception){status.Text="Could not open that minimap image.";}
+        catch(OperationCanceledException) when(closed){}
+        catch(Exception){if(!closed)status.Text="Choose a valid square minimap image of at least 256 pixels.";}
     }
     private async Task ImportTimeline()
     {
