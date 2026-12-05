@@ -14,7 +14,7 @@ namespace RiotAutoLogin.Services;
 internal static class ReplayMapCache
 {
     // Bump when decoding, coordinate profile or serialized semantics change.
-    private const string Schema = "replay-map-v2-16.23.841.8428";
+    private static readonly string Schema = "replay-map-v2|"+string.Join(";",ReplayDecoderProfiles.Supported.Select(p=>p.Build+":"+p.Protocol+":"+p.CacheRevision));
     private const int MaxJson = 128 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new() { IncludeFields = true, MaxDepth = 32 };
     private static readonly SemaphoreSlim Gate = new(1, 1);
@@ -36,7 +36,7 @@ internal static class ReplayMapCache
         string stem = Path.GetFileNameWithoutExtension(file).Replace('-', '_');
         if (ReplayMapFiles.HasMatchName(stem) && !string.Equals(stem, match.Id, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The replay belongs to a different match. Expected replay: "+match.Id.Replace('_','-')+".rofl. Open the corresponding match in Analytics, or choose this game's replay.");
-        string scope = Schema + "|" + Convert.ToHexString(hash.GetHashAndReset()) + "|" + match.Id + "|" + match.Map + "|" + match.Seconds + "|" +
+        string scope = Schema + "|" + match.Patch + "|" + Convert.ToHexString(hash.GetHashAndReset()) + "|" + match.Id + "|" + match.Map + "|" + match.Seconds + "|" +
             string.Join(";", match.Players.Select(p => p.Team + ":" + ReplayMapReader.NameKey(p.Champion)).OrderBy(p => p, StringComparer.Ordinal));
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
         directory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), BuildChannel.DataDirectoryName, "ReplayMaps");
@@ -85,7 +85,9 @@ internal static class ReplayMapCache
             match.Players.Count(q => q.Team == p.Team && ReplayMapReader.NameKey(q.Champion) == ReplayMapReader.NameKey(p.Champion)) == 1 && p.Samples is { Count: > 0 and <= 4000000 } &&
             p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
-        d.Wards != null && d.Camps != null && d.Attachments != null &&
+        d.Wards != null && d.Camps != null && d.Attachments != null && d.ChampionStates != null &&
+        d.ChampionStates.All(e=>e!=null&&e.Player>=0&&e.Player<10&&double.IsFinite(e.Time)&&e.Time>=0&&e.Time<=d.Duration&&
+            (e.End==null||double.IsFinite(e.End.Value)&&e.End>=e.Time)&&Enum.IsDefined(e.Kind)&&Enum.IsDefined(e.Source)&&Enum.IsDefined(e.Evidence)) &&
         d.Wards.All(w => w != null && w.Owner >= 0 && w.Owner < 10 && w.Point.Valid && double.IsFinite(w.Start) && w.Start >= 0 &&
             (w.End == null || double.IsFinite(w.End.Value) && w.End > w.Start) && w.Snapshots != null && w.Snapshots.All(s => s != null && s.Path is {Length: > 0 and <= 64} && s.Path.All(p => p.Valid) && double.IsFinite(s.Time))) &&
         d.Camps.All(c => c != null && !string.IsNullOrEmpty(c.Name) && c.Point.Valid && double.IsFinite(c.Start) && (c.End == null || double.IsFinite(c.End.Value) && c.End > c.Start)) &&

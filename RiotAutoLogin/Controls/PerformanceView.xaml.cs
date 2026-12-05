@@ -89,6 +89,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
         _intervals.Selected += recommendation => { PickGrid.SelectedItem = recommendation; PickGrid.ScrollIntoView(recommendation); };
         SizeChanged += (_, _) => UpdateChartLayout();
         InitializeMomentContext(); InitializePurchaseTimeline();
+        _lifetime.Register(()=>Dispatcher.InvokeAsync(()=>replayViewer?.Dispose()));
         _initializing = false; RefreshAccounts();
         UpdateWorkspace();
         Unloaded += (_, _) => { _loadWork?.Cancel(); _work?.Cancel(); _librarySearch.Stop(); };
@@ -170,6 +171,9 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     }
     private void UpdateWorkspace()
     {
+        bool replays = Workspace.SelectedItem == ReplaysTab;
+        AnalyticsHeading.Visibility = AnalyticsFilters.Visibility = replays ? Visibility.Collapsed : Visibility.Visible;
+        if(replays)AccountPopup.IsOpen=false;
         bool detail = Workspace.SelectedItem == ReviewTab && _reviewOpen;
         var visibility = Workspace.SelectedItem == PicksTab || Workspace.SelectedItem == ReplaysTab || detail ? Visibility.Collapsed : Visibility.Visible;
         PatchFilter.Visibility = PeriodFilter.Visibility = detail || Workspace.SelectedItem == ReplaysTab ? Visibility.Collapsed : Visibility.Visible;

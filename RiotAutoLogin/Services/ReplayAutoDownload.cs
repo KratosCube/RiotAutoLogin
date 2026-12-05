@@ -52,7 +52,7 @@ internal sealed class ReplayAutoDownload(Func<string,string,string?,Cancellation
             var metadata=await Get($"lol-replays/v1/metadata/{id}");
             string state=metadata==null?"":PerformanceParser.Text(metadata.Value,"state");
             if(state is "watch" or "downloading" or "checking")return "The client is preparing or downloading the replay.";
-            if(state!="download")return "The client does not offer a download for its latest game yet.";
+            if(state!="download")return UnavailableMessage(state);
             var checkedMe=await Get("lol-summoner/v1/current-summoner");var checkedLocale=await Get("riotclient/region-locale");var checkedPhase=await Get("lol-gameflow/v1/gameflow-phase");
             if(checkedMe==null||checkedLocale==null||checkedPhase==null||!Idle(checkedPhase.Value)||
                 PerformanceParser.Text(checkedMe.Value,"puuid")!=puuid||PerformanceParser.Text(checkedLocale.Value,"region")!=region)
@@ -66,4 +66,11 @@ internal sealed class ReplayAutoDownload(Func<string,string,string?,Cancellation
         catch(Exception ex) when(ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Net.Http.HttpRequestException)
         {return "Auto-download is unavailable; downloaded ROFL files can still be opened.";}
     }
+    internal static string UnavailableMessage(string state)=>state.ToLowerInvariant() switch
+    {
+        "incompatible" or "expired"=>"The client reports this replay as expired or incompatible. Try a game from the current League patch.",
+        "missing" or "unavailable"=>"The client does not currently offer this replay. Check its download button in the client's match history; this app will retry automatically.",
+        "error" or "failed"=>"The client reported a replay download error. Check its match history; this app will retry automatically.",
+        _=>"The client has not confirmed replay availability. Check the latest game in its match history; downloaded ROFL files still work."
+    };
 }

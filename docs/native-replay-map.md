@@ -170,3 +170,75 @@ The configured folder uses GET `/lol-replays/v1/rofls/path`; availability uses G
 an actual signed-in client; synthetic protocol guards are not an end-to-end live
 download test. Source references: https://lcu.kebs.dev/ and the existing LCUService.
 Riot events: https://developer.riotgames.com/apis (Match-v5).
+
+
+## Embedded viewer, activity markers and drawing
+
+The production viewer is now `ReplayMapView`, a reusable WPF control embedded in
+Analytics → Replays. Both the global Open replay action and match-detail Open
+replay map action use that host; no separate production window is created.
+← Replays returns to the watched folder. Switching Analytics tabs pauses playback;
+replacing/closing a viewer cancels decoding and event work. Source generations
+continue to prevent stale assets/events from attaching to another replay.
+
+Replay mode hides the unrelated global account/import panels; other Analytics tabs
+retain them. The persistent footer holds playback only. Layers opens the optional filter panel
+(right side on wider layouts, a bounded scroll area below the map on compact ones).
+Clicking a marker shows a short detail strip. Advanced timeline/custom-image
+operations remain on Update events' context menu. Hidden filters stay active.
+
+Activity markers are moment events visible from their timestamp for eight seconds,
+not a claim that the champion is dead/alive for that interval. CHAMPION_KILL events
+use the exact Riot timestamp and victim, joined to the replay by champion/team,
+never participantId minus one. Recorded positions get a solid red ×; missing API
+positions use a dashed last-known location. Abrupt observation discontinuities
+get a dashed ? and an explicitly unconfirmed cause. The base heuristic labels an
+arrival only, never a recall/respawn. Stationarity and long gaps create no events.
+Seeking backward reconstructs the marker set from immutable observations.
+
+The renderer can consume recorded `ReplayChampionStatus` recall/respawn/teleport
+observations as distinct markers when a future verified decoder supplies them.
+The current profile still does **not** decode recall or respawn. No death timers,
+respawn duration, alive-state simulation or recall inference were added.
+Death markers require a matching API timeline (or a future recorded ROFL event).
+
+Draw pauses playback and enables drag-to-draw in gold, blue or pink. Undo and Clear
+operate on session-only strokes. Points use normalized terrain coordinates, so
+resizing and DPI changes preserve alignment. Drawings persist across seeking,
+clear when switching ROFL files, and are not saved/exported or written into ROFLs.
+Input outside the square terrain is ignored. Caps: 128 strokes, 1024 points per
+stroke and 8192 total points; changing tabs releases pointer capture.
+
+## Future patches: validated profile registry
+
+`ReplayDecoderProfiles` dispatches on **both** the exact client build and eight-byte
+fingerprint. Each registration names its protocol implementation and cache
+revision. Cache identity includes registrations/revisions and replay build; old
+or changed profiles cannot silently reuse previously decoded payloads. A newer
+build sharing a fingerprint is deliberately rejected until verified. No wildcard
+or "try the latest decoder" fallback is enabled.
+
+To add a patch:
+
+1. Collect authorized local ROFLs and record build/fingerprint. Do not commit private
+   replays, player identities or match-specific report exports.
+2. Compare packet framing, translation codec, entity numbering, waypoint and ward
+   layouts, timings, attachment behavior, coordinate calibration and artwork.
+3. Run the portable verifier on independent matches; compare opening seconds,
+   stationary players, discontinuities, wards/lifetimes and known ground truth.
+4. If semantics match, register the new build/fingerprint against the existing
+   protocol after validation. Otherwise implement a separately dispatched decoder;
+   never route an unrecognized profile to the 16.23 algorithm. Update assets and
+   projection alongside the new protocol if required.
+5. Add synthetic regression vectors, revise the cache identity as appropriate and
+   test native rendering on dev before publishing. Retain the old profile.
+
+Only 16.23.841.8428 remains supported in this change. Future support requires
+sample-based validation; the registry is infrastructure, not an automatic decoder
+for undiscovered packet formats.
+
+Client download failures now distinguish expired/incompatible replay metadata,
+unavailable/error states and metadata that has not confirmed availability. The
+app does not force a download when the client has not offered it. Availability
+can depend on Riot's replay retention/patch cycle; check the same match's download
+button in the League client's history. Live-client validation is still required.

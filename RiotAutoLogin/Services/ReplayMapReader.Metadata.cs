@@ -10,7 +10,7 @@ namespace RiotAutoLogin.Services;
 
 internal static partial class ReplayMapReader
 {
-    private sealed record Envelope(long Start,long End,double Duration,JsonElement[] Stats);
+    private sealed record Envelope(long Start,long End,double Duration,JsonElement[] Stats,ReplayDecoderProfile Profile);
     private static Envelope ReadEnvelope(BinaryReader reader,CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();var stream=reader.BaseStream;
@@ -20,8 +20,7 @@ internal static partial class ReplayMapReader
         int length=reader.ReadByte();var buildBytes=reader.ReadBytes(length);
         Check(length>0&&buildBytes.Length==length&&buildBytes.All(b=>b is >=48 and <=57 or 46),"The replay header is incomplete or invalid. Try downloading the replay again.");
         string actualBuild=Encoding.ASCII.GetString(buildBytes);
-        Check(actualBuild==Build,"This replay is from League "+actualBuild+". This preview supports only "+Build+".");
-        Check(fingerprint.SequenceEqual(Fingerprint),"This replay uses an unsupported format for League "+actualBuild+". Its data cannot be decoded by this preview.");
+        var profile=ReplayDecoderProfiles.Resolve(actualBuild,fingerprint);
         long start=stream.Position;stream.Position=stream.Length-4;int metaSize=reader.ReadInt32();
         long end=stream.Length-4-metaSize-256;Check(metaSize>0&&metaSize<=4*1024*1024&&end>=start,"Invalid replay metadata.");
         stream.Position=end+256;
@@ -31,7 +30,7 @@ internal static partial class ReplayMapReader
         double duration=Number(root,"gameLength")/1000.0;
         Check(stats.Length==10&&duration>0&&duration<=10800,"Unsupported match format.");
         Check(stats.All(s=>Number(s,"TEAM") is 100 or 200&&!string.IsNullOrWhiteSpace(Text(s,"SKIN")))&&stats.Count(s=>Number(s,"TEAM")==100)==5,"Unsupported roster.");
-        return new(start,end,duration,stats);
+        return new(start,end,duration,stats,profile);
     }
     // Inspect only the bounded header/footer. No account identity, date, queue,
     // map ID or "own player" is invented when the replay does not contain it.
@@ -43,7 +42,7 @@ internal static partial class ReplayMapReader
         return new PerformanceMatch
         {
             Id=ReplayMapFiles.HasMatchName(stem)?stem.ToUpperInvariant():"",
-            Seconds=(int)envelope.Duration,Patch=Build,Map=null,OwnId=0,
+            Seconds=(int)envelope.Duration,Patch=envelope.Profile.Build,Map=null,OwnId=0,
             Players=envelope.Stats.Select((s,i)=>new PerformancePlayer{Id=i+1,Champion=Text(s,"SKIN"),Team=Number(s,"TEAM"),Role=Text(s,"TEAM_POSITION")}).ToList()
         };
     }
