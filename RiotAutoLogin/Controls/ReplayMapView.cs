@@ -143,6 +143,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     private readonly ProgressBar loadProgress=new(){Height=4,Margin=new Thickness(0,14,0,0),IsIndeterminate=false,Visibility=Visibility.Collapsed};
     private readonly Button cancelLoad=new(){Content="Cancel loading",Visibility=Visibility.Collapsed};
     private readonly MapSurface surface=new();
+    internal bool IsSideBySide {get;private set;}
     private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Visibility=Visibility.Collapsed}, detail=new(){TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock clock=new(){FontSize=24,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,MinWidth=76};
     private readonly Slider time=new(){Minimum=0,Maximum=1,IsEnabled=false,IsMoveToPointEnabled=true,SmallChange=1,LargeChange=30,VerticalAlignment=VerticalAlignment.Center};
@@ -194,15 +195,35 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         var layers=Button("Layers",()=>Task.CompletedTask);Add(actions,layers);
         var draw=Button("Draw",()=>Task.CompletedTask);Add(actions,draw);
         status.Foreground=muted;status.Margin=new Thickness(0,8,0,0);status.Text="Open any supported local Summoner’s Rift replay.";header.Children.Add(status);eventStatus.Foreground=muted;eventStatus.Margin=new Thickness(0,4,0,0);header.Children.Add(eventStatus);
-        var bottom=new StackPanel{Margin=new Thickness(0,14,0,0)};DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
-        bottom.Children.Add(eventTimeline);
-        var controls=new DockPanel{LastChildFill=true};bottom.Children.Add(controls);
+        var workspace=new Grid();
+        workspace.RowDefinitions.Add(new RowDefinition());workspace.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        workspace.ColumnDefinitions.Add(new ColumnDefinition());workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(14)});workspace.ColumnDefinitions.Add(new ColumnDefinition());
+        root.Children.Add(workspace);
+        var bottom=new StackPanel();
+        var sideScroll=new ScrollViewer{Content=bottom,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        var playbackPane=new Border{Child=sideScroll,Padding=new Thickness(10),CornerRadius=new CornerRadius(10),Background=(Brush)FindResource("CardBackgroundBrush")};
+        workspace.Children.Add(playbackPane);
+        // Forward wheel input at pane boundaries to the surrounding match review.
+        sideScroll.PreviewMouseWheel+=(_,e)=>
+        {
+            if(e.Delta>0&&sideScroll.VerticalOffset<=0||e.Delta<0&&sideScroll.VerticalOffset>=sideScroll.ScrollableHeight)
+            {
+                e.Handled=true;
+                root.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice,e.Timestamp,e.Delta){RoutedEvent=UIElement.MouseWheelEvent,Source=root});
+            }
+        };
+        var transport=new DockPanel{LastChildFill=false};bottom.Children.Add(transport);
         eventTimeline.TimeSelected+=seconds=>Seek(seconds,true);
-        DockPanel.SetDock(play,Dock.Left);play.Margin=new Thickness(0,0,10,0);controls.Children.Add(play);
-        var back=Button("−30 s",()=>{time.Value=Math.Max(0,time.Value-30);return Task.CompletedTask;});DockPanel.SetDock(back,Dock.Left);controls.Children.Add(back);
-        var forward=Button("+30 s",()=>{time.Value=Math.Min(time.Maximum,time.Value+30);return Task.CompletedTask;});DockPanel.SetDock(forward,Dock.Left);controls.Children.Add(forward);
-        DockPanel.SetDock(clock,Dock.Right);clock.Margin=new Thickness(12,0,0,0);controls.Children.Add(clock);
-        DockPanel.SetDock(speed,Dock.Right);speed.Margin=new Thickness(8,0,0,0);controls.Children.Add(speed);controls.Children.Add(time);
+        DockPanel.SetDock(play,Dock.Left);play.Margin=new Thickness(0,0,10,0);transport.Children.Add(play);
+        DockPanel.SetDock(clock,Dock.Right);clock.Margin=new Thickness(12,0,0,0);transport.Children.Add(clock);
+        DockPanel.SetDock(speed,Dock.Right);speed.MinWidth=72;speed.Width=74;speed.Margin=new Thickness(8,0,0,0);transport.Children.Add(speed);
+        var seeking=new Grid{Margin=new Thickness(0,8,0,10)};
+        seeking.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});seeking.ColumnDefinitions.Add(new ColumnDefinition());seeking.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});bottom.Children.Add(seeking);
+        var back=Button("−30 s",()=>{time.Value=Math.Max(0,time.Value-30);return Task.CompletedTask;});
+        var forward=Button("+30 s",()=>{time.Value=Math.Min(time.Maximum,time.Value+30);return Task.CompletedTask;});
+        foreach(var b in new[]{back,forward}){b.Padding=new Thickness(8,4,8,4);b.MinHeight=30;b.FontSize=12;}
+        back.Margin=new Thickness(0,0,8,0);forward.Margin=new Thickness(8,0,0,0);
+        seeking.Children.Add(back);Grid.SetColumn(time,1);seeking.Children.Add(time);Grid.SetColumn(forward,2);seeking.Children.Add(forward);
         var filters=new WrapPanel{Margin=new Thickness(0,8,0,0)};
         Toggle(filters,"Champions",true,v=>surface.ShowPlayers=v);
         Toggle(filters,"Activity markers",true,v=>surface.ShowActivity=v);
@@ -216,7 +237,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         var choices=new WrapPanel{Margin=new Thickness(0,8,0,0)};
         Add(choices,team);Add(choices,wardType);Add(choices,wardMode);Add(choices,player);
         var inkTools=new WrapPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,0,6)};
-        DockPanel.SetDock(inkTools,Dock.Top);root.Children.Add(inkTools);
+        bottom.Children.Add(inkTools);
         var inkColor=new ComboBox{ItemsSource=new[]{"Gold ink","Blue ink","Pink ink"},SelectedIndex=0,Width=110};
         Add(inkTools,inkColor);inkColor.SelectionChanged+=(_,_)=>surface.InkColor=inkColor.SelectedIndex;
         Add(inkTools,Button("Undo",()=>{surface.Drawing.Undo();surface.InvalidateVisual();return Task.CompletedTask;}));
@@ -227,8 +248,8 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         wardType.SelectionChanged+=(_,_)=>{surface.WardType=wardType.SelectedIndex<=0?"":wardType.SelectedItem?.ToString()??"";surface.InvalidateVisual();};
         wardMode.SelectionChanged+=(_,_)=>{surface.WardMode=wardMode.SelectedIndex;surface.InvalidateVisual();};
         player.SelectionChanged+=(_,_)=>{surface.PlayerFilter=player.SelectedIndex-1;surface.SelectedPlayer=surface.PlayerFilter;surface.InvalidateVisual();};
-        var layout=new Grid();layout.RowDefinitions.Add(new RowDefinition());layout.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(215)});
-        root.Children.Add(layout);layout.Children.Add(surface);
+        var layout=new Grid{HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top};
+        workspace.Children.Add(layout);layout.Children.Add(surface);
         var zoomPanel=new StackPanel{Orientation=Orientation.Horizontal};
         var zoomBadge=new TextBlock{MinWidth=42,TextAlignment=TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center,FontSize=11};
         var zoomOut=Button("−",()=>{surface.ZoomBy(.8);surface.Focus();return Task.CompletedTask;});
@@ -253,25 +274,38 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         loadFeedback.Background=(Brush)FindResource("CardBackgroundBrush");loadFeedback.Child=feedbackContent;layout.Children.Add(loadFeedback);
         ShowLoadFeedback(boundMatch!=null?"Add replay movement":"Open a replay", boundMatch!=null?"Open this game’s downloaded ROFL for movement. Update events loads its visual event timeline independently.":"Open a local replay. Supported League build: "+ReplayMapReader.Build+".",false,false);
         var sidebar=new Border{Background=(Brush)FindResource("CardBackgroundBrush"),CornerRadius=new CornerRadius(10),Padding=new Thickness(12),Margin=new Thickness(10,0,0,0),Visibility=Visibility.Collapsed};
-        Grid.SetColumn(sidebar,1);layout.Children.Add(sidebar);
-        var side=new StackPanel();sidebar.Child=new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        bottom.Children.Add(sidebar);
+        var side=new StackPanel();sidebar.Child=side;
         side.Children.Add(new TextBlock{Text="Layers & filters",FontSize=16,FontWeight=FontWeights.SemiBold});
         side.Children.Add(filters);side.Children.Add(choices);
         side.Children.Add(new TextBlock{Text="× Death recorded · ↩ Recall recorded · ? Unconfirmed position jump. Markers remain for 8 seconds; they do not predict respawn.",Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0)});
         side.Children.Add(new TextBlock{Text="Dashed portraits show uncertain positions. Recall/respawn decoding is not yet available for the current profile.",Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0)});
-        var detailCard=new Border{Background=(Brush)FindResource("CardBackgroundBrush"),Padding=new Thickness(8),CornerRadius=new CornerRadius(8),Visibility=Visibility.Collapsed,MaxHeight=64,Margin=new Thickness(0,6,0,0)};
-        detailCard.Child=new ScrollViewer{Content=detail,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};bottom.Children.Add(detailCard);
+        bottom.Children.Add(eventTimeline);
+        var detailCard=new Border{Background=(Brush)FindResource("CardBackgroundBrush"),Padding=new Thickness(8),CornerRadius=new CornerRadius(8),Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};
+        detailCard.Child=detail;bottom.Children.Add(detailCard);
         void Layout()
         {
-            bool compact=ActualWidth<900;bool visible=sidebar.Visibility==Visibility.Visible;
-            subtitle.Visibility=compact&&boundMatch==null?Visibility.Collapsed:Visibility.Visible;
-            layout.ColumnDefinitions[1].Width=new GridLength(!compact&&visible?235:0);
-            Grid.SetRow(sidebar,0);Grid.SetColumn(sidebar,compact?0:1);
-            sidebar.Width=compact?235:double.NaN;sidebar.HorizontalAlignment=compact?HorizontalAlignment.Right:HorizontalAlignment.Stretch;sidebar.VerticalAlignment=compact?VerticalAlignment.Top:VerticalAlignment.Stretch;
-            sidebar.Margin=compact?new Thickness(0,6,0,0):new Thickness(10,0,0,0);sidebar.MaxHeight=compact?Math.Clamp(ActualHeight*.5,120,240):double.PositiveInfinity;
+            bool wide=workspace.ActualWidth>=860;
+            IsSideBySide=wide;
+            subtitle.Visibility=ActualWidth<900&&boundMatch==null?Visibility.Collapsed:Visibility.Visible;
+            if(wide)
+            {
+                double square=Math.Max(0,Math.Min(workspace.ActualHeight,workspace.ActualWidth-334));
+                workspace.ColumnDefinitions[0].Width=new GridLength(square);workspace.ColumnDefinitions[1].Width=new GridLength(14);workspace.ColumnDefinitions[2].Width=new GridLength(1,GridUnitType.Star);
+                layout.Width=layout.Height=square;
+                Grid.SetRow(playbackPane,0);Grid.SetColumn(playbackPane,2);playbackPane.Margin=new Thickness(0);playbackPane.MaxHeight=double.PositiveInfinity;
+            }
+            else
+            {
+                workspace.ColumnDefinitions[0].Width=new GridLength(1,GridUnitType.Star);workspace.ColumnDefinitions[1].Width=workspace.ColumnDefinitions[2].Width=new GridLength(0);
+                layout.Width=layout.Height=double.NaN;layout.HorizontalAlignment=HorizontalAlignment.Stretch;layout.VerticalAlignment=VerticalAlignment.Stretch;
+                Grid.SetRow(playbackPane,1);Grid.SetColumn(playbackPane,0);playbackPane.Margin=new Thickness(0,10,0,0);playbackPane.MaxHeight=Math.Clamp(workspace.ActualHeight*.62,280,350);
+            }
+            if(wide){layout.HorizontalAlignment=HorizontalAlignment.Left;layout.VerticalAlignment=VerticalAlignment.Top;}
+            sidebar.Margin=new Thickness(0,4,0,10);
         }
-        SizeChanged+=(_,_)=>Layout();
-        layers.Click+=(_,_)=>{sidebar.Visibility=sidebar.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;Layout();};
+        SizeChanged+=(_,_)=>Layout();workspace.SizeChanged+=(_,_)=>Layout();
+        layers.Click+=(_,_)=>{sidebar.Visibility=sidebar.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;if(sidebar.Visibility==Visibility.Collapsed)sideScroll.ScrollToTop();};
         Layout();
         surface.Selected+=value=>{detail.Text=value.Replace("\n"," · ");detailCard.Visibility=Visibility.Visible;};
         surface.SetEvents(timeline,match);
