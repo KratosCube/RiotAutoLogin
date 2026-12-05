@@ -100,7 +100,8 @@ the mismatch guard or combine another replay with the previous game's timeline.
 A canonical platform/game filename supplies the optional match ID. Renamed files
 also open locally, with no guessed ID. Saved API data attaches only on matching ID,
 team/champion roster, compatible duration and SR map context. Otherwise building
-states stay unknown. Importing a raw timeline requires an identifiable source ID.
+states stay unknown. Importing a raw timeline requires an identifiable source ID and matched saved
+player data, so its participant IDs and own-player summary are not guessed.
 Old imported/saved events are cleared whenever a new replay is selected.
 
 ROFL2 footer metadata here does not contain a reliable map ID, queue, date or own

@@ -229,7 +229,8 @@ internal sealed class ReplayMapWindow : Window
             if(!Current())return false;
             token.ThrowIfCancellationRequested();
             match=linked?.Match??replay;timeline=linked?.Timeline;surface.SetEvents(timeline);
-            importTimeline.IsEnabled=ReplayMapFiles.HasMatchName(replay.Id);
+            importTimeline.IsEnabled=linked!=null&&linked.Match.Players.Any(p=>p.Id==linked.Match.OwnId);
+            importTimeline.ToolTip=importTimeline.IsEnabled?"Import events for this matched game":"Requires matching saved Analytics player data; local replay playback works independently.";
             Title="Replay map · "+Path.GetFileName(path);
             subtitle.Text=(linked==null?"Local replay":linked.Match.QueueLabel)+" · "+Format(loaded.Duration)+" · League "+ReplayMapReader.Build;
             data=loaded;surface.Data=loaded;time.Maximum=loaded.Duration;time.Value=0;time.IsEnabled=play.IsEnabled=true;
@@ -312,7 +313,7 @@ internal sealed class ReplayMapWindow : Window
     private async Task ImportTimeline()
     {
         var selected=match;
-        if(data==null||selected==null||!ReplayMapFiles.HasMatchName(selected.Id))return;
+        if(data==null||selected==null||!ReplayMapFiles.HasMatchName(selected.Id)||!selected.Players.Any(p=>p.Id==selected.OwnId))return;
         int generation=loadGeneration;
         var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Riot Match V5 timeline (*.json)|*.json",CheckFileExists=true};
         if(dialog.ShowDialog(this)!=true)return;
@@ -326,7 +327,7 @@ internal sealed class ReplayMapWindow : Window
             });
             if(closed||generation!=loadGeneration)return;timeline=parsed;surface.SetEvents(parsed);surface.InvalidateVisual();status.Text="Match timeline imported. Building and plate events are available.";
         }
-        catch(Exception){if(!closed)status.Text="Could not import a valid timeline for this match.";}
+        catch(Exception){if(!closed&&generation==loadGeneration)status.Text="Could not import a valid timeline for this match.";}
     }
 
     internal sealed class MapSurface : FrameworkElement
