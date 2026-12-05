@@ -129,6 +129,8 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         var advanced=new System.Windows.Controls.ContextMenu();
         importTimeline.Click+=async (_,_)=>await ImportTimeline();advanced.Items.Add(importTimeline);refreshEvents.ContextMenu=advanced;
         var mapChoice=new MenuItem{Header="Change minimap image"};mapChoice.Click+=async (_,_)=>await ChooseMap();advanced.Items.Add(mapChoice);
+        ContextMenuService.SetShowOnDisabled(refreshEvents,true);
+        ToolTipService.SetShowOnDisabled(refreshEvents,true);
         refreshEvents.ToolTip="Refresh Riot events. Right-click for advanced file options.";
         var layers=Button("Layers",()=>Task.CompletedTask);Add(actions,layers);
         var draw=Button("Draw",()=>Task.CompletedTask);Add(actions,draw);
