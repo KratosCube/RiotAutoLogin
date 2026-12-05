@@ -70,3 +70,20 @@ matches. Before merging into stable, compare the C# output and positions against
 those same local files and the historical HTML/decoder output, especially first
 40 seconds, Yuumi intervals and ward counts/lifetimes. No new patch is supported
 until its full profile has independent validation.
+
+
+### Replay selection and visible failures
+
+Open the Analytics detail for the same game as the ROFL. A replay named
+`EUN1-123.rofl` belongs to Analytics match `EUN1_123`; it cannot be attached to a
+different match. The chooser suggests the expected filename. Wrong-game errors
+show that filename and explain selecting the corresponding Analytics match.
+Identity, roster and duration checks remain enforced to avoid mixing another
+replay with the selected game's Riot timeline.
+
+Loading now has a central progress card and cancellation. Failure is shown in a
+prominent card with an actionable explanation, not only the muted header text.
+Version failures show the actual and supported League builds, without exposing
+packet IDs or fingerprints. A new selection supersedes previous background reads
+and automatic discovery. Native UI checks exercise the real asynchronous loading
+path, visible wrong-match/build errors, overlapping requests and recovery.

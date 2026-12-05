@@ -26,7 +26,7 @@ internal static class ReplayMapUiChecks
         data.Attachments.Add(new(3,2,20,40,40));
         var timeline=new PerformanceTimeline();
         timeline.Plays.Add(new ReviewEvent {Kind="BUILDING_KILL",TimestampMs=30000,BuildingTeam=100,BuildingType="TOWER_BUILDING",TowerType="OUTER_TURRET",PositionX=981,PositionZ=10441});
-        var window=new ReplayMapWindow(match,timeline,false);
+        var window=new ReplayMapWindow(match,timeline,false,Path.Combine(dir,"cache"));
         try
         {
             window.SetPreviewData(data);
@@ -87,9 +87,32 @@ internal static class ReplayMapUiChecks
             surface.PlayerFilter=2;surface.SelectedPlayer=2;surface.ShowTrail=true;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==1,"Player filter applies to champions as well as wards.");
             surface.PlayerFilter=-1;surface.Team=200;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("Red team"))==5,"Team filter preserves five opposing champions.");
             surface.Team=0;surface.ShowOld=false;window.TimeSlider.Value=70;Render(surface);Check(!surface.MarkerDetails.Any(t=>t.Contains("Last known")),"Uncertain-position toggle hides only uncertain markers.");
+            // Exercise the real asynchronous load/cache path, not SetPreviewData.
+            Check(Await(window.OpenReplayAsync(file,false))&&!window.LoadFeedbackVisible&&window.TimeSlider.IsEnabled,"Opening a valid ROFL must dismiss feedback and enable playback.");
+            string wrong=Path.Combine(dir,"NA1_999.rofl");File.Copy(file,wrong);
+            Check(!Await(window.OpenReplayAsync(wrong,false))&&window.LoadFeedbackVisible&&window.Surface.Data==null&&!window.TimeSlider.IsEnabled,"A wrong-match replay must show a prominent error, not an empty ready map.");
+            Check(window.LoadFeedbackText.Contains("EUN1-123.rofl")&&window.LoadFeedbackText.Contains("Analytics"),"Mismatch feedback must explain how to open the corresponding game.");
+            AccountGridChecks.Capture(window,"replay-map-load-error-preview.png");
+            string unsupported=Path.Combine(dir,"unsupported.rofl");var bytes=File.ReadAllBytes(file);bytes[15]=(byte)'9';File.WriteAllBytes(unsupported,bytes);
+            Check(!Await(window.OpenReplayAsync(unsupported,false))&&window.LoadFeedbackText.Contains("96.23.841.8428")&&window.LoadFeedbackText.Contains(ReplayMapReader.Build),"Unsupported builds must display their actual version.");
+            var stale=window.OpenReplayAsync(file,false);var latest=window.OpenReplayAsync(wrong,false);
+            Await(Task.WhenAll(stale,latest));
+            Check(window.Surface.Data==null&&window.LoadFeedbackVisible&&window.LoadFeedbackText.Contains("EUN1-123.rofl"),"A superseded read must not overwrite the latest failure.");
+            Check(Await(window.OpenReplayAsync(file,false))&&window.Surface.Data!=null&&!window.LoadFeedbackVisible,"Opening a valid replay after an error must recover normally.");
+            Console.WriteLine("Replay load feedback passed: actual async decode, clear wrong-match/version errors, stale-load protection and recovery.");
             Console.WriteLine("Replay map native UI: portrait layout, narrow/wide controls, attachment, filters, stationary champions and reversible event seeking passed.");
         }
         finally{window.Close();Directory.Delete(dir,true);}
+    }
+    private static T Await<T>(Task<T> task)
+    {
+        if(!task.IsCompleted)
+        {
+            var frame=new System.Windows.Threading.DispatcherFrame();var dispatcher=System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            _=task.ContinueWith(_=>dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)),TaskScheduler.Default);
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        return task.GetAwaiter().GetResult();
     }
     private static BitmapImage Load(string path){var i=new BitmapImage();i.BeginInit();i.CacheOption=BitmapCacheOption.OnLoad;i.UriSource=new Uri(Path.GetFullPath(path));i.EndInit();i.Freeze();return i;}
     private static void Render(FrameworkElement element){element.InvalidateVisual();element.UpdateLayout();element.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Render);new RenderTargetBitmap(Math.Max(1,(int)element.ActualWidth),Math.Max(1,(int)element.ActualHeight),96,96,PixelFormats.Pbgra32).Render(element);}

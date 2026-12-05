@@ -39,6 +39,10 @@ internal static class ReplayMapChecks
             File.WriteAllText(saved,"broken cache");Check((await ReplayMapCache.LoadAsync(file,match,default,cache)).Wards.Count==1,"Corrupt cache must recover by decoding the source.");
             string wrong=Path.Combine(dir,"NA1_999.rofl");File.Copy(file,wrong);
             Reject(()=>ReplayMapReader.Read(wrong,match,default),"All platforms need match identity guards.");
+            Check(Reject(()=>ReplayMapReader.Read(wrong,match,default),"Wrong-game replay rejected.").Message.Contains("EUN1-123.rofl"),"A mismatch must show the expected replay filename.");
+            string versionFile=Path.Combine(dir,"unsupported.rofl");var differentBuild=File.ReadAllBytes(file);differentBuild[15]=(byte)'9';File.WriteAllBytes(versionFile,differentBuild);
+            string versionMessage=Reject(()=>ReplayMapReader.Read(versionFile,match,default),"Unknown build rejected.").Message;
+            Check(versionMessage.Contains("96.23.841.8428")&&versionMessage.Contains(ReplayMapReader.Build),"Compatibility errors must identify both actual and supported builds.");
             var unsupported=File.ReadAllBytes(file);unsupported[6]^=1;File.WriteAllBytes(wrong,unsupported);Reject(()=>ReplayMapReader.Read(wrong,match,default),"Reject unknown fingerprints.");
             File.WriteAllBytes(wrong,File.ReadAllBytes(file)[..100]);Reject(()=>ReplayMapReader.Read(wrong,match,default),"Reject truncated replay.");
             using var cancellation=new CancellationTokenSource();cancellation.Cancel();
@@ -47,5 +51,5 @@ internal static class ReplayMapChecks
         }
         finally{Directory.Delete(dir,true);}
     }
-    private static void Reject(Action action,string message){try{action();}catch(Exception ex) when(ex is IOException or InvalidDataException){return;}throw new Exception(message);}
+    private static Exception Reject(Action action,string message){try{action();}catch(Exception ex) when(ex is IOException or InvalidDataException){return ex;}throw new Exception(message);}
 }

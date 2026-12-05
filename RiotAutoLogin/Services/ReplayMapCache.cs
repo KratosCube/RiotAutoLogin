@@ -35,7 +35,7 @@ internal static class ReplayMapCache
         // A renamed replay still needs the file-name identity check on a hit.
         string stem = Path.GetFileNameWithoutExtension(file).Replace('-', '_');
         if (ReplayMapFiles.HasMatchName(stem) && !string.Equals(stem, match.Id, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The replay belongs to a different match.");
+            throw new InvalidDataException("The replay belongs to a different match. Expected replay: "+match.Id.Replace('_','-')+".rofl. Open the corresponding match in Analytics, or choose this game's replay.");
         string scope = Schema + "|" + Convert.ToHexString(hash.GetHashAndReset()) + "|" + match.Id + "|" + match.Map + "|" + match.Seconds + "|" +
             string.Join(";", match.Players.Select(p => p.Team + ":" + ReplayMapReader.NameKey(p.Champion)).OrderBy(p => p, StringComparer.Ordinal));
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));

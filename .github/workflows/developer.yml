@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
           TEST_NOTES: >-
-            ${{ inputs.notes || 'Consistent analytics edges: one 12 DIP scrollbar gutter and true gaps between equal-width cards, with matching panel and chart edges at multiple DPI settings. Economy objective markers now use a separate labelled strip: diamonds for epic monsters, squares for buildings, team colors, unobstructive hover details and exact-time context selection. Dense groups preserve all saved events. Replay ward-map feasibility is documented; no unverified active-ward map or decoder is bundled. Uses saved data without extra Riot API calls.' }}
+            ${{ inputs.notes || 'Native local replay minimap in Analytics for League build 16.23.841.8428: champion movement and portraits, wards, observed camp timers, saved Riot building events, playback and filters. Open the detail of the game matching the ROFL filename before selecting its replay. Wrong-match and unsupported-version failures show a clear explanation. Includes decoded replay caching and compact native layout. Historical real-replay parity and exact map calibration still require verification; unfinished decoding is not inferred.' }}
           DEV_TAG: dev-performance-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           $ErrorActionPreference = 'Stop'
