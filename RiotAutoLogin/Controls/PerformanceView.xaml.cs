@@ -35,6 +35,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     internal PerformanceView(Func<IReadOnlyList<Account>> accounts, CancellationToken lifetime, PerformanceStore? store = null)
     {
         _accounts = accounts; _lifetime = lifetime; _store = store ?? new(PerformanceStore.DefaultDirectory); InitializeComponent();
+        PreviewMouseWheel += NestedScrollWheel.ForwardAtBoundary;
         _librarySearch.Tick += (_, _) => FlushLibrarySearch();
         Loaded += (_, _) => { if (_searchPending) FlushLibrarySearch(); };
         var hosts = new[] { TrendHost, DamageTrendHost, VisionTrendHost, KpTrendHost, KdaTrendHost, WinTrendHost };

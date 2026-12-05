@@ -379,6 +379,7 @@ internal static partial class PerformanceUiChecks
         Field<System.Windows.Controls.Button>("ResetPlayer").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Check(Field<ComboBox>("ReviewPlayer").SelectedIndex == 0 && Field<TextBlock>("DetailTitle").Text.Contains("Orianna"), "Return to my champion must restore the account's context.");
         Check(Field<DataGrid>("PhaseGrid").Items.Count == 3 && Field<ItemsControl>("ReviewMoments").Items.Count > 0, "Gameplay analysis must expose phases and timestamped review links from saved events.");
+        AnalyticsScrollChecks.Review(window, view);
         var moments = Field<ItemsControl>("ReviewMoments"); moments.BringIntoView(); window.UpdateLayout();
         var momentButton = VisualChildren(moments).OfType<System.Windows.Controls.Button>().First();
         int target = ((ReviewMoment)momentButton.Tag).Seconds;
