@@ -18,8 +18,10 @@ build and confirm that the saved account file stays byte-for-byte unchanged.
 
 The chooser uses one, two or three wide artwork cards for up to three saved
 accounts. Additional accounts use compact illustrated cards in up to six columns,
-depending on available width. Rows are balanced: fifteen accounts use five columns
-on a wide window, rather than a short trailing row of three. Smaller windows
+depending on available width (220 DIPs per column). The grid progresses through
+three, four, five and six columns as space allows, regardless of the account count.
+It keeps an incomplete last row instead of reducing four columns to three for
+collections such as five, six or nine accounts. Smaller windows
 retain readable widths and scroll above the reserved summary.
 The showcase artwork header adapts to the actual scroll viewport height. Compact
 headers use 68% of their card width, bounded to 144–184 DIPs, instead of the former
@@ -79,12 +81,13 @@ No artwork is serialized into the startup account file.
 Native Windows checks cover 1/2/3-account cards down to 960×640, taller compact
 artwork and first/last-row visibility when scrolled, fifteen accounts at 960×640
 and 1500×1000, viewport-only loading,
-bitmap release/re-entry, balanced columns, overflow scrolling, named keyboard buttons, rank/queue changes,
+bitmap release/re-entry, width-based column breakpoints (including four columns
+for five, six and nine accounts), overflow scrolling, named keyboard buttons, rank/queue changes,
 shared frozen custom-image decoding, replacement invalidation, stale request
 isolation, bounded tall-photo decoding, shared cached splash thumbnails and rounded
 artwork rendering at 100–200% raster DPI. CI retains
 `account-chooser-*-preview.png` screenshots with real Riot art and synthetic accounts.
-The `account-chooser-gallery-*-preview.png` series captures 2, 3, 8 and 15 accounts
+The `account-chooser-gallery-*-preview.png` series captures 2, 3, 8, 9 and 15 accounts
 at 1120×760, 1500×1000 and 1920×1080, including the bottom of overflowing grids.
 Pure checks cover history projection, account ownership, missing/malformed games
 and an empty-history fallback.
