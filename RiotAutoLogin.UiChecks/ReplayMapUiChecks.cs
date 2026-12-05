@@ -88,22 +88,24 @@ internal static class ReplayMapUiChecks
             surface.PlayerFilter=-1;surface.Team=200;Render(surface);Check(surface.MarkerDetails.Count(t=>t.Contains("Red team"))==5,"Team filter preserves five opposing champions.");
             surface.Team=0;surface.ShowOld=false;window.TimeSlider.Value=70;Render(surface);Check(!surface.MarkerDetails.Any(t=>t.Contains("Last known")),"Uncertain-position toggle hides only uncertain markers.");
             // Exercise the real asynchronous load/cache path, not SetPreviewData.
-            Check(Await(window.OpenReplayAsync(file,false))&&!window.LoadFeedbackVisible&&window.TimeSlider.IsEnabled,"Opening a valid ROFL must dismiss feedback and enable playback.");
+            Check(Await(StartLoad(window,file))&&!window.LoadFeedbackVisible&&window.TimeSlider.IsEnabled,"Opening a valid ROFL must dismiss feedback and enable playback.");
             string wrong=Path.Combine(dir,"NA1_999.rofl");File.Copy(file,wrong);
-            Check(!Await(window.OpenReplayAsync(wrong,false))&&window.LoadFeedbackVisible&&window.Surface.Data==null&&!window.TimeSlider.IsEnabled,"A wrong-match replay must show a prominent error, not an empty ready map.");
+            Check(!Await(StartLoad(window,wrong))&&window.LoadFeedbackVisible&&window.Surface.Data==null&&!window.TimeSlider.IsEnabled,"A wrong-match replay must show a prominent error, not an empty ready map.");
             Check(window.LoadFeedbackText.Contains("EUN1-123.rofl")&&window.LoadFeedbackText.Contains("Analytics"),"Mismatch feedback must explain how to open the corresponding game.");
             AccountGridChecks.Capture(window,"replay-map-load-error-preview.png");
             string unsupported=Path.Combine(dir,"unsupported.rofl");var bytes=File.ReadAllBytes(file);bytes[15]=(byte)'9';File.WriteAllBytes(unsupported,bytes);
-            Check(!Await(window.OpenReplayAsync(unsupported,false))&&window.LoadFeedbackText.Contains("96.23.841.8428")&&window.LoadFeedbackText.Contains(ReplayMapReader.Build),"Unsupported builds must display their actual version.");
-            var stale=window.OpenReplayAsync(file,false);var latest=window.OpenReplayAsync(wrong,false);
+            Check(!Await(StartLoad(window,unsupported))&&window.LoadFeedbackText.Contains("96.23.841.8428")&&window.LoadFeedbackText.Contains(ReplayMapReader.Build),"Unsupported builds must display their actual version.");
+            var stale=StartLoad(window,file);var latest=StartLoad(window,wrong);
             Await(Task.WhenAll(stale,latest));
             Check(window.Surface.Data==null&&window.LoadFeedbackVisible&&window.LoadFeedbackText.Contains("EUN1-123.rofl"),"A superseded read must not overwrite the latest failure.");
-            Check(Await(window.OpenReplayAsync(file,false))&&window.Surface.Data!=null&&!window.LoadFeedbackVisible,"Opening a valid replay after an error must recover normally.");
+            Check(Await(StartLoad(window,file))&&window.Surface.Data!=null&&!window.LoadFeedbackVisible,"Opening a valid replay after an error must recover normally.");
             Console.WriteLine("Replay load feedback passed: actual async decode, clear wrong-match/version errors, stale-load protection and recovery.");
             Console.WriteLine("Replay map native UI: portrait layout, narrow/wide controls, attachment, filters, stationary champions and reversible event seeking passed.");
         }
         finally{window.Close();Directory.Delete(dir,true);}
     }
+    private static Task<bool> StartLoad(ReplayMapWindow window,string path)=>
+        window.Dispatcher.InvokeAsync(()=>window.OpenReplayAsync(path,false),System.Windows.Threading.DispatcherPriority.Normal).Task.Unwrap();
     private static T Await<T>(Task<T> task)
     {
         var timeout=System.Diagnostics.Stopwatch.StartNew();

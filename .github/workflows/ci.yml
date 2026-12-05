@@ -90,6 +90,7 @@ jobs:
           }
 
       - name: Check Quick Login at startup and open Accounts and Settings on Windows
+        timeout-minutes: 5
         run: dotnet run --project RiotAutoLogin.UiChecks/RiotAutoLogin.UiChecks.csproj --configuration Release
 
       - name: Verify isolated developer build
