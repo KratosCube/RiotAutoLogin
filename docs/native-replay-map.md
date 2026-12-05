@@ -25,9 +25,9 @@ Research format reference: https://github.com/Toastaspiring/ROFL-X/blob/88954be6
 - Correct CommunityDragon buff portrait names are `bluesentinel_circle.png` and
   `brambleback_circle.png`. Terrain and monster assets are pinned to 16.23 and reuse
   the existing image cache, with at most four concurrent replay-asset downloads.
-  The terrain texture comes from `game/levels/map11/info/2dlevelminimap.png` in
-  the 16.23 client assets; the earlier `2dlevelminimap_base_baron1.png` layout-style
-  texture is not used as the terrain background. There is no old Data Dragon fallback. A
+  The map is the verified `game/assets/maps/info/map11/2dlevelminimap_base_baron1.png`
+  from the supported 16.23 client assets. The older `game/levels/map11/info/2dlevelminimap.png`
+  location is absent in this patch (404), so it is not used. There is no old Data Dragon fallback. A
   missing texture is identified visibly. Historical projection bounds remain a
   profile calibration, not proof of pixel-perfect alignment for every landmark.
   Markers scale with the map in compact windows. The header shares one row with

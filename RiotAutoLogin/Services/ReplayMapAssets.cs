@@ -13,7 +13,7 @@ internal static class ReplayMapAssets
     private const string Root="https://raw.communitydragon.org/16.23/game/";
     internal static readonly IReadOnlyDictionary<string,string> Paths=new Dictionary<string,string>
     {
-        ["Map"]="levels/map11/info/2dlevelminimap.png",
+        ["Map"]="assets/maps/info/map11/2dlevelminimap_base_baron1.png",
         ["Blue Buff"]="assets/characters/sru_blue/hud/bluesentinel_circle.png",
         ["Red Buff"]="assets/characters/sru_red/hud/brambleback_circle.png",
         ["Gromp"]="assets/characters/sru_gromp/hud/gromp_circle.png",
