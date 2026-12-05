@@ -37,7 +37,7 @@ internal static class ReplayMapCache
         if (ReplayMapFiles.HasMatchName(stem) && !string.Equals(stem, match.Id, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The replay belongs to a different match.");
         string scope = Schema + "|" + Convert.ToHexString(hash.GetHashAndReset()) + "|" + match.Id + "|" + match.Map + "|" + match.Seconds + "|" +
-            string.Join(";", match.Players.Select(p => p.Team + ":" + p.Champion).OrderBy(p => p, StringComparer.Ordinal));
+            string.Join(";", match.Players.Select(p => p.Team + ":" + ReplayMapReader.NameKey(p.Champion)).OrderBy(p => p, StringComparer.Ordinal));
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
         directory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), BuildChannel.DataDirectoryName, "ReplayMaps");
         string path = Path.Combine(directory, key + ".json.gz");
@@ -81,8 +81,8 @@ internal static class ReplayMapCache
     }
     private static bool Valid(ReplayMapReader.Match d, PerformanceMatch match) =>
         double.IsFinite(d.Duration) && d.Duration > 0 && d.Duration <= 10800 && Math.Abs(d.Duration - match.Seconds) <= 15 &&
-        d.Players is { Length: 10 } && match.Players.Count == 10 && d.Players.All(p => p != null &&
-            match.Players.Count(q => q.Team == p.Team && q.Champion == p.Champion) == 1 && p.Samples is { Count: > 0 and <= 4000000 } &&
+        d.Players is { Length: 10 } && match.Players.Count == 10 && d.Players.All(p => p != null && !string.IsNullOrEmpty(p.Champion) &&
+            match.Players.Count(q => q.Team == p.Team && ReplayMapReader.NameKey(q.Champion) == ReplayMapReader.NameKey(p.Champion)) == 1 && p.Samples is { Count: > 0 and <= 4000000 } &&
             p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
         d.Wards != null && d.Camps != null && d.Attachments != null &&

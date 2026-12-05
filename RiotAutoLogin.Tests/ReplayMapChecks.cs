@@ -33,6 +33,9 @@ internal static class ReplayMapChecks
             string saved=Directory.GetFiles(cache).Single();var stamp=File.GetLastWriteTimeUtc(saved);
             var second=await ReplayMapCache.LoadAsync(file,match,default,cache);
             Check(second.Wards.Count==first.Wards.Count&&second.Players[0].Samples.Count==2&&File.GetLastWriteTimeUtc(saved)==stamp,"Reuse decoded disk cache without rewriting it.");
+            match.Players[1].Champion="Lee Sin";
+            Check((await ReplayMapCache.LoadAsync(file,match,default,cache)).Players.Length==10&&Directory.GetFiles(cache).Length==1&&File.GetLastWriteTimeUtc(saved)==stamp,"Client/API champion-name variants must reuse the same validated cache.");
+            match.Players[1].Champion="LeeSin";
             File.WriteAllText(saved,"broken cache");Check((await ReplayMapCache.LoadAsync(file,match,default,cache)).Wards.Count==1,"Corrupt cache must recover by decoding the source.");
             string wrong=Path.Combine(dir,"NA1_999.rofl");File.Copy(file,wrong);
             Reject(()=>ReplayMapReader.Read(wrong,match,default),"All platforms need match identity guards.");

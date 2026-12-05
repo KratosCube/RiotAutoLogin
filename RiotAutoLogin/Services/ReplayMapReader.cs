@@ -64,7 +64,7 @@ internal static class ReplayMapReader
     private static void Check(bool condition,string message) { if(!condition) throw new InvalidDataException(message); }
     private static string Text(JsonElement e,string key) => e.TryGetProperty(key,out var v)?v.ToString():"";
     private static int Number(JsonElement e,string key) => int.TryParse(Text(e,key),out int n)?n:-1;
-    private static string NameKey(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+    internal static string NameKey(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
     private static byte[] Translate(byte[] raw) { var p=new byte[raw.Length]; for(int i=0;i<p.Length;i++) p[i]=Codec[raw[i]]; return p; }
     private static Position World(int x,int z) => new(7358+2*x,7412+2*z);
     private static Position? FloatPosition(byte[] raw)
