@@ -106,11 +106,14 @@ internal static class ReplayMapUiChecks
     }
     private static T Await<T>(Task<T> task)
     {
-        if(!task.IsCompleted)
+        var timeout=System.Diagnostics.Stopwatch.StartNew();
+        while(!task.IsCompleted)
         {
-            var frame=new System.Windows.Threading.DispatcherFrame();var dispatcher=System.Windows.Threading.Dispatcher.CurrentDispatcher;
-            _=task.ContinueWith(_=>dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)),TaskScheduler.Default);
-            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            // Process load continuations without running unrelated startup-idle
+            // watchers or update prompts in the shared application fixture.
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+            if(timeout.Elapsed>TimeSpan.FromSeconds(30))throw new TimeoutException("Replay loading did not finish in the native UI check.");
+            System.Threading.Thread.Sleep(1);
         }
         return task.GetAwaiter().GetResult();
     }

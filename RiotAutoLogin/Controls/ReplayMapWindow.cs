@@ -36,6 +36,7 @@ internal sealed class ReplayMapWindow : Window
     private readonly PerformanceMatch match;
     private readonly string? cacheDirectory;
     private int loadGeneration;
+    private bool replaySelectionStarted;
     private CancellationTokenSource? activeLoad;
     private readonly Border loadFeedback=new(){CornerRadius=new CornerRadius(12),Padding=new Thickness(20),MaxWidth=420,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,BorderThickness=new Thickness(1)};
     private readonly TextBlock loadTitle=new(){FontSize=18,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};
@@ -140,7 +141,7 @@ internal sealed class ReplayMapWindow : Window
             string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"League of Legends","Replays");
             int generation=loadGeneration;
             string? path=await Task.Run(()=>ReplayMapFiles.Find(folder,match.Id));
-            if(!closed&&generation==loadGeneration&&path!=null)await OpenReplayAsync(path);
+            if(!closed&&!replaySelectionStarted&&generation==loadGeneration&&path!=null)await OpenReplayAsync(path);
         };
     }
     internal void SetPreviewData(ReplayMapReader.Match preview)
@@ -182,7 +183,7 @@ internal sealed class ReplayMapWindow : Window
     private async Task ChooseReplay()
     {
         // A manual choice takes precedence over delayed automatic discovery.
-        ++loadGeneration;
+        replaySelectionStarted=true;
         var dialog=new Microsoft.Win32.OpenFileDialog{Title="Open replay for "+match.Id,FileName=match.Id.Replace('_','-')+".rofl",Filter="League of Legends replay (*.rofl)|*.rofl",CheckFileExists=true};
         if(dialog.ShowDialog(this)==true)await OpenReplayAsync(dialog.FileName);
     }
@@ -190,6 +191,7 @@ internal sealed class ReplayMapWindow : Window
     internal bool LoadFeedbackVisible=>loadFeedback.Visibility==Visibility.Visible;
     internal async Task<bool> OpenReplayAsync(string path,bool loadAssets=true)
     {
+        replaySelectionStarted=true;
         int generation=++loadGeneration;activeLoad?.Cancel();
         using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);activeLoad=request;
         var token=request.Token;
