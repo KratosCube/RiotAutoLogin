@@ -26,11 +26,13 @@ internal static class AccountGridChecks
         int imageRequests = 0;
         var requests = new List<AccountArtworkRequest>();
         var pictures = new Dictionary<(string Champion, int Size), ImageSource?>();
+        string[] championFixtures = ["Ahri", "Lux", "Yasuo", "Caitlyn", "Ezreal", "LeeSin", "Thresh", "Ashe"];
         AccountCardArtwork.LoadArtwork = request =>
         {
             imageRequests++;
             requests.Add(request);
-            string champion = request.Identity.Contains("ASHEN", StringComparison.Ordinal) ? "Ahri" : request.Identity.Contains("NIGHT", StringComparison.Ordinal) ? "Lux" : "Yasuo";
+            int.TryParse(request.Identity.Split('#')[^1].TrimStart('R'), out int accountNumber);
+            string champion = championFixtures[Math.Max(0, accountNumber - 1) % championFixtures.Length];
             string path = Path.GetFullPath(Path.Combine("build", "account-art", champion + ".jpg"));
             if (!pictures.TryGetValue((champion, request.PixelSize), out var source))
                 pictures[(champion, request.PixelSize)] = source = File.Exists(path) ? AccountArtworkAssets.ReadAvatar(path, request.PixelSize) : null;
@@ -63,10 +65,14 @@ internal static class AccountGridChecks
                 window.Width = size.Width;
                 window.Height = size.Height;
                 window.UpdateLayout();
-                for (int i = 0; i < eight.Count; i++)
+                viewer.ScrollToTop();window.UpdateLayout();
+                int columns = Children(list).OfType<AccountChooserPanel>().Single().Columns;
+                for (int i = 0; i < columns; i++)
                     CheckVisibleCard(i);
                 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
-                    for (int i = 0; i < eight.Count; i++) AwaitArtwork(i);
+                    for (int i = 0; i < columns; i++) AwaitArtwork(i);
+                viewer.ScrollToBottom();window.UpdateLayout();CheckVisibleCard(eight.Count - 1);
+                viewer.ScrollToTop();window.UpdateLayout();
             }
 
             if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
@@ -92,7 +98,6 @@ internal static class AccountGridChecks
                 results.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             }
 
-            var twoRowHeight = Element<Border>(0, "AccountCard").ActualHeight;
             if (requests.Any(r => r.PixelSize != 512)) throw new Exception("Compact cards must use smaller artwork decodes.");
             window.MinWidth = 960;window.MinHeight = 640;
             foreach (int count in new[] { 1, 2, 3 })
@@ -106,7 +111,7 @@ internal static class AccountGridChecks
                     {
                         CheckVisibleCard(i);
                         var card = Element<Border>(i, "AccountCard");
-                        if (!AccountChooserPanel.GetIsShowcase(card) || card.ActualHeight <= twoRowHeight * 1.15 || card.ActualWidth < viewer.ActualWidth / count - 16)
+                        if (!AccountChooserPanel.GetIsShowcase(card) || Element<Grid>(i, "AccountHero").ActualHeight < 96 || card.ActualWidth < viewer.ActualWidth / count - 16)
                             throw new Exception("Few-account cards must use the available width and substantial artwork height.");
                         var action = Element<System.Windows.Controls.Button>(i, "LoginCardAction");
                         if (!action.Focusable || !action.IsTabStop || !ReferenceEquals(action.Tag, accounts[i]) || System.Windows.Automation.AutomationProperties.GetName(action).Length == 0)
@@ -154,12 +159,49 @@ internal static class AccountGridChecks
             window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
             var panel = Children(list).OfType<AccountChooserPanel>().Single();
             if (panel.Columns != 5) throw new Exception($"Fifteen accounts must form balanced five-column rows in a wide window: columns={panel.Columns}, window={window.ActualWidth}×{window.ActualHeight}, viewer={viewer.ActualWidth}, panel={panel.ActualWidth}, requested={window.Width}.");
-            for (int i = 0; i < fifteen.Count; i++)
+            for (int i = 0; i < panel.Columns; i++)
             {
                 CheckVisibleCard(i);
                 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") AwaitArtwork(i);
             }
             Capture(window, "account-chooser-15-1500-preview.png");
+            viewer.ScrollToBottom();window.UpdateLayout();CheckVisibleCard(14);
+
+            // Same production template, real WPF layout, multiple window sizes
+            // and counts. Minimum tracking sizes also work on small CI desktops.
+            foreach (var sample in new[]
+            {
+                (Count: 2, Width: 1120, Height: 760), (Count: 3, Width: 1500, Height: 1000),
+                (Count: 8, Width: 1120, Height: 760), (Count: 8, Width: 1500, Height: 1000),
+                (Count: 15, Width: 1120, Height: 760), (Count: 15, Width: 1500, Height: 1000),
+                (Count: 15, Width: 1920, Height: 1080)
+            })
+            {
+                window.MinWidth = sample.Width;window.MinHeight = sample.Height;
+                window.Width = sample.Width;window.Height = sample.Height;
+                var sampleAccounts = accounts.Take(sample.Count).ToList();
+                list.SetCurrentValue(ItemsControl.ItemsSourceProperty, sampleAccounts);
+                UIService.UpdateTotalGameStats(window, sampleAccounts, RankedQueue.SoloDuo);
+                viewer.ScrollToTop();window.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
+                panel = Children(list).OfType<AccountChooserPanel>().Single();
+                for (int i = 0; i < sample.Count; i++)
+                {
+                    if (sample.Count > 3)
+                    {
+                        var hero = Element<Grid>(i, "AccountHero");
+                        var identity = Element<Grid>(i, "AccountIdentity");
+                        if (hero.ActualHeight < 144 || hero.ActualHeight > 184 || hero.ActualHeight / hero.ActualWidth < .48 ||
+                            identity.VerticalAlignment != VerticalAlignment.Bottom || Element<Border>(i, "ArtShade").Visibility != Visibility.Collapsed)
+                            throw new Exception("Compact artwork must have a substantial clear image area above the bottom identity strip.");
+                    }
+                    if (i < panel.Columns) CheckVisibleCard(i);
+                    if (Element<AccountCardArtwork>(i, "AccountArt").InArtworkViewport && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") AwaitArtwork(i);
+                }
+                Capture(window, $"account-chooser-gallery-{sample.Count}-{sample.Width}x{sample.Height}-preview.png");
+                viewer.ScrollToBottom();window.UpdateLayout();CheckVisibleCard(sample.Count - 1);
+                Capture(window, $"account-chooser-gallery-{sample.Count}-{sample.Width}x{sample.Height}-bottom-preview.png");
+            }
             window.MinWidth = previousMinimum.Width;window.MinHeight = previousMinimum.Height;
             window.Width = previousMinimum.Width;window.Height = previousMinimum.Height;
 
@@ -194,7 +236,7 @@ internal static class AccountGridChecks
             viewer.ScrollToBottom();
             window.UpdateLayout();
             CheckVisibleCard(accounts.Count - 1);
-            Console.WriteLine("Both full rows fit at default and minimum size. All ten emblems load, queue changes update the badge and the last account scrolls above the footer.");
+            Console.WriteLine("Taller illustrated cards scroll above the footer at default and minimum sizes. Seven native layout previews cover 2, 3, 8 and 15 accounts; all ten emblems and queue updates remain intact.");
         }
         finally
         {
