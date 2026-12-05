@@ -315,3 +315,28 @@ resize and invertible ink coordinates. Native WPF checks use the actual toolbar,
 verify champion hit tests after zoom/pan, drawing alignment, full-map reset and
 review section ordering. CI retains replay-map-zoom-preview.png and
 replay-map-review-layout-preview.png alongside the existing replay screenshots.
+
+## Space-efficient square replay workspace
+
+At desktop widths, the replay workspace now reserves a **square viewport on the
+left** and places playback, seeking, event timeline, drawing tools, optional layers
+and selected-object details in a right-hand panel. The square takes the largest
+size allowed by the workspace height and a legible right panel (320 logical pixels
+minimum). Remaining width belongs to the event panel, rather than empty map margins.
+This increases actual full-map size without cropping terrain or requiring zoom.
+
+Below 680 logical pixels of workspace width, the same controls stack underneath.
+The smallest 740px desktop test window still has a substantial square beside the
+controls; a separate 600px check exercises the stacked fallback.
+The compact control panel has a bounded height and local scrolling so expanded
+filters cannot replace the map. At desktop widths, filters/drawing/detail changes
+only affect the right panel and do not shrink the map. Wheel input at the panel's
+scroll boundaries continues to the surrounding match review. Ctrl+wheel zoom and
+camera/annotation transforms are unchanged. Reflow retains the replay, time and
+camera; it does not fetch/decode the game again. Match summary and gameplay cards
+still precede the entire replay workspace.
+
+Native regression checks assert square fit without side letterboxing, right-hand
+versus stacked timeline bounds, map height allocation, filter expansion without map
+shrinkage, reachable transport controls and camera/data retention through reflow.
+CI screenshots retain both compact and desktop layouts in the real WPF control.

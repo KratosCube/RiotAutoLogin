@@ -53,21 +53,33 @@ internal static class ReplayMapUiChecks
             foreach(string champion in ReplayMapFixture.Champions)
                 surface.Images[champion]=Load(Path.Combine(AppContext.BaseDirectory,"Fixtures","Portraits",champion+".png"));
             surface.Images["Yuumi"]=surface.Images["Lulu"]; // test-only stand-in; never production artwork
-            window.Show();
-            foreach(var size in new[]{(1050d,830d),(740d,590d),(1440d,900d)})
+            window.MinWidth=600;window.Show();
+            foreach(var size in new[]{(1050d,830d),(740d,590d),(600d,700d),(1440d,900d)})
             {
                 window.Width=size.Item1;window.Height=size.Item2;window.UpdateLayout();
                 window.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
                 Check(surface.ActualWidth>300&&surface.ActualHeight>100,"Compact layout must retain map space.");
                 var cursor=window.TimeSlider;Check(cursor.ActualWidth>40,"Playback slider must remain reachable.");
+                var mapBounds=surface.TransformToAncestor(window.View).TransformBounds(new Rect(surface.RenderSize));
+                var timelineBounds=window.View.VisualTimeline.TransformToAncestor(window.View).TransformBounds(new Rect(window.View.VisualTimeline.RenderSize));
+                if(window.View.IsSideBySide)
+                {
+                    Check(Math.Abs(surface.ActualWidth-surface.ActualHeight)<1,"Wide layouts must give the map a square viewport without letterboxed side strips.");
+                    Check(surface.ActualHeight>=window.View.ActualHeight*.65,"The square map must retain most of the available viewer height.");
+                    Check(timelineBounds.Left>=mapBounds.Right,"Wide layouts put event playback beside the map rather than below it.");
+                }
+                else Check(timelineBounds.Top>=mapBounds.Bottom,"Compact windows must stack playback below the map.");
+                if(size.Item1==740)Check(window.View.IsSideBySide&&surface.ActualHeight>=350,"The smallest desktop window must retain a substantial square map beside playback.");
                 foreach(var element in Descendants(window).OfType<Control>().Where(c=>c.IsVisible&&c is Button or ComboBox or Slider))
                 {
                     var bounds=element.TransformToAncestor(window).TransformBounds(new Rect(element.RenderSize));
                     Check(bounds.Left>=-1&&bounds.Right<=window.ActualWidth+1&&bounds.Bottom<=window.ActualHeight+1,"Replay controls must fit the native window.");
                 }
+                double mapHeightBeforeLayers=surface.ActualHeight;
                 var layersButton=Descendants(window).OfType<Button>().Single(b=>Equals(b.Content,"Layers"));
                 layersButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));window.UpdateLayout();
                 Check(Descendants(window).OfType<CheckBox>().Any(c=>c.IsVisible&&Equals(c.Content,"Activity markers"))&&surface.ActualHeight>100,"Layer options must remain reachable on compact layouts without replacing the map.");
+                if(window.View.IsSideBySide)Check(Math.Abs(surface.ActualHeight-mapHeightBeforeLayers)<1,"Opening filters must not shrink the wide map.");
                 layersButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));window.UpdateLayout();
                 cursor.Value=30;surface.InvalidateVisual();window.UpdateLayout();
                 AccountGridChecks.Capture(window,$"replay-map-{size.Item1:0}-preview.png");
@@ -99,6 +111,10 @@ internal static class ReplayMapUiChecks
             surface.DrawingMode=false;AccountGridChecks.Capture(window,"replay-map-zoom-preview.png");surface.Drawing.Clear();surface.ClearSelection();
             var fitButton=Descendants(window).OfType<Button>().Single(b=>Equals(b.Content,"Fit"));fitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Render(surface);
             Check(surface.Zoom==1&&surface.MarkerDetails.Count(t=>t.Contains("team")&&t.Contains("position"))==10,"Fit restores the full map and all ten champions.");
+            var sameData=surface.Data;surface.ZoomAt(2,new Point(surface.ActualWidth/2,surface.ActualHeight/2));
+            window.Width=600;window.UpdateLayout();Render(surface);Check(!window.View.IsSideBySide&&surface.Zoom==2&&ReferenceEquals(surface.Data,sameData),"Compact reflow preserves the same replay and zoom.");
+            window.Width=1050;window.UpdateLayout();Render(surface);Check(window.View.IsSideBySide&&surface.Zoom==2&&ReferenceEquals(surface.Data,sameData),"Wide reflow restores the square map without resetting camera or replay.");
+            surface.FitViewport();Render(surface);
             foreach(double scale in new[]{1d,1.25,1.5,2d})
             {
                 var probe=new ReplayMapView.MapSurface{Data=data,Time=30,MapImage=surface.MapImage};
@@ -194,6 +210,8 @@ internal static class ReplayMapUiChecks
                 Check(((TabControl)analytics.FindName("Workspace")).SelectedItem==analytics.FindName("ReviewTab"),"Local replays open under Matches, never in the Replays file library tab.");
                 var detailPanel=(Panel)analytics.FindName("Detail");var replaySection=(FrameworkElement)analytics.FindName("MatchReplaySection");
                 Check(detailPanel.Children.IndexOf((UIElement)analytics.FindName("GameplayCards"))<detailPanel.Children.IndexOf(replaySection),"The review summary and gameplay statistics must precede the replay map.");
+                Check(embedded.IsSideBySide&&Math.Abs(embedded.Surface.ActualWidth-embedded.Surface.ActualHeight)<1,"A normal desktop match detail uses a large square map beside playback.");
+                var fitted=embedded.Surface.MapRect;Check(Math.Abs(fitted.Width-embedded.Surface.ActualWidth)<1,"Full-map fit uses the whole square viewport without empty side margins.");
                 AccountGridChecks.Capture(inlineHost,"replay-map-inline-preview.png");
                 ((ScrollViewer)analytics.FindName("ReviewScroll")).ScrollToTop();inlineHost.UpdateLayout();
                 AccountGridChecks.Capture(inlineHost,"replay-map-review-layout-preview.png");
