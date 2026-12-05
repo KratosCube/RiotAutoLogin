@@ -68,8 +68,8 @@ internal sealed class ReplayAutoDownload(Func<string,string,string?,Cancellation
     }
     internal static string UnavailableMessage(string state)=>state.ToLowerInvariant() switch
     {
-        "incompatible" or "expired"=>"The latest game's replay is from another League patch and can no longer be downloaded by this client.",
-        "missing" or "unavailable"=>"The latest replay is not available from Riot. Check its download button in the client's match history; this app will retry automatically.",
+        "incompatible" or "expired"=>"The client reports this replay as expired or incompatible. Try a game from the current League patch.",
+        "missing" or "unavailable"=>"The client does not currently offer this replay. Check its download button in the client's match history; this app will retry automatically.",
         "error" or "failed"=>"The client reported a replay download error. Check its match history; this app will retry automatically.",
         _=>"The client has not confirmed replay availability. Check the latest game in its match history; downloaded ROFL files still work."
     };
