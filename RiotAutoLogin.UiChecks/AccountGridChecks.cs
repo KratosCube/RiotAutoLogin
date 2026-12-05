@@ -15,6 +15,7 @@ internal static class AccountGridChecks
 {
     public static void Run(MainWindow window, TabControl tabs)
     {
+        CheckColumnBreakpoints();
         var list = (ItemsControl)window.FindName("icLoginAccounts");
         var viewer = (ScrollViewer)window.FindName("svQuickLogin");
         var summary = (FrameworkElement)window.FindName("statsPanel");
@@ -158,7 +159,7 @@ internal static class AccountGridChecks
             window.Width = 1500;window.Height = 1000;viewer.ScrollToTop();window.UpdateLayout();
             window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
             var panel = Children(list).OfType<AccountChooserPanel>().Single();
-            if (panel.Columns != 5) throw new Exception($"Fifteen accounts must form balanced five-column rows in a wide window: columns={panel.Columns}, window={window.ActualWidth}×{window.ActualHeight}, viewer={viewer.ActualWidth}, panel={panel.ActualWidth}, requested={window.Width}.");
+            if (panel.Columns != 5) throw new Exception($"Fifteen accounts must use five columns at this width: columns={panel.Columns}, window={window.ActualWidth}×{window.ActualHeight}, viewer={viewer.ActualWidth}, panel={panel.ActualWidth}, requested={window.Width}.");
             for (int i = 0; i < panel.Columns; i++)
             {
                 CheckVisibleCard(i);
@@ -173,6 +174,7 @@ internal static class AccountGridChecks
             {
                 (Count: 2, Width: 1120, Height: 760), (Count: 3, Width: 1500, Height: 1000),
                 (Count: 8, Width: 1120, Height: 760), (Count: 8, Width: 1500, Height: 1000),
+                (Count: 9, Width: 1120, Height: 760), (Count: 9, Width: 1500, Height: 1000),
                 (Count: 15, Width: 1120, Height: 760), (Count: 15, Width: 1500, Height: 1000),
                 (Count: 15, Width: 1920, Height: 1080)
             })
@@ -185,6 +187,8 @@ internal static class AccountGridChecks
                 viewer.ScrollToTop();window.UpdateLayout();
                 window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);window.UpdateLayout();
                 panel = Children(list).OfType<AccountChooserPanel>().Single();
+                if (sample.Count == 9 && panel.Columns != (sample.Width == 1120 ? 4 : 5))
+                    throw new Exception($"Nine accounts must retain the four-column breakpoint before five: width={sample.Width}, columns={panel.Columns}.");
                 for (int i = 0; i < sample.Count; i++)
                 {
                     if (sample.Count > 3)
@@ -236,7 +240,7 @@ internal static class AccountGridChecks
             viewer.ScrollToBottom();
             window.UpdateLayout();
             CheckVisibleCard(accounts.Count - 1);
-            Console.WriteLine("Taller illustrated cards scroll above the footer at default and minimum sizes. Seven native layout previews cover 2, 3, 8 and 15 accounts; all ten emblems and queue updates remain intact.");
+            Console.WriteLine("Taller illustrated cards scroll above the footer at default and minimum sizes. Nine native layout previews cover 2, 3, 8, 9 and 15 accounts, including four-column regression cases; all ten emblems and queue updates remain intact.");
         }
         finally
         {
@@ -281,6 +285,26 @@ internal static class AccountGridChecks
             if (image.Visibility != Visibility.Visible || image.Source is not BitmapImage bitmap || bitmap.PixelWidth <= 0 ||
                 !bitmap.UriSource.AbsolutePath.EndsWith($"/{tier.ToLowerInvariant()}.png", StringComparison.Ordinal))
                 throw new Exception($"Missing or incorrect {tier} emblem.");
+        }
+    }
+
+    private static void CheckColumnBreakpoints()
+    {
+        foreach (int count in new[] { 5, 6, 9, 15 })
+        {
+            var panel = new AccountChooserPanel();
+            for (int i = 0; i < count; i++) panel.Children.Add(new Border { Height = 260 });
+            foreach (var sample in new[] { (Width: 879, Columns: 3), (Width: 880, Columns: 4), (Width: 1099, Columns: 4), (Width: 1100, Columns: 5), (Width: 879, Columns: 3) })
+            {
+                panel.Measure(new Size(sample.Width, double.PositiveInfinity));
+                panel.Arrange(new Rect(0, 0, sample.Width, panel.DesiredSize.Height));
+                if (panel.Columns != sample.Columns)
+                    throw new Exception($"Account count must not suppress a width breakpoint: {count} accounts, width={sample.Width}, columns={panel.Columns}.");
+                var first = panel.Children[0];
+                if (System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(first).Top != 0 ||
+                    count > sample.Columns && System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(panel.Children[sample.Columns]).Top <= 0)
+                    throw new Exception("Cards must wrap at the width-selected column count.");
+            }
         }
     }
 
