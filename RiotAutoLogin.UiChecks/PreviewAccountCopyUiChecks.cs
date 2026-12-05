@@ -55,6 +55,7 @@ internal static class PreviewAccountCopyUiChecks
             File.WriteAllText(source, original);
             accounts[1].EncryptedPassword = EncryptionService.EncryptString("edited-in-dev");
             Check(AccountService.SaveAccounts(accounts) && File.ReadAllText(source) == original, "Editing and saving the copied account must never change stable credentials.");
+            QuickLoginLayoutPreviewChecks.Run(window);
             Console.WriteLine("Developer account copy UI passed: real dev storage, account-card refresh, DPAPI compatibility, dev-only backup, repeat/key isolation, locked-write rollback and unchanged stable files.");
         }
         finally

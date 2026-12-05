@@ -331,7 +331,20 @@
 
                                 <DockPanel Grid.Row="0" Margin="2,0,2,14" LastChildFill="True">
                                     <controls:QueueSelector DockPanel.Dock="Right" SelectedQueue="{Binding SelectedStatsQueue, Mode=TwoWay}" VerticalAlignment="Center" ToolTip="Rank and time statistics queue"/>
-                                    <TextBlock Text="Choose an account" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource TextColorBrush}"/>
+                                    <StackPanel>
+                                        <TextBlock Text="Choose an account" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource TextColorBrush}"/>
+                                        <WrapPanel x:Name="quickLoginLayoutPreview" Visibility="Collapsed" Margin="0,8,0,0">
+                                            <TextBlock Text="DEV · Preview" FontSize="11" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <ComboBox x:Name="quickLoginPreviewCount" Width="132" MinWidth="0" MinHeight="30" FontSize="11" Margin="0" SelectedIndex="0" SelectionChanged="QuickLoginPreviewCount_SelectionChanged" AutomationProperties.Name="Preview account card layout" ToolTip="Temporarily show the first 1, 2 or 3 saved accounts. Choose All accounts to restore the full chooser.">
+                                                <ComboBox.Resources><ResourceDictionary Source="Controls/ReplayMapStyles.xaml"/></ComboBox.Resources>
+                                                <ComboBoxItem Content="All accounts" Tag="0"/>
+                                                <ComboBoxItem Content="1 account" Tag="1"/>
+                                                <ComboBoxItem Content="2 accounts" Tag="2"/>
+                                                <ComboBoxItem Content="3 accounts" Tag="3"/>
+                                            </ComboBox>
+                                            <TextBlock x:Name="quickLoginPreviewHint" FontSize="11" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                        </WrapPanel>
+                                    </StackPanel>
                                 </DockPanel>
 
                                 <ScrollViewer x:Name="svQuickLogin" Grid.Row="1" Style="{StaticResource DarkScrollViewerStyle}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="False" ClipToBounds="True" Padding="2,0,2,2">

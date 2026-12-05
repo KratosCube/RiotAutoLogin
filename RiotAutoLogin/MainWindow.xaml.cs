@@ -57,6 +57,7 @@ namespace RiotAutoLogin
         public MainWindow()
         {
             InitializeComponent();
+            InitializeQuickLoginLayoutPreview();
             UpdateSettingsCategory();
             if (BuildChannel.IsDevelopment)
             {
@@ -603,6 +604,7 @@ namespace RiotAutoLogin
                 account.RefreshRankDisplay();
             }
             UIService.RefreshAccountLists(this, _accounts);
+            ApplyQuickLoginLayoutPreview();
         }
 
         private void LoadAccounts()

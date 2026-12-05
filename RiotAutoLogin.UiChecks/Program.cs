@@ -123,6 +123,7 @@ internal static class Program
                 throw new Exception("The Accounts tab did not display the saved account.");
             Console.WriteLine("Accounts tab rendered with a saved account.");
             AccountGridChecks.Run(window, tabs);
+            QuickLoginLayoutPreviewChecks.Run(window);
             AccountArtworkUiChecks.Run();
             tabs.SelectedItem = accountsTab;
             window.Width = window.MinWidth; window.Height = window.MinHeight; window.UpdateLayout();
