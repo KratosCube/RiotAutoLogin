@@ -62,9 +62,10 @@ internal sealed class ReplayMapWindow : Window
         Background=new SolidColorBrush(Color.FromRgb(16,23,31));Foreground=Brushes.White;
         var root=new DockPanel{Margin=new Thickness(20),LastChildFill=true};Content=root;
         var header=new StackPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
-        header.Children.Add(new TextBlock{Text="Replay map",FontSize=25,FontWeight=FontWeights.SemiBold});
-        header.Children.Add(new TextBlock{Text=match.QueueLabel+" · "+match.DurationLabel+" · Local replay",Foreground=muted,Margin=new Thickness(0,4,0,10),TextWrapping=TextWrapping.Wrap});
-        var actions=new WrapPanel();header.Children.Add(actions);
+        var heading=new DockPanel{LastChildFill=true};header.Children.Add(heading);
+        var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(actions,Dock.Right);heading.Children.Add(actions);
+        heading.Children.Add(new TextBlock{Text="Replay map",FontSize=25,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center});
+        var subtitle=new TextBlock{Text=match.QueueLabel+" · "+match.DurationLabel+" · Local replay",Foreground=muted,Margin=new Thickness(0,4,0,0),TextWrapping=TextWrapping.Wrap};header.Children.Add(subtitle);
         Add(actions,open);open.Click+=async (_,_)=>await ChooseReplay();
         Add(actions,Button("Import timeline",async ()=>await ImportTimeline()));
         Add(actions,Button("Change minimap",ChooseMap));
@@ -105,16 +106,19 @@ internal sealed class ReplayMapWindow : Window
         SizeChanged+=(_,_)=>
         {
             bool compact=ActualWidth<950;
+            subtitle.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            sidebar.Visibility=compact&&!surface.HasSelection?Visibility.Collapsed:Visibility.Visible;
             layout.ColumnDefinitions[1].Width=new GridLength(compact?0:215);
             Grid.SetRow(sidebar,compact?1:0);Grid.SetColumn(sidebar,compact?0:1);
             sidebar.Margin=compact?new Thickness(0,8,0,0):new Thickness(14,0,0,0);
             sidebar.MaxHeight=compact?95:double.PositiveInfinity;
             foreach(UIElement child in side.Children)if(child!=detail)child.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
         };
-        surface.Selected+=value=>detail.Text=value;
+        surface.Selected+=value=>{detail.Text=value;sidebar.Visibility=Visibility.Visible;};
         surface.SetEvents(timeline);
         time.ValueChanged+=(_,_)=>{clock.Text=Format(time.Value);surface.Time=time.Value;surface.InvalidateVisual();};
         clock.Text="00:00";
+        time.PreviewMouseLeftButtonDown+=(_,_)=>Pause();
         play.Click+=(_,_)=>{if(timer.IsEnabled)Pause();else{if(time.Value>=time.Maximum)time.Value=0;elapsed.Restart();timer.Start();play.Content="❚❚ Pause";}};
         timer.Tick+=(_,_)=>{double dt=elapsed.Elapsed.TotalSeconds;elapsed.Restart();time.Value=Math.Min(time.Maximum,time.Value+dt*Rates[Math.Clamp(speed.SelectedIndex,0,Rates.Length-1)]);if(time.Value>=time.Maximum)Pause();};
         Closed+=(_,_)=>{closed=true;lifetime.Cancel();Pause();};
@@ -251,8 +255,10 @@ internal sealed class ReplayMapWindow : Window
         internal event Action<string>? Selected;
         private readonly List<(Point Center,double Radius,string Text,int Player,object Key)> hits=new();
         private object? selectedKey;
+        internal bool HasSelection=>selectedKey!=null;
         internal IReadOnlyList<string> MarkerDetails=>hits.Select(h=>h.Text).ToArray();
         internal int SelectedPlayer=-1;
+        private double markerScale=1;
         private readonly Dictionary<Building,List<ReviewEvent>> events=new();
         private bool buildingEventsAvailable;
         private sealed record Building(string Name,int Team,string Kind,string Tier,ReplayMapReader.Position Position);
@@ -268,7 +274,7 @@ internal sealed class ReplayMapWindow : Window
             new("Nexus turret",200,"turret","NEXUS_TURRET",new(13052,12612)),new("Nexus turret",200,"turret","NEXUS_TURRET",new(12611,13084)),
             new("Top inhibitor",200,"inhibitor","",new(11275,13657)),new("Mid inhibitor",200,"inhibitor","",new(11594,11670)),new("Bot inhibitor",200,"inhibitor","",new(13599,11320)),new("Nexus",200,"nexus","",new(13243,13235))
         };
-        internal MapSurface(){ClipToBounds=true;Focusable=true;MouseLeftButtonDown+=(_,e)=>{var p=e.GetPosition(this);var hit=hits.LastOrDefault(h=>(h.Center-p).Length<=h.Radius+4);if(hit.Text!=null){SelectedPlayer=hit.Player;selectedKey=hit.Key;Selected?.Invoke(hit.Text);InvalidateVisual();}};}
+        internal MapSurface(){ClipToBounds=true;Focusable=true;MouseLeftButtonDown+=(_,e)=>{var p=e.GetPosition(this);var hit=hits.LastOrDefault(h=>(h.Center-p).Length<=h.Radius*markerScale+4);if(hit.Text!=null){SelectedPlayer=hit.Player;selectedKey=hit.Key;Selected?.Invoke(hit.Text);InvalidateVisual();}};}
         internal void SetEvents(PerformanceTimeline? timeline)
         {
             events.Clear();buildingEventsAvailable=false;
@@ -291,6 +297,7 @@ internal sealed class ReplayMapWindow : Window
         {
             base.OnRender(dc);hits.Clear();double size=Math.Min(ActualWidth,ActualHeight);if(size<20)return;
             var rect=new Rect((ActualWidth-size)/2,(ActualHeight-size)/2,size,size);
+            markerScale=Math.Clamp(size/480,.65,1.3);
             dc.DrawRoundedRectangle(Dark,new Pen(Brushes.DimGray,1),rect,9,9);
             dc.PushClip(new RectangleGeometry(rect,9,9));
             if(MapImage!=null)dc.DrawImage(MapImage,rect);
@@ -337,11 +344,11 @@ internal sealed class ReplayMapWindow : Window
                 var owner=d.Players[w.Owner];
                 if(Team!=0&&Team!=owner.Team||PlayerFilter>=0&&PlayerFilter!=w.Owner||WardType.Length>0&&WardType!=w.Type)continue;
                 if(WardMode!=2&&w.Start>Time||WardMode==0&&w.End.HasValue&&w.End.Value<=Time)continue;
-                var q=WardMode==0?w.Snapshots.LastOrDefault(s=>s.Time<=Time)?.Point??w.Point:w.Point;var p=XY(q);
+                var q=WardMode==0?w.Snapshots.LastOrDefault(s=>s.Time>=w.Start&&s.Time<=Time)?.Point??w.Point:w.Point;var p=XY(q);
                 Brush color=w.Type switch{"Control ward"=>Brushes.HotPink,"Support ward"=>Brushes.MediumSeaGreen,"Trinket ward"=>Brushes.Gold,_=>Brushes.LightGray};
                 dc.PushOpacity(w.Start>Time||w.End<=Time ? .4 : !w.End.HasValue ? .65 : 1);
                 Icon(dc,p,7,owner.Team==100?Blue:Red,null,"",!w.End.HasValue);
-                dc.DrawEllipse(color,null,p,3.8,2.4);dc.DrawEllipse(Dark,null,p,1.3,1.3);dc.Pop();
+                dc.DrawEllipse(color,null,p,3.8*markerScale,2.4*markerScale);dc.DrawEllipse(Dark,null,p,1.3*markerScale,1.3*markerScale);dc.Pop();
                 hits.Add((p,8,w.Type+" · "+owner.Champion+"\nPlaced "+Format(w.Start)+"\n"+(w.End.HasValue?"Ended "+Format(w.End.Value):"End not recorded")+(w.End.HasValue?"\nLifetime "+Format(w.End.Value-w.Start):"\nLifetime unknown"),-1,w));
             }
             if(ShowPlayers)
@@ -371,7 +378,7 @@ internal sealed class ReplayMapWindow : Window
                             prev=next;
                         }
                     }
-                    var p=XY(q);if(attached){p.Offset(15,-13);}
+                    var p=XY(q);if(attached){p.Offset(15*markerScale,-13*markerScale);}
                     var color=player.Team==100?Blue:Red;dc.PushOpacity(uncertain?.55:1);
                     Icon(dc,p,attached?10:SelectedPlayer==i?15:13,color,Images.GetValueOrDefault(player.Champion),player.Champion.Length>2?player.Champion[..2]:player.Champion,uncertain);
                     dc.Pop();hits.Add((p,14,player.Champion+"\n"+(player.Team==100?"Blue team":"Red team")+(attached?"\nAttached to "+d.Players[link!.Host].Champion:"")+(uncertain?"\nLast known / projected position":state.Value.Evidence==ReplayEvidence.Recorded?"\nRecorded position":"\nInterpolated between observations"),i,player));
@@ -388,6 +395,7 @@ internal sealed class ReplayMapWindow : Window
         private static string CampKey(string name)=>name.EndsWith("Blue Buff")?"Blue Buff":name.EndsWith("Red Buff")?"Red Buff":name.Split(' ').Last();
         private void Icon(DrawingContext dc,Point p,double r,Brush border,ImageSource? image,string glyph,bool dashed)
         {
+            r*=markerScale;
             dc.DrawEllipse(Dark,null,p,r+1,r+1);
             if(image!=null){dc.PushClip(new EllipseGeometry(p,r-1,r-1));dc.DrawImage(image,new Rect(p.X-r+1,p.Y-r+1,2*r-2,2*r-2));dc.Pop();}
             else if(glyph.Length>0)Label(dc,glyph,p,r*.95,Brushes.White);

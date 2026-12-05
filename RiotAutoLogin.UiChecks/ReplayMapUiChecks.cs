@@ -67,7 +67,7 @@ internal static class ReplayMapUiChecks
                 VisualTreeHelper.SetRootDpi(probe,new DpiScale(scale,scale));
                 probe.Measure(new Size(500,500));probe.Arrange(new Rect(0,0,500,500));probe.UpdateLayout();
                 var bitmap=new RenderTargetBitmap((int)(500*scale),(int)(500*scale),96*scale,96*scale,PixelFormats.Pbgra32);bitmap.Render(probe);
-                Check(probe.ActualWidth==probe.ActualHeight&&bitmap.PixelWidth==(int)(500*scale),"DPI scaling must preserve the square map.");
+                Check(probe.ActualWidth==probe.ActualHeight&&Math.Abs(VisualTreeHelper.GetDpi(probe).DpiScaleX-scale)<.001&&probe.MarkerDetails.Count>=50,"DPI scaling must propagate to the actual rendered square map and its markers.");
                 if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")
                 {
                     var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));

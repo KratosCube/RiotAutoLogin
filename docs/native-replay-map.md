@@ -4,14 +4,14 @@
 
 Open Analytics → Matches → selected match → Open replay map. The viewer tries Documents/League of Legends/Replays, or select a local ROFL manually. No Python or client execution is required. Only the ROFL2 build 16.23.841.8428 / fingerprint 8bbfcd5af2bc92db is supported. Never apply this packet profile to another build. File size, chunk sizes, decoded size and packet counts are bounded; signatures are not cryptographically verified. Roster and duration must match the selected match. No replay or match-specific report is distributed.
 
-The native decoder ports the experimental V10/V11 waypoint groups (96), keyframes and positions (1012), ward placement / end candidates, camp respawn markers and Yuumi attachment correlations. Two offline research matches supported the profile, but the C# port still needs Windows CI and comparison with the same local files. Interpolation is not a continuous simulation. Death/recall, exact missing camp lifecycles, vision geometry and new patch profiles are not implemented. Unknown positions/states are marked. Camp names are matched to older static map anchors, not assumed active outside observed intervals. Champion portrait loading uses the existing Data Dragon cache; map and objective images use public CommunityDragon CDN with visible fallback if unavailable. The map uses documented historical bounds; alignment and CDN file availability require visual testing. Static building positions are based on the 16.18 map asset extraction from https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/rift-layout-source.json . Building kills and plates are mapped from saved Riot API positions, or import the original Match V5 timeline JSON if older cached timelines lack these fields. No API key is needed for local parsing. Nexus destruction and inhibitor respawn remain uncertain. No match-derived building identity heuristic is applied to other games.
+The native decoder ports the experimental V10/V11 waypoint groups (96), keyframes and positions (1012), ward placement / end candidates, camp respawn markers and Yuumi attachment correlations. Two offline research matches supported the profile, and the C# port now has synthetic decoder and native Windows UI coverage; comparison with the same local files is still required. Interpolation is not a continuous simulation. Death/recall, exact missing camp lifecycles, vision geometry and new patch profiles are not implemented. Unknown positions/states are marked. Camp names are matched to older static map anchors, not assumed active outside observed intervals. Champion portrait loading uses the existing Data Dragon cache; map and objective images use public CommunityDragon CDN with visible fallback if unavailable. The map uses documented historical bounds; exact landmark alignment still requires comparison with the original local replays. CI checks the pinned CDN assets and native screenshots. Static building positions are based on the 16.18 map asset extraction from https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/rift-layout-source.json . Building kills and plates are mapped from saved Riot API positions, or import the original Match V5 timeline JSON if older cached timelines lack these fields. No API key is needed for local parsing. Nexus destruction and inhibitor respawn remain uncertain. No match-derived building identity heuristic is applied to other games.
 
 Research format reference: https://github.com/Toastaspiring/ROFL-X/blob/88954be66da506f188fbd134944fdfd8334ad846/src/rofl/block.rs and https://github.com/Toastaspiring/ROFL-X/blob/main/src/packet/handlers/waypoints.rs (movement layout). Implementation is independent. The build-specific numerical profile is included; private replay samples, names of accounts and report exports are not included.
 
 ## Native integration hardening (December 2026)
 
 - The viewer uses the native Analytics theme, square aspect-preserving rendering,
-  a compact layout with details below the map, playback from 0.5× to 20×, ±30s,
+  a compact layout with details below the map after selection, playback from 0.5× to 20×, ±30s,
   independent champion/ward/camp/objective/building layers and player/team filters.
   Selection details follow the time cursor. Ward history includes recorded lifetime.
 - Opening keyframes are shown at their recorded time. The viewer never backfills
@@ -25,9 +25,15 @@ Research format reference: https://github.com/Toastaspiring/ROFL-X/blob/88954be6
 - Correct CommunityDragon buff portrait names are `bluesentinel_circle.png` and
   `brambleback_circle.png`. Terrain and monster assets are pinned to 16.23 and reuse
   the existing image cache, with at most four concurrent replay-asset downloads.
-  The map is a real game texture, not a diagram or old Data Dragon fallback. A
+  The terrain texture comes from `game/levels/map11/info/2dlevelminimap.png` in
+  the 16.23 client assets; the earlier `2dlevelminimap_base_baron1.png` layout-style
+  texture is not used as the terrain background. There is no old Data Dragon fallback. A
   missing texture is identified visibly. Historical projection bounds remain a
   profile calibration, not proof of pixel-perfect alignment for every landmark.
+  Markers scale with the map in compact windows. The header shares one row with
+  file controls; compact windows reserve the detail card for a selected object.
+  Clicking the timeline pauses playback for inspection. Custom map images are
+  decoded off the UI thread, bounded to 2048 pixels and must be square.
 - Replay discovery accepts hyphens/underscores and case variants in the standard
   Documents/League of Legends/Replays directory, on EUNE and other platforms too.
   Custom replay folders use the native file chooser. It does not recursively scan

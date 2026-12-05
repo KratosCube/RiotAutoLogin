@@ -10,17 +10,17 @@ internal static class ReplayMapAssets
 {
     // Pin terrain and monster portraits to the supported replay profile. These
     // are cosmetic asset requests, without a match ID or Riot API key.
-    private const string Root="https://raw.communitydragon.org/16.23/game/assets/";
+    private const string Root="https://raw.communitydragon.org/16.23/game/";
     internal static readonly IReadOnlyDictionary<string,string> Paths=new Dictionary<string,string>
     {
-        ["Map"]="maps/info/map11/2dlevelminimap_base_baron1.png",
-        ["Blue Buff"]="characters/sru_blue/hud/bluesentinel_circle.png",
-        ["Red Buff"]="characters/sru_red/hud/brambleback_circle.png",
-        ["Gromp"]="characters/sru_gromp/hud/gromp_circle.png",
-        ["Wolves"]="characters/sru_murkwolf/hud/greatermurkwolf_circle.png",
-        ["Raptors"]="characters/sru_razorbeak/hud/razorbeak_circle.png",
-        ["Krugs"]="characters/sru_krug/hud/ancientkrug_circle.png",
-        ["Dragon"]="characters/sru_dragon/hud/dragon_circle.png"
+        ["Map"]="levels/map11/info/2dlevelminimap.png",
+        ["Blue Buff"]="assets/characters/sru_blue/hud/bluesentinel_circle.png",
+        ["Red Buff"]="assets/characters/sru_red/hud/brambleback_circle.png",
+        ["Gromp"]="assets/characters/sru_gromp/hud/gromp_circle.png",
+        ["Wolves"]="assets/characters/sru_murkwolf/hud/greatermurkwolf_circle.png",
+        ["Raptors"]="assets/characters/sru_razorbeak/hud/razorbeak_circle.png",
+        ["Krugs"]="assets/characters/sru_krug/hud/ancientkrug_circle.png",
+        ["Dragon"]="assets/characters/sru_dragon/hud/dragon_circle.png"
     };
     private static readonly SemaphoreSlim Downloads=new(4);
     internal static async Task<ImageSource?> GetAsync(string name,CancellationToken token)
