@@ -101,7 +101,7 @@ internal sealed class ReplayEventTimeline : FrameworkElement
             foreach(var group in entries.Where(e=>e.Track==track&&e.Time<=Duration).GroupBy(e=>Math.Min(bins-1,(int)(e.Time/Duration*bins))))
             {
                 var all=group.OrderBy(e=>e.Time).ToArray();var representative=all.OrderByDescending(e=>e.Priority).First();
-                double x=all.Length==1?PlotBounds.Left+representative.Time/Duration*PlotBounds.Width:PlotBounds.Left+(group.Key+.5)/bins*PlotBounds.Width;
+                double x=PlotBounds.Left+(group.Key+.5)/bins*PlotBounds.Width;
                 var color=track==ReplayEventTrack.YourDeaths?Gold:representative.Team==100?Blue:representative.Team==200?Red:muted;
                 dc.DrawEllipse((Brush)FindResource("MainBackgroundBrush"),new Pen(color,track==ReplayEventTrack.YourDeaths?2:1),new(x,y),8,8);
                 if(track is ReplayEventTrack.Monsters or ReplayEventTrack.Buildings)

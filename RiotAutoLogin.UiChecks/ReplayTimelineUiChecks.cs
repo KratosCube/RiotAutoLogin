@@ -26,6 +26,8 @@ internal static class ReplayTimelineUiChecks
             {
                 host.Width=width;host.UpdateLayout();Render(view);
                 Check(view.DisplayedEventCount==data.Plays.Count,"Every death/objective remains in a rendered cluster at wide and compact sizes.");
+                var bounds=view.HitBounds;
+                for(int i=0;i<bounds.Length;i++)for(int j=i+1;j<bounds.Length;j++)Check(!bounds[i].IntersectsWith(bounds[j]),"Adjacent event groups must have disjoint hit targets so every group is reachable.");
                 int builds=view.SceneBuildCount;view.CursorSeconds=700;Render(view);view.CursorSeconds=100;Render(view);
                 Check(view.SceneBuildCount==builds,"Playback/rewind must reuse the static event scene.");
                 var cluster=view.HitBounds.First();double chosen=-1;view.TimeSelected+=t=>chosen=t;

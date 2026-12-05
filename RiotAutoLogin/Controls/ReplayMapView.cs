@@ -125,7 +125,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     internal event Action<double>? CursorChanged;
     internal event Action<PerformanceMatch,PerformanceTimeline>? EventsLoaded;
     private readonly ReplaySavedGame[] savedGames;
-    private readonly TextBlock subtitle=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock subtitle=new(){TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
     private readonly System.Windows.Controls.MenuItem importTimeline=new(){Header="Import timeline JSON (advanced)",IsEnabled=false};
     private readonly string? cacheDirectory;
     private readonly string? discoveryFolder;
@@ -177,7 +177,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(actions,Dock.Right);heading.Children.Add(actions);
         if(embedded)Add(actions,Button("← Match history",()=>{BackRequested?.Invoke();return Task.CompletedTask;}));
         heading.Children.Add(new TextBlock{Text="Replay map",FontSize=18,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center});
-        subtitle.Text=match==null?"Open a local Summoner’s Rift replay":match.QueueLabel+" · "+match.DurationLabel;subtitle.Foreground=muted;subtitle.Margin=new Thickness(0,4,0,0);header.Children.Add(subtitle);
+        subtitle.Text=match==null?"Open a local Summoner’s Rift replay":Summary(match,match.Seconds);subtitle.Foreground=muted;subtitle.Margin=new Thickness(0,4,0,0);header.Children.Add(subtitle);
         Add(actions,cancelLoad);cancelLoad.Click+=(_,_)=>activeLoad?.Cancel();
         Add(actions,open);open.Click+=async (_,_)=>await ChooseReplay();
         Add(actions,refreshEvents);refreshEvents.Click+=async (_,_)=>
@@ -244,7 +244,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         void Layout()
         {
             bool compact=ActualWidth<900;bool visible=sidebar.Visibility==Visibility.Visible;
-            subtitle.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            subtitle.Visibility=compact&&boundMatch==null?Visibility.Collapsed:Visibility.Visible;
             layout.ColumnDefinitions[1].Width=new GridLength(!compact&&visible?235:0);
             Grid.SetRow(sidebar,0);Grid.SetColumn(sidebar,compact?0:1);
             sidebar.Width=compact?235:double.NaN;sidebar.HorizontalAlignment=compact?HorizontalAlignment.Right:HorizontalAlignment.Stretch;sidebar.VerticalAlignment=compact?VerticalAlignment.Top:VerticalAlignment.Stretch;
@@ -294,6 +294,11 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
     internal MapSurface Surface=>surface;
     internal Slider TimeSlider=>time;
     public void Dispose(){if(closed)return;closed=true;sourceWork?.Cancel();activeLoad?.Cancel();lifetime.Cancel();Pause();surface.FinishStroke();sourceWork?.Dispose();lifetime.Dispose();}
+    private static string Summary(PerformanceMatch context,double seconds)
+    {
+        string? champion=context.Players.FirstOrDefault(p=>p.Id==context.OwnId)?.Champion;
+        return (champion==null?"":champion+" · ")+context.QueueLabel+" · "+Format(seconds)+(context.Started>0?" · "+DateTimeOffset.FromUnixTimeSeconds(context.Started).LocalDateTime.ToString("g"):"");
+    }
     private static string Format(double t)=>$"{(int)t/60:00}:{(int)t%60:00}";
     private void Pause(){timer.Stop();elapsed.Stop();play.Content="▶ Play";}
     private void Add(Panel p,Control c){c.Margin=new Thickness(0,0,8,4);p.Children.Add(c);}
@@ -356,7 +361,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
             importTimeline.IsEnabled=linked!=null;
             importTimeline.ToolTip=importTimeline.IsEnabled?"Import events for this matched game":"Requires matching saved Analytics player data; local replay playback works independently.";
 
-            subtitle.Text=(linked==null?"Local replay":linked.Match.QueueLabel)+" · "+Format(loaded.Duration)+" · League "+match.Patch;
+            subtitle.Text=(linked==null?"Local replay · "+Format(loaded.Duration):Summary(linked.Match,loaded.Duration))+" · League "+match.Patch;
             data=loaded;surface.Data=loaded;surface.SetEvents(timeline,match);time.Maximum=loaded.Duration;time.Value=0;time.IsEnabled=play.IsEnabled=true;
             RefreshEventTimeline();player.ItemsSource=new[]{"All players"}.Concat(loaded.Players.Select(p=>p.Champion)).ToArray();player.SelectedIndex=0;
             status.Text=(linked==null?"Local replay · Summoner’s Rift view":"Saved match linked")+" · "+loaded.Wards.Count+" wards · "+loaded.Camps.Select(c=>c.Name).Distinct().Count()+" observed camps. "+loaded.Notice;
@@ -404,7 +409,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
             {
                 match=game.Match;timeline=game.Timeline;importTimeline.IsEnabled=true;surface.SetEvents(timeline,match);RefreshEventTimeline();surface.InvalidateVisual();
                 if(timeline!=null)EventsLoaded?.Invoke(game.Match,timeline);
-                if(data!=null)subtitle.Text=match.QueueLabel+" · "+Format(data.Duration)+" · League "+match.Patch;
+                if(data!=null)subtitle.Text=Summary(perspective??match,data.Duration)+" · League "+match.Patch;
             }
             eventStatus.Text=result.Game!=null&&ReplayMapSource.FindSaved(source,new[]{result.Game})==null?"Riot data does not match this replay and was not attached.":result.Message;
         }
