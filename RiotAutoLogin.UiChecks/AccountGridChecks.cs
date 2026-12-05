@@ -24,12 +24,16 @@ internal static class AccountGridChecks
         var previousMinimum = new Size(window.MinWidth, window.MinHeight);
         var artworkLoader = AccountCardArtwork.LoadArtwork;
         int imageRequests = 0;
+        var requests = new List<AccountArtworkRequest>();
+        var pictures = new Dictionary<(string Champion, int Size), ImageSource?>();
         AccountCardArtwork.LoadArtwork = request =>
         {
             imageRequests++;
+            requests.Add(request);
             string champion = request.Identity.Contains("ASHEN", StringComparison.Ordinal) ? "Ahri" : request.Identity.Contains("NIGHT", StringComparison.Ordinal) ? "Lux" : "Yasuo";
             string path = Path.GetFullPath(Path.Combine("build", "account-art", champion + ".jpg"));
-            ImageSource? source = File.Exists(path) ? AccountArtworkAssets.ReadAvatar(path) : null;
+            if (!pictures.TryGetValue((champion, request.PixelSize), out var source))
+                pictures[(champion, request.PixelSize)] = source = File.Exists(path) ? AccountArtworkAssets.ReadAvatar(path, request.PixelSize) : null;
             return Task.FromResult(new AccountArtwork(source, champion, "Preview fixture · synthetic account history"));
         };
         string[] names = ["Ashen Fox", "Night Orchard", "North Star", "Pocket Support", "Juniper", "River Ward", "Weekend Crew", "A longer summoner name"];
@@ -61,6 +65,8 @@ internal static class AccountGridChecks
                 window.UpdateLayout();
                 for (int i = 0; i < eight.Count; i++)
                     CheckVisibleCard(i);
+                if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+                    for (int i = 0; i < eight.Count; i++) AwaitArtwork(i);
             }
 
             if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
@@ -87,7 +93,7 @@ internal static class AccountGridChecks
             }
 
             var twoRowHeight = Element<Border>(0, "AccountCard").ActualHeight;
-            if (imageRequests != 0) throw new Exception("Dense account grids must not request decorative splash images.");
+            if (requests.Any(r => r.PixelSize != 512)) throw new Exception("Compact cards must use smaller artwork decodes.");
             window.MinWidth = 960;window.MinHeight = 640;
             foreach (int count in new[] { 1, 2, 3 })
             {
@@ -123,6 +129,33 @@ internal static class AccountGridChecks
             }
             window.MinWidth = previousMinimum.Width;window.MinHeight = previousMinimum.Height;
             window.Width = previousMinimum.Width;window.Height = previousMinimum.Height;
+
+            // The target large-account collection: useful art without eagerly
+            // reading histories/decoding images below the scroll viewport.
+            window.MinWidth = 960;window.MinHeight = 640;window.Width = 960;window.Height = 640;
+            var fifteen = accounts.Take(15).ToList();list.SetCurrentValue(ItemsControl.ItemsSourceProperty, fifteen);
+            viewer.ScrollToTop();window.UpdateLayout();window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            string lastIdentity = AnnualCsStore.Identity(fifteen[^1]);
+            if (requests.Any(r => r.Identity == lastIdentity) || Element<AccountCardArtwork>(14, "AccountArt").ArtworkImage != null)
+                throw new Exception("Off-screen compact cards must not load artwork before entering the viewport.");
+            Capture(window, "account-chooser-15-960-preview.png");
+            viewer.ScrollToBottom();window.UpdateLayout();
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") AwaitArtwork(14);
+            CheckVisibleCard(14);
+            viewer.ScrollToTop();window.UpdateLayout();window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            if (Element<AccountCardArtwork>(14, "AccountArt").ArtworkImage != null)
+                throw new Exception("A compact card must release its displayed bitmap outside the viewport.");
+            window.Width = 1500;window.Height = 1000;viewer.ScrollToTop();window.UpdateLayout();
+            var panel = Children(list).OfType<AccountChooserPanel>().Single();
+            if (panel.Columns != 5) throw new Exception("Fifteen accounts must form balanced five-column rows in a wide window.");
+            for (int i = 0; i < fifteen.Count; i++)
+            {
+                CheckVisibleCard(i);
+                if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") AwaitArtwork(i);
+            }
+            Capture(window, "account-chooser-15-1500-preview.png");
+            window.Width = previousMinimum.Width;window.Height = previousMinimum.Height;
+            window.MinWidth = previousMinimum.Width;window.MinHeight = previousMinimum.Height;
 
             list.SetCurrentValue(ItemsControl.ItemsSourceProperty, accounts);
             window.UpdateLayout();
@@ -174,6 +207,14 @@ internal static class AccountGridChecks
         }
         Rect Bounds(FrameworkElement element) => element.TransformToAncestor(window).TransformBounds(new Rect(element.RenderSize));
 
+        void AwaitArtwork(int index)
+        {
+            var art = Element<AccountCardArtwork>(index, "AccountArt");var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (art.ArtworkImage == null && clock.Elapsed.TotalSeconds < 5)
+            { window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);Thread.Sleep(1); }
+            if (art.ArtworkImage == null) throw new Exception($"Visible account {index} must display its artwork.");
+        }
+
         void CheckVisibleCard(int index)
         {
             Rect card = Bounds(Element<Border>(index, "AccountCard"));
@@ -193,6 +234,12 @@ internal static class AccountGridChecks
                 !bitmap.UriSource.AbsolutePath.EndsWith($"/{tier.ToLowerInvariant()}.png", StringComparison.Ordinal))
                 throw new Exception($"Missing or incorrect {tier} emblem.");
         }
+    }
+
+    private static IEnumerable<DependencyObject> Children(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        { var child = VisualTreeHelper.GetChild(root, i);yield return child;foreach (var next in Children(child)) yield return next; }
     }
 
     public static void CheckOpponentRank(ContentPresenter presenter, string expected)

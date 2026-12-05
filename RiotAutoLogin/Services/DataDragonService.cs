@@ -14,7 +14,7 @@ using RiotAutoLogin.Models;
 
 namespace RiotAutoLogin.Services
 {
-    public static class DataDragonService
+    public static partial class DataDragonService
     {
         private static readonly HttpClient _httpClient = new();
         private static readonly ConcurrentDictionary<string, BitmapImage> _imageCache = new();
@@ -422,7 +422,7 @@ namespace RiotAutoLogin.Services
                 : "Summoner" + spellName.Replace(" ", "");
         }
 
-        private static string GetCacheFileName(string url)
+        internal static string GetCacheFileName(string url)
         {
             var fileName = Convert.ToBase64String(Encoding.UTF8.GetBytes(url))
                 .Replace('/', '_').Replace('+', '-');
