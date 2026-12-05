@@ -172,7 +172,7 @@ public partial class PerformanceView : System.Windows.Controls.UserControl
     {
         bool detail = Workspace.SelectedItem == ReviewTab && _reviewOpen;
         var visibility = Workspace.SelectedItem == PicksTab || Workspace.SelectedItem == ReplaysTab || detail ? Visibility.Collapsed : Visibility.Visible;
-        PatchFilter.Visibility = PeriodFilter.Visibility = detail ? Visibility.Collapsed : Visibility.Visible;
+        PatchFilter.Visibility = PeriodFilter.Visibility = detail || Workspace.SelectedItem == ReplaysTab ? Visibility.Collapsed : Visibility.Visible;
         QueueFilter.Visibility = RoleFilter.Visibility = ChampionFilter.Visibility = visibility;
     }
     private async void Sync_Click(object sender, RoutedEventArgs e) => await RunAsync(false, false);

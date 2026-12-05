@@ -39,7 +39,7 @@ internal sealed class ReplayLibraryControl : UserControl
     }
     internal ReplayLibraryControl(Func<ReplaySavedGame[]> saved,ReplayAutoDownload? downloader=null,string? settingsPath=null)
     {
-        Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/RiotAutoLogin;component/Controls/ReplayMapStyles.xaml",UriKind.Relative)});
+        Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/RiotAutoLogin;component/Controls/ReplayLibraryStyles.xaml",UriKind.Relative)});
         this.saved=saved;this.downloader=downloader;this.settingsPath=settingsPath;settings=ReplayLibrarySettings.Load(settingsPath);
         var root=new DockPanel{LastChildFill=true};Content=root;
         var head=new StackPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
@@ -57,8 +57,15 @@ internal sealed class ReplayLibraryControl : UserControl
         watch.Checked+=(_,_)=>SetWatch(true);watch.Unchecked+=(_,_)=>SetWatch(false);
         download.Checked+=(_,_)=>{settings.AutoDownload=true;Save();_=CheckDownloadAsync();};download.Unchecked+=(_,_)=>{settings.AutoDownload=false;Save();downloadState.Text="";};
         path.Margin=new Thickness(0,6,0,4);head.Children.Add(path);head.Children.Add(state);head.Children.Add(downloadState);
-        foreach(var c in new[]{("Replay","File",180d),("Length","Duration",65d),("Association / status","State",210d),("Champions","Champions",360d)})
-            files.Columns.Add(new DataGridTextColumn{Header=c.Item1,Binding=new Binding(c.Item2),Width=c.Item3});
+        foreach(var c in new[]{("Replay","File",180d),("Length","Duration",65d),("Association / status","State",250d),("Champions","Champions",300d)})
+        {
+            var cell=new Style(typeof(TextBlock));
+            cell.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));
+            cell.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.NoWrap));
+            cell.Setters.Add(new Setter(ToolTipProperty,new Binding(c.Item2)));
+            files.Columns.Add(new DataGridTextColumn{Header=c.Item1,Binding=new Binding(c.Item2),ElementStyle=cell,
+                Width=c.Item2=="Champions"?new DataGridLength(1,DataGridLengthUnitType.Star):new DataGridLength(c.Item3),MinWidth=c.Item2=="Champions"?220:0});
+        }
         files.MouseDoubleClick+=(_,_)=>OpenSelected();files.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){OpenSelected();e.Handled=true;}};root.Children.Add(files);
         debounce.Tick+=async (_,_)=>{debounce.Stop();await RefreshAsync();};
         timer.Tick+=async (_,_)=>
