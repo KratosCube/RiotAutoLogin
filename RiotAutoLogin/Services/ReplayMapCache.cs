@@ -95,6 +95,10 @@ internal static class ReplayMapCache
                 ReplayMapReader.IsStaticStructureAddress(site.Entity) &&
                 site.Kind is ReplayStructureKind.OuterTurret or ReplayStructureKind.InnerTurret or
                     ReplayStructureKind.BaseTurret or ReplayStructureKind.NexusTurret or ReplayStructureKind.FountainTurret)) &&
+        d.TurretPlating is { Count: <= 108 } && d.TurretPlating.All(plate =>
+            ReplayMapReader.IsStaticStructureAddress(plate.Entity) && plate.Team is 100 or 200 &&
+            double.IsFinite(plate.Time) && plate.Time >= 0 && plate.Time <= d.Duration &&
+            plate.DestroyedPlates is >= 0 and <= 5 && (plate.DestroyedPlates > 0 || plate.Time == 0)) &&
         d.StructureDestructions != null && d.StructureDestructions.All(e =>
             ReplayMapReader.IsStaticStructureAddress(e.Entity) && Enum.IsDefined(e.Kind) &&
             e.Team is 100 or 200 && double.IsFinite(e.Time) && e.Time >= 0 && e.Time <= d.Duration) &&

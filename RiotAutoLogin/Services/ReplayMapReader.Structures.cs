@@ -31,7 +31,8 @@ internal static partial class ReplayMapReader
     private static bool IsStructurePacket(int kind, int packet, int size, uint entity, double time)
     {
         if (IsStaticStructureAddress(entity))
-            return kind == 2 ? packet is 66 or 944 or 947 or 1012 : packet is 47 or 172 or 557 or 947;
+            return kind == 2 ? packet is 66 or 944 or 947 or 1012 :
+                packet is 47 or 172 or 557 or 947 || size == 17 && packet is 410 or 1182;
         return kind == 2 && time == 0 && IsStructureGeometryAddress(entity) &&
             (packet == 187 && size == 68 || packet == 944 && size == 12);
     }
@@ -43,6 +44,50 @@ internal static partial class ReplayMapReader
         TurretCompanion = 8, BuildingCompanion = 16, InhibitorDown = 32
     }
 
+    // 17-byte companion packets share these signatures. Index is the
+    // cumulative number of lost plates, and each signature is a wire variant.
+    private static readonly byte[][][] PlateSignatures =
+    {
+        new[]
+        {
+            Convert.FromHexString("5dec5a982c141c38383a1630521430202a"),
+            Convert.FromHexString("5ca5775a758d475aeb2e47d0a675515245"),
+            Convert.FromHexString("5f87b34d881531f1f1a1e48ffd158f439c")
+        },
+        new[]
+        {
+            Convert.FromHexString("5dec5a9a2c141c38383a1630521430202a"),
+            Convert.FromHexString("5ca53c5a758d475aeb2e47d0a675515245"),
+            Convert.FromHexString("5f87b358881531f1f1a1e48ffd158f439c")
+        },
+        new[]
+        {
+            Convert.FromHexString("5dec5a942c141c38383a1630521430202a"),
+            Convert.FromHexString("5ca5bb5a758d475aeb2e47d0a675515245"),
+            Convert.FromHexString("5f87b31d881531f1f1a1e48ffd158f439c")
+        },
+        new[]
+        {
+            Convert.FromHexString("5dec5a962c141c38383a1630521430202a"),
+            Convert.FromHexString("5ca5e85a758d475aeb2e47d0a675515245"),
+            Convert.FromHexString("5f87b3d7881531f1f1a1e48ffd158f439c")
+        },
+        new[]
+        {
+            Convert.FromHexString("5dec5a902c141c38383a1630521430202a"),
+            Convert.FromHexString("5ca5e55a758d475aeb2e47d0a675515245"),
+            Convert.FromHexString("5f87b3c6881531f1f1a1e48ffd158f439c")
+        },
+        new[]
+        {
+            Convert.FromHexString("5dec243a5a382c001c2c3816161a7a1438"),
+            Convert.FromHexString("5ca58d754f52a6f35a75c6a675515245e3"),
+            Convert.FromHexString("5f87dda1b3f1885b3188f1e4e4c85415f1")
+        },
+    };
+
+    private readonly record struct PlateFrame(int Update1182, int Update410);
+
     private sealed class StructureTrace
     {
         private readonly Dictionary<uint, ReplayStructureKind> initialTurrets = new();
@@ -52,12 +97,19 @@ internal static partial class ReplayMapReader
         private readonly HashSet<uint> initialInhibitors = new();
         private readonly Dictionary<uint, (double Time, int Team)> initialView = new();
         private readonly Dictionary<(uint Entity, Clock At), StructureSignal> frames = new();
+        private readonly Dictionary<(uint Entity, Clock At), PlateFrame> plateFrames = new();
 
         internal void Read(int kind, int packet, uint entity, Clock at, ReadOnlySpan<byte> payload)
         {
             if (kind == 2)
             {
                 ReadSnapshot(packet, entity, at.Time, payload);
+                return;
+            }
+
+            if (packet is 410 or 1182)
+            {
+                ReadPlateSignal(packet, entity, at, payload);
                 return;
             }
 
@@ -72,6 +124,23 @@ internal static partial class ReplayMapReader
             if (signal == StructureSignal.None) return;
             var key = (entity, at);
             frames[key] = frames.GetValueOrDefault(key) | signal;
+        }
+
+        private void ReadPlateSignal(int packet, uint entity, Clock at, ReadOnlySpan<byte> payload)
+        {
+            for (int ordinal = 0; ordinal < PlateSignatures.Length; ordinal++)
+            {
+                foreach (var signature in PlateSignatures[ordinal])
+                {
+                    if (!payload.SequenceEqual(signature)) continue;
+                    var key = (entity, at);
+                    var frame = plateFrames.GetValueOrDefault(key);
+                    int bit = 1 << ordinal;
+                    plateFrames[key] = packet == 1182 ? frame with { Update1182 = frame.Update1182 | bit } :
+                        frame with { Update410 = frame.Update410 | bit };
+                    return;
+                }
+            }
         }
 
         private void ReadSnapshot(int packet, uint entity, double time, ReadOnlySpan<byte> payload)
@@ -196,6 +265,8 @@ internal static partial class ReplayMapReader
                     result.StructureSites.Add(new(entity, ReplayStructureKind.Nexus, group.Key, point));
             }
 
+            AddTurretPlating(result);
+
             var emitted = new HashSet<(uint Entity, double Time)>();
             foreach (var ((entity, at), signal) in frames.OrderBy(f => f.Key.At.Time))
             {
@@ -203,6 +274,28 @@ internal static partial class ReplayMapReader
                     !initialView.TryGetValue(entity, out var view) || view.Team == 0 ||
                     !emitted.Add((entity, at.Time))) continue;
                 result.StructureDestructions.Add(new(entity, kind, view.Team, at.Time));
+            }
+        }
+
+        private void AddTurretPlating(Match result)
+        {
+            var highest = new Dictionary<uint, int>();
+            foreach (var ((entity, at), plateFrame) in plateFrames.OrderBy(f => f.Key.At.Time))
+            {
+                if (plateFrame.Update1182 != plateFrame.Update410 ||
+                    !initialTurrets.TryGetValue(entity, out var kind) ||
+                    kind is not (ReplayStructureKind.OuterTurret or ReplayStructureKind.InnerTurret or ReplayStructureKind.BaseTurret) ||
+                    !initialView.TryGetValue(entity, out var view) || view.Time != 0 || view.Team == 0) continue;
+
+                int previous = highest.GetValueOrDefault(entity, -1);
+                for (int ordinal = previous + 1; ordinal < PlateSignatures.Length; ordinal++)
+                {
+                    if ((plateFrame.Update1182 & (1 << ordinal)) == 0) continue;
+                    if (ordinal == 0 && at.Time != 0) continue;
+                    if (ordinal == 5 && Classify(entity, frames.GetValueOrDefault((entity, at))) != kind) continue;
+                    result.TurretPlating.Add(new(entity, view.Team, at.Time, ordinal));
+                    highest[entity] = ordinal;
+                }
             }
         }
     }

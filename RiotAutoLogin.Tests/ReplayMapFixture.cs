@@ -59,6 +59,11 @@ internal static class ReplayMapFixture
         Chunk(w,2,key.ToArray(),compressed);
         using var game=new MemoryStream();using(var b=new BinaryWriter(game,Encoding.UTF8,true))
         {
+            if (structures)
+            {
+                Packet(b, 0, 1, 1182, turret, Convert.FromHexString("5ca5775a758d475aeb2e47d0a675515245"));
+                Packet(b, 0, 1, 410, turret, Convert.FromHexString("5f87b34d881531f1f1a1e48ffd158f439c"));
+            }
             // Recorded waypoint plan: (5000,7000) -> (5400,7000).
             using var route=new MemoryStream();using(var r=new BinaryWriter(route,Encoding.UTF8,true))
             { r.Write((ushort)4);r.Write(0x40000151u);r.Write(400f);r.Write((byte)0);r.Write((short)-1179);r.Write((short)-206);r.Write((short)-979);r.Write((short)-206); }
@@ -262,6 +267,19 @@ internal static class ReplayMapFixture
             using var destruction = new MemoryStream();
             using (var b = new BinaryWriter(destruction, Encoding.UTF8, true))
             {
+                byte[] secondPlate = Convert.FromHexString("5f87b31d881531f1f1a1e48ffd158f439c");
+                byte[] finalPlate = Convert.FromHexString("5dec243a5a382c001c2c3816161a7a1438");
+                PlatePair(70, 71, Convert.FromHexString("5dec5a9a2c141c38383a1630521430202a"),
+                    Convert.FromHexString("5ca53c5a758d475aeb2e47d0a675515245"));
+                Packet(b, 80, 1, 1182, turret, secondPlate, 81);
+                Packet(b, 80, 1, 410, turret, secondPlate, 82); // Separate tick.
+                PlatePair(90, 91, secondPlate, secondPlate);
+                PlatePair(90, 91, Convert.FromHexString("5ca5e85a758d475aeb2e47d0a675515245"),
+                    Convert.FromHexString("5f87b3d7881531f1f1a1e48ffd158f439c"));
+                PlatePair(95, 96, Convert.FromHexString("5ca5e55a758d475aeb2e47d0a675515245"),
+                    Convert.FromHexString("5ca5e55a758d475aeb2e47d0a675515245"));
+                PlatePair(98, 99, finalPlate, finalPlate); // No destruction in this frame.
+                PlatePair(100, 101, finalPlate, finalPlate);
                 Packet(b, 100, 1, 172, turret, StructureAnnouncement(0x34), 101);
                 Packet(b, 100, 1, 172, turret, StructureAnnouncement(0xb4), 101);
                 Packet(b, 100, 1, 557, turret, new byte[33], 101);
@@ -273,6 +291,12 @@ internal static class ReplayMapFixture
                 Packet(b, 120, 1, 47, inhibitor, new byte[5]);
                 Packet(b, 359, 1, 172, nexus, StructureAnnouncement(0xf1));
                 Packet(b, 359, 1, 47, nexus, new byte[3]);
+
+                void PlatePair(float time, float extra, byte[] first, byte[] second)
+                {
+                    Packet(b, time, 1, 1182, turret, first, extra);
+                    Packet(b, time, 1, 410, turret, second, extra);
+                }
             }
             Chunk(w, 1, destruction.ToArray(), compressed);
         }

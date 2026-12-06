@@ -27,6 +27,8 @@ internal sealed record ReplayChampionStatus(int Player, double Time, ReplayChamp
 internal enum ReplayStructureKind { OuterTurret, InnerTurret, BaseTurret, NexusTurret, Inhibitor, Nexus, FountainTurret }
 // ROFL addresses identify structures within a replay. Geometry is not part of this observation.
 internal readonly record struct ReplayStructureDestruction(uint Entity, ReplayStructureKind Kind, int Team, double Time);
+// A recorded cumulative state. Multiple ordinals can share the same timestamp.
+internal readonly record struct ReplayTurretPlating(uint Entity, int Team, double Time, int DestroyedPlates);
 internal sealed record ReplayBuildingObservation(string Name, int Team, double Time,
     bool? Alive, int? PlatesRemaining, ReplaySource Source, ReplayEvidence Evidence);
 

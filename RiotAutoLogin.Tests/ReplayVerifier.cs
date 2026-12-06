@@ -21,6 +21,10 @@ internal static class ReplayVerifier
             turretSites=data.StructureSites.Count(s=>s.Kind!=RiotAutoLogin.Models.ReplayStructureKind.Nexus),
             nexusSites=data.StructureSites.Count(s=>s.Kind==RiotAutoLogin.Models.ReplayStructureKind.Nexus),
             turretDestructionsWithSite=data.StructureDestructions.Count(e=>data.StructureSites.Any(site=>site.Entity==e.Entity)),
+            turretsWithPlating=data.TurretPlating.Select(e=>e.Entity).Distinct().Count(),
+            turretPlateLosses=data.TurretPlating.Count(e=>e.DestroyedPlates>0),
+            turretPlateLossesByTeam=data.TurretPlating.Where(e=>e.DestroyedPlates>0).GroupBy(e=>e.Team)
+                .OrderBy(g=>g.Key).Select(g=>new { team=g.Key, count=g.Count() }),
             structures=data.StructureDestructions.GroupBy(e=>new {e.Team,e.Kind})
                 .OrderBy(g=>g.Key.Team).ThenBy(g=>g.Key.Kind)
                 .Select(g=>new { team=g.Key.Team, kind=g.Key.Kind.ToString(), count=g.Count() }),

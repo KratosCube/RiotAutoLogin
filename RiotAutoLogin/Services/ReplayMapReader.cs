@@ -63,6 +63,7 @@ internal static partial class ReplayMapReader
         public List<ReplayBuildingObservation> BuildingObservations = new();
         public List<ReplayStructureDestruction> StructureDestructions = new();
         public List<StructureSite> StructureSites = new();
+        public List<ReplayTurretPlating> TurretPlating = new();
     }
     private readonly record struct Clock(int Chunk,double Time,float Extra);
     private sealed record Creation(Clock At,uint Entity,byte[] Bytes);

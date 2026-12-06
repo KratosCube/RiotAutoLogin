@@ -557,8 +557,56 @@ are distinct.
 No inhibitor address or early coordinate-bearing entity yielded a 944
 position at an inhibitor site. The native output has precise turret and
 nexus coordinates. The map renderer's timed structure events still come
-from the saved API timeline. ROFL does not yet supply verified plate
-counts, inhibitor locations or inhibitor respawns.
+from the saved API timeline.
+
+### Timed turret plating states (16.23.841.8428)
+
+For outer, inner and base turrets, channel 1 packets 1182 and 410 both
+carry the cumulative number of lost plates. Use the 17-byte gameplay
+variants in `ReplayMapReader.Structures.cs` and join by entity and the
+full `(chunk, time, extra clock)` key. Three byte signatures represent
+each count from 0 to 5. The paired packets may use different signatures
+for the same count. Require matching sets of decoded counts. At 0 s, the
+paired messages establish the initial state. The final plate has its
+own three signatures and must share the destruction clock. The
+`TurretPlating` records carry the defending team and join to exact
+`StructureSites` by address.
+
+The protocol records multiple cumulative updates when several plates
+break in a single frame. Emit the observed counts in order with the same
+time. Skip repeat counts and do not fill in missing intermediate updates.
+Packet 1182 also carries the same signatures in keyframes when the
+17-byte variant is present. That independent snapshot field corroborates
+the gameplay state. Other widths, including 1 and 24, have different
+layouts and were excluded.
+
+| Validation | A | B |
+|---|---:|---:|
+| Initial paired states | 18 | 18 |
+| Plate losses on blue turrets | 45 | 12 |
+| Plate losses on red turrets | 22 | 39 |
+| Turrets with all five losses and a confirmed destruction | 13 | 9 |
+| Losses with a same-frame 875 effect signature | 62 | 45 |
+| Losses without that effect signature | 5 | 6 |
+| Independent packet 1182 keyframe states agreeing with gameplay | 498 | 396 |
+
+All three variants for each of the six counts occur in A. The codebook
+then decodes B without changing a signature. No recognized 17-byte
+gameplay cohort disagreed between the two packet IDs. B contains one
+frame with three distinct plate changes on the same tower. The packet
+875 effect (37 bytes, bytes 2–36
+`8c1b8bd41e4e4e0257c0ad580ebf02ef4a4e0eeb4a4e574367580290439999435802c8`)
+can show up several times per clock and can be absent on a recorded
+loss. It is not a primary plate signal. The aggregate per-player
+`Missions_TurretPlatesDestroyed` counters do not measure unique physical
+plate losses across the team.
+
+This cohort was observed on the three lane turret tiers, consistent with
+the [season 2026 turret changes](https://www.leagueoflegends.com/en-us/news/game-updates/patch-26-1-notes/).
+None of the four observed nexus turret destructions emitted these
+states. The decoder does not assign a plate count to nexus or fountain
+turrets. Gold beneficiaries, inhibitor locations and inhibitor respawns
+remain open.
 
 
 Static 22 turrets, 6 inhibitors, 2 nexuses from older asset anchors (source below). Riot Match V5 timeline: BUILDING_KILL, TURRET_PLATE_DESTROYED; use original timestamp ms, position.x/y -> X/Z, teamId = **building owner team**, not actor team, buildingType, towerType, laneType. Existing PerformanceParser now saves nullable map fields; ReviewEvent.Team remains actor team. Map with compatible team/kind/tier, distance <=200 and >=100 margin from next candidate. Preserve old caches; old cached detail v2 can lack map fields, so import matching raw timeline. No fake plate counts. Inhibitor 300s threshold means uncertain subsequent state, not measured respawn. No real API timeline for the research matches tested. Do not use API ward-event locations or player locations as ward positions.
