@@ -166,6 +166,7 @@ internal static partial class ReplayMapReader
         var positions=new Dictionary<(uint,Clock),Position>(); var snapshots=new Dictionary<uint,List<Sample>>();
         var ends=new Dictionary<uint,List<double>>(); var keyPresence=new Dictionary<int,HashSet<uint>>(); var keyTimes=new Dictionary<int,double>();
         var signals=new Dictionary<Clock,List<Signal>>(); var notes=new List<string>();
+        var deathSignals = new Dictionary<(Clock At, int Victim), DeathSignals>();
         int yuumi=Array.FindIndex(result.Players,p=>NameKey(p.Champion)=="yuumi");
         int chunks=0,blocks=0; long decoded=0;
         stream.Position=start;
@@ -193,6 +194,12 @@ internal static partial class ReplayMapReader
                 entity=(flag&32)!=0?unchecked((uint)(entity+r.ReadSByte())):r.ReadUInt32();
                 Check(double.IsFinite(time)&&float.IsFinite(extra)&&size>=0&&size<=mem.Length-mem.Position,"Invalid replay packet.");
                 int channel=flag&15;
+                if (kind == 1 && channel == 1 && IsPlayer(entity) &&
+                    time >= 0 && time <= result.Duration && IsDeathSignal(packet, size))
+                {
+                    ReadDeathSignal(r, size, packet, new Clock(chunks, time, extra), Index(entity), deathSignals);
+                    continue;
+                }
                 if(!(channel==1&&(packet is 187 or 1012 or 1143 or 338 or 1197||yuumi>=0&&packet is 758 or 1025 or 882)||kind==1&&channel==2&&packet==96))
                 { mem.Position+=size; continue; }
                 byte[] p=r.ReadBytes(size); var at=new Clock(chunks,time,extra);
@@ -226,6 +233,7 @@ internal static partial class ReplayMapReader
         }
         foreach(var player in result.Players) player.Samples.Sort((a,b)=>a.Time.CompareTo(b.Time));
         Check(result.Players.All(p=>p.Samples.Count>0),"No supported champion positions were found.");
+        AddChampionDeaths(result, deathSignals);
         bool wardCounts=Enumerable.Range(0,10).All(i=>placements.Values.Count(p=>p.Owner==i)==Number(stats[i],"WARD_PLACED"));
         if(!wardCounts) notes.Add("Ward events could not be verified against match totals.");
         else
@@ -303,8 +311,8 @@ internal static partial class ReplayMapReader
         if(lo<a.Count)
         {
             var v=a[lo]; double dt=v.Time-u.Time, distance=p.Distance(v.Point);
-            // Short, plausible intervals only. Teleports, recalls and deaths are
-            // not decoded yet, so a large correction must snap at its timestamp.
+            // A movement discontinuity snaps at its observation. A death
+            // candidate alone doesn't establish the champion's later position.
             if(dt>0&&dt<=4&&distance<=1500&&distance<=Math.Max(450,u.Speed*1.5+100)*dt+80)
             {
                 double f=Math.Clamp(age/dt,0,1);

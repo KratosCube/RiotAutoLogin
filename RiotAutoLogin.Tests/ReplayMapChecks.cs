@@ -19,6 +19,29 @@ internal static class ReplayMapChecks
             Check(d.Objectives.Count==0&&d.ChampionStates.Count==0,"Unsupported lifecycles must not be fabricated.");
             string zipped=Path.Combine(dir,"compressed.rofl");ReplayMapFixture.Write(zipped,true);
             Check(ReplayMapReader.Read(zipped,match,default).Wards[0].Point==d.Wards[0].Point,"Zstd and uncompressed transports must decode the same coordinates.");
+            string deathsFile = Path.Combine(dir, "deaths.rofl");
+            ReplayMapFixture.Write(deathsFile, compressed: true, championDeaths: true);
+            var deaths = await ReplayMapCache.LoadAsync(deathsFile, match, default, Path.Combine(dir, "death-cache"));
+            Check(deaths.ChampionStates.Select(e => (e.Player, e.Time, e.Killer)).SequenceEqual(
+                new (int, double, int?)[] { (0, 100.5, 5), (5, 100.5, 1), (0, 140, 5), (0, 180, 5) }),
+                "Decode only unambiguous champion deaths with matching clocks and increasing death counts.");
+            Check(deaths.ChampionStates.All(e => e.Kind == ReplayChampionStatusKind.Death && e.End == null &&
+                e.Evidence == ReplayEvidence.Corroborated), "Death packets do not establish a respawn time.");
+            var cachedDeaths = await ReplayMapCache.LoadAsync(deathsFile, match, default, Path.Combine(dir, "death-cache"));
+            Check(cachedDeaths.ChampionStates.SequenceEqual(deaths.ChampionStates), "Decoded killer and death time survive cache reuse.");
+            var activity = ReplayMapActivity.Build(deaths, null, null);
+            Check(activity.Count(e => e.Kind == "Death") == 4 && activity.Any(e => e.Description.Contains("Syndra") && e.Uncertain),
+                "Show offline deaths and mark the last known event location as uncertain.");
+            var localTimeline = ReplayTimelineEvents.Build(match, null, deaths);
+            Check(localTimeline.Count(e => e.Track == ReplayEventTrack.YourDeaths) == 3 &&
+                localTimeline.Single(e => e.Track == ReplayEventTrack.RedDeaths).Time == 100.5,
+                "Place local deaths in the visual timeline under the victim team and known account perspective.");
+            var riotTimeline = new PerformanceTimeline { Plays = new() {
+                new() { Kind = "CHAMPION_KILL", Victim = 1, Actor = 6, TimestampMs = 100000, PositionX = 6000, PositionZ = 6000 }
+            } };
+            Check(ReplayTimelineEvents.Build(match, riotTimeline, deaths).Single().Time == 100 &&
+                ReplayMapActivity.Build(deaths, match, riotTimeline).Count(e => e.Kind == "Death") == 1,
+                "Prefer Riot death events when present and do not duplicate them with the replay clock.");
             var p=new ReplayMapReader.Player("Ahri",100);p.Samples.Add(new(0,new[]{new ReplayMapReader.Position(1000,1000),new ReplayMapReader.Position(1400,1000)},400));p.Samples.Add(new(1,new[]{new ReplayMapReader.Position(1400,1000)},0));
             Check(ReplayMapReader.At(p,.5) is {Evidence:ReplayEvidence.Interpolated,Point.X:1200},"Interpolate a matching waypoint path.");
             Check(ReplayMapReader.At(p,200) is {Evidence:ReplayEvidence.LastKnown,Point.X:1400},"Stationary champions retain their last position.");

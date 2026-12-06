@@ -1,18 +1,38 @@
 using System;
 using System.Linq;
+using RiotAutoLogin.Services;
 
 namespace RiotAutoLogin.Models;
 
 internal enum ReplayEventTrack { YourDeaths, BlueDeaths, RedDeaths, UnknownDeaths, Monsters, Buildings }
-internal sealed record ReplayTimelineEvent(double Time,ReplayEventTrack Track,int Team,string Title,string Icon,ReviewEvent Original)
+internal sealed record ReplayTimelineEvent(double Time,ReplayEventTrack Track,int Team,string Title,string Icon,ReviewEvent? Original)
 {
-    internal int Priority=>Track==ReplayEventTrack.YourDeaths?3:Original.Kind=="TURRET_PLATE_DESTROYED"?0:Track is ReplayEventTrack.Monsters or ReplayEventTrack.Buildings?2:1;
+    internal int Priority=>Track==ReplayEventTrack.YourDeaths?3:Original?.Kind=="TURRET_PLATE_DESTROYED"?0:Track is ReplayEventTrack.Monsters or ReplayEventTrack.Buildings?2:1;
 }
 internal static class ReplayTimelineEvents
 {
     // Account perspective is explicit. Inspecting another champion must not turn
     // that champion's deaths into "your deaths"; neutral replays have no owner.
-    internal static ReplayTimelineEvent[] Build(PerformanceMatch? match,PerformanceTimeline? timeline)
+    internal static ReplayTimelineEvent[] Build(PerformanceMatch? match,PerformanceTimeline? timeline,ReplayMapReader.Match? replay=null)
+    {
+        var sourceEvents = RiotEvents(match, timeline);
+        if (replay == null) return sourceEvents;
+        var owner = match?.Players.FirstOrDefault(p => p.Id == match.OwnId && match.OwnId > 0);
+        var localDeaths = ReplayMapActivity.ReplayDeaths(replay, timeline).Select(e =>
+        {
+            var victim = replay.Players[e.Player];
+            bool own = owner != null && owner.Team == victim.Team &&
+                ReplayMapReader.NameKey(owner.Champion) == ReplayMapReader.NameKey(victim.Champion);
+            var track = own ? ReplayEventTrack.YourDeaths :
+                victim.Team == 100 ? ReplayEventTrack.BlueDeaths : ReplayEventTrack.RedDeaths;
+            string killer = e.Killer is int i ? replay.Players[i].Champion : "Unknown player";
+            return new ReplayTimelineEvent(e.Time, track, victim.Team,
+                (own ? "You · " : "") + victim.Champion + " died · " + killer + " · Replay (experimental)", "CHAMPION_KILL", null);
+        });
+        return sourceEvents.Concat(localDeaths).OrderBy(e => e.Time).ToArray();
+    }
+
+    private static ReplayTimelineEvent[] RiotEvents(PerformanceMatch? match,PerformanceTimeline? timeline)
     {
         if(match==null||timeline==null)return Array.Empty<ReplayTimelineEvent>();
         string Name(int id)=>match.Players.FirstOrDefault(p=>p.Id==id)?.Champion??(id==0?"Environment":"Unknown player");

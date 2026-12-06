@@ -133,7 +133,7 @@ Join by exact chunk and both clocks, only champion entities.
 
 ## 9. Additional decoded fields not yet used by native map
 
-These are earlier broad-field findings, retained for future work on deaths, respawns and fight analytics. All partial LUT values below decimal. No runtime integration asserted.
+These are earlier broad-field findings. The native port now uses the death field and killer join described below. Levels and full K/D/A are still research findings. All partial LUT values below are decimal.
 
 Level: channel 1 packet 1011. Selector bits 3..5 of first byte. 0 => inline level2 (champion payload 85); 1,2,5,6 => one dynamic byte. Higher champion headers 8d/b5/ad/95. Level/K LUT:
 ```json
@@ -162,6 +162,16 @@ Deaths: channel 1 packets 67 and 1183 at exact same victim and both clocks; A 61
 {"246":209,"235":2,"66":215,"165":217,"60":213,"209":210,"13":214,"37":218,"198":212,"57":211,"5":216}
 ```
 Fit from 59 unambiguous single-kill contexts in A; 61/61 A and 50/50 B, 48 independent single-kill contexts B; all kill counts match, no same-team killers, 107 unambiguous assist-team contexts agree. One simultaneous double kill needs decoded identity not time alone. Executions/non-champion killers not validated. Fixed bijection between last4 of 67 and aligned field of 1183 failed. Respawn/recall not established.
+
+The C# port in `ReplayMapReader.Deaths.cs` uses gameplay channel 1 only. It
+joins the five-byte state packet, recognised enemy killer tail and decoded
+positive death count by victim, chunk and both clocks. It coalesces identical
+repeats and skips conflicting values, duplicate death ordinals and counts
+after a gap. These are corroborated experimental events. The port needs
+comparison against the two original local replays and an independent match.
+The portable verifier reports `replayDeaths` without identifying players.
+Synthetic checks cover simultaneous victims, inline and dynamic counts,
+clock mismatches, and invalid or conflicting killer identities.
 
 ## 10. Buildings, plate events, assets
 

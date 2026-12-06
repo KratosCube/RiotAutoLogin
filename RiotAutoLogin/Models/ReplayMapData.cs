@@ -4,7 +4,7 @@ namespace RiotAutoLogin.Models;
 
 // Unknown values stay nullable. Adding a decoder must not turn a prediction into
 // a recorded event or require the renderer to invent a lifecycle.
-internal enum ReplayEvidence { Recorded, Interpolated, Projected, LastKnown, Unknown }
+internal enum ReplayEvidence { Recorded, Interpolated, Projected, LastKnown, Unknown, Corroborated }
 internal enum ReplaySource { Rofl, RiotTimeline, StaticAsset }
 internal enum ReplayWardKind { Unknown, Trinket, Support, Control, Farsight }
 internal enum ReplayObjectiveKind { Blue, Red, Gromp, Wolves, Raptors, Krugs, Dragon, Baron, Herald, VoidGrubs, Scuttler, Other }
@@ -12,7 +12,7 @@ internal enum ReplayChampionStatusKind { Death, Respawn, Recall, Teleport }
 internal sealed record ReplayObjectiveObservation(ReplayObjectiveKind Kind, string? Variant,
     double Time, bool? Alive, double? NextSpawn, ReplaySource Source, ReplayEvidence Evidence);
 internal sealed record ReplayChampionStatus(int Player, double Time, ReplayChampionStatusKind Kind,
-    double? End, ReplaySource Source, ReplayEvidence Evidence);
+    double? End, ReplaySource Source, ReplayEvidence Evidence, int? Killer = null);
 internal sealed record ReplayBuildingObservation(string Name, int Team, double Time,
     bool? Alive, int? PlatesRemaining, ReplaySource Source, ReplayEvidence Evidence);
 

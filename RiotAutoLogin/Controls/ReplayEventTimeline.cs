@@ -49,9 +49,9 @@ internal sealed class ReplayEventTimeline : FrameworkElement
             TimeSelected?.Invoke(next);e.Handled=true;
         };
     }
-    internal void SetContext(PerformanceMatch? match,PerformanceTimeline? timeline,double duration)
+    internal void SetContext(PerformanceMatch? match,PerformanceTimeline? timeline,double duration,RiotAutoLogin.Services.ReplayMapReader.Match? replay=null)
     {
-        context=match;available=timeline!=null;entries=ReplayTimelineEvents.Build(match,timeline);Duration=Math.Clamp(double.IsFinite(duration)?duration:1,1,10800);
+        context=match;entries=ReplayTimelineEvents.Build(match,timeline,replay);available=timeline!=null||entries.Length>0;Duration=Math.Clamp(double.IsFinite(duration)?duration:1,1,10800);
         selected=null;scene=null;hits.Clear();Height=entries.Any(e=>e.Track==ReplayEventTrack.UnknownDeaths)?188:166;
         readout=!available?"Timeline not available · complete match analysis to load events.":entries.Length==0?"No recorded deaths or objectives in this timeline.":"Select an event · numbered groups cycle through every event";
         InvalidateVisual();

@@ -345,7 +345,7 @@ internal sealed partial class ReplayMapView : UserControl, IDisposable
         var owner=perspective!=null&&match!=null&&ReplayMapSource.FindSaved(match,new[]{new ReplaySavedGame(perspective,null)})!=null?perspective:match;
         double duration=Math.Max(1,Math.Max(data?.Duration??0,owner?.Seconds??0));
         time.Maximum=duration;time.IsEnabled=data!=null||timeline!=null;
-        eventTimeline.SetContext(owner,timeline,duration);eventTimeline.CursorSeconds=time.Value;
+        eventTimeline.SetContext(owner,timeline,duration,data);eventTimeline.CursorSeconds=time.Value;
     }
     internal MapSurface Surface=>surface;
     internal Slider TimeSlider=>time;
