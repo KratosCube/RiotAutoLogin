@@ -32,6 +32,14 @@ OPENING_BYTE_LABELS = {
 }
 
 
+# Additional direct opening labels from four later local replay samples.
+# Both witnesses also fit these labels. This remains a partial candidate codec.
+CORPUS_BYTE_LABELS = {**OPENING_BYTE_LABELS,
+    0xed: 0x40, 0xb9: 0x26, 0x53: 0x15, 0xf2: 0x18, 0x93: 0x17,
+    0xd9: 0x21, 0x54: 0x0d, 0x72: 0x1c, 0x18: 0x2b, 0x74: 0x0c, 0x94: 0x0f,
+}
+
+
 @dataclass(frozen=True)
 class HealthPrefix:
     maximum_candidate: float | None
@@ -45,11 +53,11 @@ def partial_float(raw: bytes, labels=OPENING_BYTE_LABELS) -> float | None:
     return value if math.isfinite(value) and value >= 0 else None
 
 
-def decode_prefix(payload: bytes) -> HealthPrefix | None:
+def decode_prefix(payload: bytes, labels=OPENING_BYTE_LABELS) -> HealthPrefix | None:
     # Prefix-only research: the variable-length remainder is NOT decoded here.
     if len(payload) < 14 or payload[:2] != b'\xbf\x74':
         return None
-    return HealthPrefix(partial_float(payload[2:6]), partial_float(payload[10:14]))
+    return HealthPrefix(partial_float(payload[2:6], labels), partial_float(payload[10:14], labels))
 
 
 def ambiguity_witnesses() -> dict[str, bytes]:
@@ -96,7 +104,7 @@ def paired_death_intervals(deaths, returns, duration):
     return result
 
 
-def audit(path: Path, static: dict) -> dict:
+def audit(path: Path, static: dict, labels=OPENING_BYTE_LABELS, scan_gameplay=False) -> dict:
     if not isinstance(static, dict) or static.get('version') != STATIC_VERSION or not isinstance(static.get('data'), dict):
         raise ReplayError("Expected the patch-specific champion data file")
     with path.open('rb') as source:
@@ -145,7 +153,7 @@ def audit(path: Path, static: dict) -> dict:
                 family_counts[chunk.kind, block.packet_id, len(payload)] += 1
                 clock = (chunk.sequence, player, block.timestamp, block.extra_clock)
                 if chunk.kind == 2 and block.packet_id == 1012:
-                    prefix = decode_prefix(payload)
+                    prefix = decode_prefix(payload, labels)
                     snapshot_slots[chunk.sequence][player] += 1
                     snapshots.append((player, block.timestamp, payload, prefix))
                     if block.timestamp == 0:
@@ -227,23 +235,24 @@ def audit(path: Path, static: dict) -> dict:
                 trial_counts[name]['physicalMatches'] += 0 <= current <= maximum <= 20000 and maximum >= 100
             disagreements += trials[0] != trials[1]
 
-        return {
+        report = {
             'build': BUILD,
             'status': 'research-only partial field interpretation',
             'counts': dict(counts),
-            'directByteLabels': len(OPENING_BYTE_LABELS),
+            'directByteLabels': len(labels),
             'keyframesWithChampionState': len(snapshot_slots),
             'completeTenChampionKeyframes': sum(
                 slots == Counter({player: 1 for player in range(10)})
                 for slots in snapshot_slots.values()),
             'openingByteLabelsObserved': len(opening_labels),
+            'openingByteLabels': {format(k, '02x'): format(v, '02x') for k, v in sorted(opening_labels.items())},
             'pairedDeathContexts': len(death_times),
             'fountainTripletContexts': sum(map(len, return_times.values())),
             'ambiguityWitnesses': {
                 'differentEncodedByteMappings': sum(a != b for a, b in zip(*witnesses.values())),
                 'snapshotsWithDifferentTrialValues': disagreements,
                 'trials': [
-                    {'name': name, 'directLabelsMatched': sum(table[k] == v for k, v in OPENING_BYTE_LABELS.items()),
+                    {'name': name, 'directLabelsMatched': sum(table[k] == v for k, v in labels.items()),
                      **trial_counts[name]} for name, table in witnesses.items()
                 ],
                 'conclusion': 'Passing opening labels and physical bounds does not uniquely establish the full codec.',
@@ -262,16 +271,57 @@ def audit(path: Path, static: dict) -> dict:
             ],
         }
 
+        if scan_gameplay:
+            words = {payload[offset:offset + 4] for _, _, payload, prefix in snapshots
+                     if prefix is not None for offset in (2, 10)
+                     if len(set(payload[offset:offset + 4])) >= 3}
+            report['gameplaySnapshotWordSearch'] = gameplay_word_search(path, words)
+        return report
+
+
+def gameplay_word_search(path, words):
+    """Find byte coincidences, without assigning gameplay field semantics."""
+    occurrences = Counter()
+    records = payload_bytes = total = 0
+    with Replay(path, 18, extra_clock=True) as replay:
+        for chunk in replay.chunks:
+            body = replay.read_chunk(chunk)
+            if chunk.kind not in (1, 2):
+                continue
+            for block in iter_blocks(body, replay.limits.blocks - total, True):
+                total += 1
+                if chunk.kind != 1 or block.channel != 1 or not FIRST <= block.entity_id < FIRST + 10:
+                    continue
+                records += 1
+                payload = bytes(block.payload)
+                payload_bytes += len(payload)
+                for offset in range(len(payload) - 3):
+                    if payload[offset:offset + 4] in words:
+                        key = (block.packet_id, len(payload), offset)
+                        if key not in occurrences and len(occurrences) >= replay.limits.profile_keys:
+                            raise ReplayError('Gameplay word-search catalog limit exceeded')
+                        occurrences[key] += 1
+    return {'queryWords': len(words), 'championGameplayRecords': records,
+            'championGameplayBytes': payload_bytes,
+            'occurrences': [dict(packet=k[0], length=k[1], offset=k[2], count=v)
+                            for k, v in sorted(occurrences.items())],
+            'interpretation': 'Exact byte occurrences only; absence does not exclude other encodings or changed values.'}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('replays', type=Path, nargs='+')
     parser.add_argument('--champions', type=Path, required=True,
                         help='Local public Data Dragon champion.json for 16.23.1; no automatic download')
+    parser.add_argument('--extended-opening-labels', action='store_true',
+                        help='Use 28 direct labels from the expanded discovery corpus')
+    parser.add_argument('--scan-snapshot-words', action='store_true',
+                        help='Search gameplay champion payloads for exact snapshot words')
     args = parser.parse_args()
     try:
         static = json.loads(args.champions.read_text())
-        report = {'schemaVersion': 1, 'samples': [audit(path, static) for path in args.replays]}
+        report = {'schemaVersion': 1, 'samples': [audit(path, static, CORPUS_BYTE_LABELS if args.extended_opening_labels else OPENING_BYTE_LABELS,
+                                                      args.scan_snapshot_words) for path in args.replays]}
         print(json.dumps(report, indent=2))
     except (OSError, ValueError, TypeError, ReplayError) as error:
         parser.error(str(error))
