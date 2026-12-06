@@ -498,13 +498,52 @@ samples survives long enough after a kill to observe a respawn. Both files
 were used to determine the layout, so a separate third replay is still
 needed for a holdout.
 
-The per-entity lane and exact world coordinates remain unresolved. The
-older V8 lane pairing used champion proximity and lane progression. It can
-be ambiguous, especially around both nexus turrets. Packet 1012's known
-champion/ward coordinate layout did not yield structure positions. The
-map's positioned structure and plate events still come from the saved API
-timeline. The structure observations do not attribute a last hit or
-provide a plate count.
+### Turret positions in the opening snapshot
+
+The channel 1 packet 944 in the zero-time keyframe is 12 bytes for all 24
+turrets, including the two fountain turrets. Its two final four-byte words
+encode world X and Z as big-endian Float32s after byte substitution. Both
+replays have identical coordinate bytes for every turret. Packet 944 was
+not present on the initial inhibitor and nexus entities in these samples.
+
+These encoded:plain byte pairs were fitted against 16 public turret
+anchors. Use the zero-time record. Later 944 payloads can grow to 16 bytes
+and were outside this validation.
+
+```text
+00:85 07:d8 09:23 0b:9c 0f:88 13:bd 14:60 18:54 1d:80
+2a:c0 2b:e0 2e:96 34:f8 45:48 46:51 47:c8 4b:38 4c:55
+4d:64 56:8c 57:20 59:04 62:a0 64:f0 6a:86 73:00 74:2d
+7a:18 7d:30 9b:50 9d:9d 9e:d1 a4:0b ab:40 b1:58 b8:25
+b9:ec bc:1c c0:44 c1:3c c3:b9 c5:2f cc:b0 ce:46 d0:24
+d5:45 de:75 e5:1e ed:b6 ee:67 f1:cc f2:c4 f9:c7
+```
+
+All 16 fitted anchors decode to their exact published X/Z pairs. For the
+six other lane or nexus turrets, bound the two positive floats by replacing
+unknown bytes with 0 for the lower bound and 255 for the upper bound.
+Compare the bounds against anchors with the same team and tier. Each
+unknown case contains exactly one [public map anchor](https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/rift-layout-source.json),
+allowing one unit for the older terrain data and rounding. The fixed
+53-byte lookup was unchanged for these six objects and for replay B.
+
+| Team | Tier | Address | Matching anchor X / Z |
+|---|---|---|---|
+| Blue | Base | `0x40000145` | 1169 / 4287 |
+| Blue | Nexus turret | `0x40000137` | 2177 / 1807 |
+| Blue | Nexus turret | `0x4000013d` | 1748 / 2270 |
+| Red | Outer | `0x40000147` | 13866 / 4505 |
+| Red | Nexus turret | `0x40000135` | 13052 / 12612 |
+| Red | Nexus turret | `0x4000014a` | 12611 / 13084 |
+
+These six matches identify map structures. They do not recover all
+fractional coordinate bits from the wire. The unknown bytes include
+`01`, `22`, `35`, `5d`, `b5` and `eb`. The two fountain turret
+positions, inhibitor and nexus coordinates, and the complete byte
+substitution remain open. The native structure records currently carry
+the time, team and type. The map's positioned structure and plate events
+still come from the saved API timeline. The ROFL structure observations
+do not attribute a last hit or provide a plate count.
 
 
 Static 22 turrets, 6 inhibitors, 2 nexuses from older asset anchors (source below). Riot Match V5 timeline: BUILDING_KILL, TURRET_PLATE_DESTROYED; use original timestamp ms, position.x/y -> X/Z, teamId = **building owner team**, not actor team, buildingType, towerType, laneType. Existing PerformanceParser now saves nullable map fields; ReviewEvent.Team remains actor team. Map with compatible team/kind/tier, distance <=200 and >=100 margin from next candidate. Preserve old caches; old cached detail v2 can lack map fields, so import matching raw timeline. No fake plate counts. Inhibitor 300s threshold means uncertain subsequent state, not measured respawn. No real API timeline for the research matches tested. Do not use API ward-event locations or player locations as ward positions.
