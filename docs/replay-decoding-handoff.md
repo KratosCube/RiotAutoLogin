@@ -250,8 +250,40 @@ periodic messages are not necessary for the native decoder.
 The offline verifier reports completed and interrupted counts. Each accepted
 interval keeps playback-clock start and end separately, and uses the second
 clock to check the duration. Unknown, orphan or conflicting edges do not create
-intervals. Other return abilities, the cause of an interruption, summoner
-Teleport and additional builds require separate validation.
+intervals. Other return abilities, the cause of an interruption and additional builds
+require separate validation.
+
+### Summoner Teleport sequence (16.23.841.8428)
+
+The native reader correlates the cast, launch, and terminal phase of Teleport.
+Every packet in one phase must agree on player, chunk and both clocks.
+
+| Phase | Channel 1 packet evidence |
+|---|---|
+| Cast | 875 length 28 with the frozen signature, 1025 length 27, and 111 length 17 with suffix `cd7f7f90` |
+| Launch | 978 payload `18`, 607 payload `db`, 356 payload `5e`, and the same 12-byte token from 111 bytes 1:13 |
+| End | 978 payload `19`, 607 payload `da`, 356 payload `5f`, and 1025 payload `f4` |
+
+The repeated token changes between targets and remains identical between cast
+and launch for every observed sequence. Its numeric fields are opaque and
+must not be interpreted as a destination. Arrival signals also sometimes repeat
+without the channel-cleared message. Those messages do not create a second
+event. The reader keeps cast as `Time`, launch as `ChannelEnd` and the terminal
+signal as `End`. The two clocks must agree on the elapsed interval.
+
+A has nine complete sequences, B four. The cast-to-launch period is 3.005–3.015 s
+and the entire sequence takes 4.667–8.019 s. Twelve sequences have a distant
+movement observation within 0.467 s of the terminal signal. The other sequence's
+next position is 6.814 s later, too late to use as an exact landing position.
+The native output does not assign destinations or draw projected travel paths.
+
+Seven sequences in A and four in B agree with the footer's cast counts for the
+players who selected Summoner Spell 12. The two additional A sequences belong
+to the two players assigned TOP, both without selected Teleport. This is
+consistent with the quest reward described in [Riot's patch 26.1 notes](https://www.leagueoflegends.com/en-gb/news/game-updates/patch-26-1-notes/),
+but the decoder does not assign the source of the spell. Requiring a selected
+Teleport would discard these sequences. No interrupted Teleport was identified
+in these two matches. A missing phase stays unresolved.
 
 ## 10. Buildings, plate events, assets
 
@@ -280,7 +312,7 @@ V9 used frozen A coordinate/movement profile on B, no refitting. Some other rule
 Priority for next AI:
 1. Check developer CI and compare native reader against matrix on both local files; report missing/extra records and timing errors, not just visually plausible output. Add synthetic regression tests for byte-level transport, codecs, truncated paths, ambiguous offsets, exact two-clock joins, missing ends and version rejection. Test early opening and attachment in Windows; separate observed positions from visual reconstruction. Native implementation may differ from prototype; do not assume parity.
 2. Generalize player mapping and other build profiles, with new independent holdout. Do not widen fingerprint acceptance without evidence.
-3. Validate respawns and recalls in a third file. Investigate summoner Teleport, remaining death timer bytes, disconnected entities, executions and alternative resurrection mechanics.
+3. Validate respawns, recalls and Teleport in a third file. Investigate Teleport interruptions and target positions, remaining death timer bytes, executions and alternative resurrection mechanics.
 4. Solve 27 unresolved groups and remaining 1012 variants, camp timer 370, more objective types, Farsight/unknown wards, and structure ID/respawn decoding. Preserve missing data as null.
 5. Improve API timeline cache enrichment/version migration and verify real asset paths/alignment for patch and terrain. Heatmaps/pathing/vision coverage only after reliable positions and separately validated visibility/terrain. No live game integration.
 

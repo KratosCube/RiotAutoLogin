@@ -169,6 +169,7 @@ internal static partial class ReplayMapReader
         var deathSignals = new Dictionary<(Clock At, int Victim), DeathSignals>();
         var respawnMarkers = new List<(Clock At, int Player)>();
         var recallEdges = new List<(Clock At, int Player, RecallEdge Edge)>();
+        var teleportEdges = new List<(Clock At, int Player, TeleportEdge Edge, TeleportToken? Token)>();
         int yuumi=Array.FindIndex(result.Players,p=>NameKey(p.Champion)=="yuumi");
         int chunks=0,blocks=0; long decoded=0;
         stream.Position=start;
@@ -188,6 +189,7 @@ internal static partial class ReplayMapReader
             double time=0; uint entity=0; int packet=0; (Clock At,int Owner,int Block)? lastOwner=null;
             var respawnSignals = new Dictionary<(Clock At, int Player), RespawnSignal>();
             var recallSignals = new Dictionary<(Clock At, int Player), RecallSignal>();
+            var teleportSignals = new Dictionary<(Clock At, int Player), TeleportFrame>();
             while(mem.Position<mem.Length)
             {
                 if((++blocks&4095)==0) cancel.ThrowIfCancellationRequested();
@@ -224,6 +226,10 @@ internal static partial class ReplayMapReader
                         recallSignals[key] = recallSignals.GetValueOrDefault(key) | signal;
                     }
                 }
+                if (kind == 1 && channel == 1 && IsPlayer(entity) &&
+                    time >= 0 && time <= result.Duration && IsTeleportSignal(packet, size))
+                    ReadTeleportSignal(packet, bytes.AsSpan((int)mem.Position, size),
+                        new Clock(chunks, time, extra), Index(entity), teleportSignals);
                 if(!(channel==1&&(packet is 187 or 1012 or 1143 or 338 or 1197||yuumi>=0&&packet is 758 or 1025 or 882)||kind==1&&channel==2&&packet==96))
                 { mem.Position+=size; continue; }
                 byte[] p=r.ReadBytes(size); var at=new Clock(chunks,time,extra);
@@ -255,6 +261,7 @@ internal static partial class ReplayMapReader
                 { if(!signals.TryGetValue(at,out var list)) signals[at]=list=new(); list.Add(new(entity,packet,p)); }
             }
             CollectRecallEdges(recallSignals, recallEdges);
+            CollectTeleportEdges(teleportSignals, teleportEdges);
             foreach (var group in respawnSignals)
                 if (group.Value == RespawnSignal.Corroborated) respawnMarkers.Add(group.Key);
         }
@@ -263,6 +270,12 @@ internal static partial class ReplayMapReader
         AddChampionDeaths(result, deathSignals);
         AddChampionRespawns(result, respawnMarkers, deathSignals);
         AddChampionRecalls(result, recallEdges);
+        AddTeleports(result, teleportEdges);
+        result.ChampionStates.Sort((a, b) =>
+        {
+            int order = a.Time.CompareTo(b.Time);
+            return order != 0 ? order : a.Player.CompareTo(b.Player);
+        });
         bool wardCounts=Enumerable.Range(0,10).All(i=>placements.Values.Count(p=>p.Owner==i)==Number(stats[i],"WARD_PLACED"));
         if(!wardCounts) notes.Add("Ward events could not be verified against match totals.");
         else

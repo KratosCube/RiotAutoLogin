@@ -88,6 +88,8 @@ internal static class ReplayMapCache
         d.Wards != null && d.Camps != null && d.Attachments != null && d.ChampionStates != null &&
         d.ChampionStates.All(e=>e!=null&&e.Player>=0&&e.Player<10&&double.IsFinite(e.Time)&&e.Time>=0&&e.Time<=d.Duration&&
             (e.End==null||double.IsFinite(e.End.Value)&&e.End>=e.Time)&&Enum.IsDefined(e.Kind)&&Enum.IsDefined(e.Source)&&Enum.IsDefined(e.Evidence) &&
+            (e.ChannelEnd == null || e.Kind == ReplayChampionStatusKind.Teleport &&
+                double.IsFinite(e.ChannelEnd.Value) && e.ChannelEnd > e.Time && e.ChannelEnd < e.End) &&
             (e.Killer == null || e.Kind == ReplayChampionStatusKind.Death && e.Killer is >= 0 and < 10 &&
                 d.Players[e.Killer.Value].Team != d.Players[e.Player].Team)) &&
         d.Wards.All(w => w != null && w.Owner >= 0 && w.Owner < 10 && w.Point.Valid && double.IsFinite(w.Start) && w.Start >= 0 &&

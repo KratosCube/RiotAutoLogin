@@ -62,6 +62,19 @@ internal static class ReplayMapChecks
             var cachedRecalls = await ReplayMapCache.LoadAsync(recallFile, match, default, recallCache);
             Check(cachedRecalls.ChampionStates.SequenceEqual(recalls.ChampionStates),
                 "The cache preserves recall outcomes and both ends of the interval.");
+            string teleportFile = Path.Combine(dir, "teleports.rofl");
+            ReplayMapFixture.Write(teleportFile, compressed: true, championTeleports: true);
+            string teleportCache = Path.Combine(dir, "teleport-cache");
+            var teleports = await ReplayMapCache.LoadAsync(teleportFile, match, default, teleportCache);
+            Check(teleports.ChampionStates.Select(e => (e.Player, e.Time, e.ChannelEnd, e.End)).SequenceEqual(
+                new (int, double, double?, double?)[] { (0, 20, 23, 25), (5, 20, 23, 26) }),
+                "Decode only a complete Teleport sequence for each player, with equal tokens and corroborated clocks.");
+            Check(teleports.ChampionStates.All(e => e.Kind == ReplayChampionStatusKind.Teleport &&
+                e.Evidence == ReplayEvidence.Corroborated && e.Killer == null),
+                "Teleport states carry the three observed phase times.");
+            var cachedTeleports = await ReplayMapCache.LoadAsync(teleportFile, match, default, teleportCache);
+            Check(cachedTeleports.ChampionStates.SequenceEqual(teleports.ChampionStates),
+                "Persist a Teleport's three phase times through the cache.");
             var p=new ReplayMapReader.Player("Ahri",100);p.Samples.Add(new(0,new[]{new ReplayMapReader.Position(1000,1000),new ReplayMapReader.Position(1400,1000)},400));p.Samples.Add(new(1,new[]{new ReplayMapReader.Position(1400,1000)},0));
             Check(ReplayMapReader.At(p,.5) is {Evidence:ReplayEvidence.Interpolated,Point.X:1200},"Interpolate a matching waypoint path.");
             Check(ReplayMapReader.At(p,200) is {Evidence:ReplayEvidence.LastKnown,Point.X:1400},"Stationary champions retain their last position.");
@@ -101,7 +114,7 @@ internal static class ReplayMapChecks
             File.WriteAllBytes(wrong,File.ReadAllBytes(file)[..100]);Reject(()=>ReplayMapReader.Read(wrong,match,default),"Reject truncated replay.");
             using var cancellation=new CancellationTokenSource();cancellation.Cancel();
             try{await ReplayMapCache.LoadAsync(file,match,cancellation.Token,cache);throw new Exception("Cancellation ignored.");}catch(OperationCanceledException){}
-            Console.WriteLine("Replay map: synthetic ROFL2/Zstd, positions, ward/camp joins, projection, identity, cache and cancellation passed.");
+            Console.WriteLine("Replay map: synthetic ROFL2/Zstd, positions, wards, camps, deaths, respawns, recalls, Teleport, projection, cache and cancellation passed.");
         }
         finally{Directory.Delete(dir,true);}
     }

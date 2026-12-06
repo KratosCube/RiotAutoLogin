@@ -45,8 +45,7 @@ Research format reference: https://github.com/Toastaspiring/ROFL-X/blob/88954be6
   data on read, and serializes concurrent decodes to bound peak memory.
 - `ReplayEvidence`, source tags and nullable objective/champion-status/building
   observation models reserve space for future work. Farsight classification,
-  summoner Teleport, complete objectives and new patch profiles
-  are deliberately not implemented. Existing uncertain inhibitor/Nexus behavior
+  complete objectives and new patch profiles are deliberately not implemented. Existing uncertain inhibitor/Nexus behavior
   remains explicitly uncertain. Plates show recorded losses, not an invented
   remaining count when complete evidence is absent.
 
@@ -208,8 +207,10 @@ result records the respawn time and the end of the matched death interval. The
 existing map activity presentation is unchanged. The two original files yielded
 111 deaths and 107 respawns. The decoder also records corroborated recall
 intervals and distinguishes completed channels from interruptions. The verifier
-returned 109 completions and 47 interruptions. Complete death timer decoding,
-summoner Teleport and executions remain open.
+returned 109 completions and 47 interruptions. The verifier also returned 13
+corroborated Teleport sequences, with separate times for cast, launch and the
+terminal signal. Exact landing coordinates, interrupted Teleport, complete
+death timer decoding and executions remain open.
 
 Draw pauses playback and enables drag-to-draw in gold, blue or pink. Undo and Clear
 operate on session-only strokes. Points use normalized terrain coordinates, so

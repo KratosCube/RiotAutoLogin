@@ -13,7 +13,7 @@ internal static class ReplayMapFixture
     private static readonly byte[] Inverse = Convert.FromHexString("a671200b382edced7522d210777f67f53db9469d2ba827e8a3fa1512bae38f8259bdb1c5a03f92192536837649510293efbbdf6833b294f8c26dc84d1ff01d9800139ec6abe0b3e9d585d7313ea5a92cf21b56303b7399792f1ecbde64607ddb405a3aaa66b68cda9a1691b8878b245e0ecf78093981c1ada186d1ea2d97bf0d7b5262e284e4eb47896b4223289ca2d3035dec058d747245e52957f6a453f1d621b7d80aff8a1cf7c35f4834ce0c6ac79b0443acd9883c0f6f4ab47e9fd41a2a08ee4efc5bfe4be77cfdb06165e118a7703237016341355cf9fb07c96cf3544c80f458af8e96959014c4d069ccbec01706b5bce66e7a11504faeca44dd55cd26");
     internal static readonly string[] Champions = { "Ahri", "LeeSin", "Jinx", "Lulu", "Camille", "Syndra", "Lillia", "Caitlyn", "Nautilus", "Gnar" };
     internal static PerformanceMatch Match() => new() { Id="EUN1_123", Map=11, Seconds=360, OwnId=1, Queue=420, Patch="16.23", Players=Champions.Select((c,i)=>new PerformancePlayer {Id=i+1,Champion=c,Team=i<5?100:200}).ToList() };
-    internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false)
+    internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false, bool championTeleports=false)
     {
         using var output=File.Create(file);using var w=new BinaryWriter(output);
         w.Write(new byte[]{82,73,79,84,2,0});w.Write(Convert.FromHexString("8bbfcd5af2bc92db"));
@@ -110,6 +110,59 @@ internal static class ReplayMapFixture
                     short x = fountain ? (short)(blueTeam ? -3482 : 3491) : (short)-1179;
                     short z = fountain ? (short)(blueTeam ? -3475 : 3489) : (short)-206;
                     MovementPoint(b, time + .05f, player, x, z);
+                }
+            }
+            if (championTeleports)
+            {
+                const uint blue = 0x40000151, red = 0x40000156;
+                TeleportCast(20, blue);
+                TeleportCast(20, red);
+                TeleportLaunch(23, blue);
+                TeleportLaunch(23, red);
+                TeleportArrival(25, blue);
+                TeleportArrival(25, blue); // The same-clock signals can be repeated.
+                TeleportArrival(26, red);
+
+                TeleportCast(40, blue);
+                TeleportLaunch(43, blue, token: 2);
+                TeleportArrival(45, blue);
+                TeleportCast(60, blue);
+                TeleportLaunch(63, blue);
+                TeleportArrival(65, blue, extraOffset: .5f);
+                TeleportCast(80, blue);
+                TeleportArrival(85, blue); // No travel start.
+                TeleportCast(100, blue);
+                TeleportLaunch(103, blue); // No arrival.
+
+                void TeleportVector(float time, uint player, byte token)
+                {
+                    byte[] data = Convert.FromHexString("a5000000000000000000000000cd7f7f90");
+                    data[1] = token;
+                    Packet(b, time, 1, 111, player, data, time);
+                }
+
+                void TeleportCast(float time, uint player)
+                {
+                    Packet(b, time, 1, 875, player,
+                        Convert.FromHexString("a5040f1b8fd40258026ead4e5739b84a1b1b0258074a4efafdf9f9c8"), time);
+                    Packet(b, time, 1, 1025, player, new byte[27], time);
+                    TeleportVector(time, player, 1);
+                }
+
+                void TeleportLaunch(float time, uint player, byte token = 1)
+                {
+                    Packet(b, time, 1, 978, player, new byte[] { 0x18 }, time);
+                    Packet(b, time, 1, 607, player, new byte[] { 0xdb }, time);
+                    Packet(b, time, 1, 356, player, new byte[] { 0x5e }, time);
+                    TeleportVector(time, player, token);
+                }
+
+                void TeleportArrival(float time, uint player, float extraOffset = 0)
+                {
+                    Packet(b, time, 1, 978, player, new byte[] { 0x19 }, time);
+                    Packet(b, time, 1, 607, player, new byte[] { 0xda }, time);
+                    Packet(b, time, 1, 356, player, new byte[] { 0x5f }, time);
+                    Packet(b, time, 1, 1025, player, new byte[] { 0xf4 }, time + extraOffset);
                 }
             }
         }

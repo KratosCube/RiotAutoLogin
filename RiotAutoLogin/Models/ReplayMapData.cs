@@ -12,7 +12,7 @@ internal enum ReplayChampionStatusKind { Death, Respawn, Recall, Teleport, Recal
 internal sealed record ReplayObjectiveObservation(ReplayObjectiveKind Kind, string? Variant,
     double Time, bool? Alive, double? NextSpawn, ReplaySource Source, ReplayEvidence Evidence);
 internal sealed record ReplayChampionStatus(int Player, double Time, ReplayChampionStatusKind Kind,
-    double? End, ReplaySource Source, ReplayEvidence Evidence, int? Killer = null);
+    double? End, ReplaySource Source, ReplayEvidence Evidence, int? Killer = null, double? ChannelEnd = null);
 internal sealed record ReplayBuildingObservation(string Name, int Team, double Time,
     bool? Alive, int? PlatesRemaining, ReplaySource Source, ReplayEvidence Evidence);
 

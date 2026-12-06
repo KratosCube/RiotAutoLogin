@@ -157,10 +157,5 @@ internal static partial class ReplayMapReader
             }
         }
 
-        match.ChampionStates.Sort((a, b) =>
-        {
-            int time = a.Time.CompareTo(b.Time);
-            return time != 0 ? time : a.Player.CompareTo(b.Player);
-        });
     }
 }
