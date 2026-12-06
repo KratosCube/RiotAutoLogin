@@ -123,8 +123,14 @@ internal static class ReplayMapChecks
                 new(0x4000012d, ReplayStructureKind.Inhibitor, 200, 120),
                 new(0x4000014f, ReplayStructureKind.Nexus, 200, 359)
             }), "Require same-tick corroboration, merge repeat announcements, and use initial team visibility.");
+            Check(structures.StructureSites.SequenceEqual(new ReplayMapReader.StructureSite[] {
+                new(0x4000012b, ReplayStructureKind.OuterTurret, 100, new(983.25, 10441.5)),
+                new(0x4000013f, ReplayStructureKind.FountainTurret, 100, new(105, 134)),
+                new(0x40000250, ReplayStructureKind.Nexus, 200, new(13243, 13235))
+            }), "Decode fractional and fountain turret coordinates and link separate nexus geometry by team.");
             var cachedStructures = await ReplayMapCache.LoadAsync(structureFile, match, default, structureCache);
-            Check(cachedStructures.StructureDestructions.SequenceEqual(structures.StructureDestructions),
+            Check(cachedStructures.StructureDestructions.SequenceEqual(structures.StructureDestructions) &&
+                cachedStructures.StructureSites.SequenceEqual(structures.StructureSites),
                 "Preserve ROFL structure destructions in the replay map cache.");
             string lateFarsight = Path.Combine(dir, "late-farsight.rofl");
             ReplayMapFixture.Write(lateFarsight, inventory: true, lateFarsight: true);

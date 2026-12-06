@@ -22,6 +22,9 @@ internal static class ReplayMapFixture
         const uint turret = 0x4000012b;
         const uint inhibitor = 0x4000012d;
         const uint nexus = 0x4000014f;
+        const uint nexusGeometry = 0x40000250;
+        const uint fountain = 0x4000013f;
+        const uint disputedTurret = 0x4000013d;
         using var key=new MemoryStream();using(var b=new BinaryWriter(key,Encoding.UTF8,true))
         {
             for(int i=0;i<10;i++)Packet(b,0,1,1012,0x40000151u+(uint)i,Position(1000+i*1000,1500+i*900,16));
@@ -30,11 +33,27 @@ internal static class ReplayMapFixture
             {
                 var turretSignature = new byte[41];
                 Convert.FromHexString("bf74f58974ad").CopyTo(turretSignature, 0);
+                Packet(b, 0, 1, 944, turret, Convert.FromHexString("b154cc7ac0de3573ce09d873"));
                 Packet(b, 0, 1, 1012, turret, turretSignature);
+                var fountainSignature = new byte[41];
+                Convert.FromHexString("bf74f57672ad").CopyTo(fountainSignature, 0);
+                Packet(b, 0, 1, 1012, fountain, fountainSignature);
+                Packet(b, 0, 1, 944, fountain, Convert.FromHexString("b1584c7aad70737317ec7373"));
+                Packet(b, 0, 1, 66, fountain, new byte[] { 0x77, 0x8f });
+                Packet(b, 0, 1, 1012, disputedTurret, turretSignature);
+                Packet(b, 0, 1, 66, disputedTurret, new byte[] { 0x77, 0x8f });
+                Packet(b, 0, 1, 944, disputedTurret, Convert.FromHexString("b1584c7aad70737317ec7373"));
+                Packet(b, 0, 1, 944, disputedTurret, Convert.FromHexString("b1584c7aadff737317957373"));
                 Packet(b, 0, 1, 66, turret, new byte[] { 0x77, 0x8f });
                 Packet(b, 0, 1, 1012, inhibitor, Convert.FromHexString("be71a6"));
+                Packet(b, 0, 1, 944, inhibitor, Convert.FromHexString("b154cc7ac0de3573ce09d873"));
                 Packet(b, 0, 1, 947, inhibitor, new byte[] { 0x91 });
                 Packet(b, 0, 1, 1012, nexus, Convert.FromHexString("be71a6"));
+                var model = new byte[68];
+                model[0] = 0xcc;
+                Convert.FromHexString("cddd9eebed0cebebcddddeeb").CopyTo(model, 29);
+                Packet(b, 0, 1, 187, nexusGeometry, model);
+                Packet(b, 0, 1, 944, nexusGeometry, Convert.FromHexString("b158dd6ace61b973ce61f173"));
             }
         }
         Chunk(w,2,key.ToArray(),compressed);
@@ -237,6 +256,7 @@ internal static class ReplayMapFixture
                 Packet(b, 60, 1, 66, inhibitor, new byte[] { 0x77, 0xdb });
                 Packet(b, 60, 1, 66, nexus, new byte[] { 0x77, 0xdb });
                 Packet(b, 60, 1, 66, turret, new byte[] { 0x77, 0xdb });
+                Packet(b, 60, 1, 944, turret, Convert.FromHexString("b1584c7aad70737317ec7373"));
             }
             Chunk(w, 2, snapshot.ToArray(), compressed);
             using var destruction = new MemoryStream();

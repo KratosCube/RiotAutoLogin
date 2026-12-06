@@ -498,52 +498,67 @@ samples survives long enough after a kill to observe a respawn. Both files
 were used to determine the layout, so a separate third replay is still
 needed for a holdout.
 
-### Turret positions in the opening snapshot
+### Turret and nexus coordinates from keyframes
 
-The channel 1 packet 944 in the zero-time keyframe is 12 bytes for all 24
-turrets, including the two fountain turrets. Its two final four-byte words
-encode world X and Z as big-endian Float32s after byte substitution. Both
-replays have identical coordinate bytes for every turret. Packet 944 was
-not present on the initial inhibitor and nexus entities in these samples.
+Channel 1 packet 944 carries two big-endian Float32s (world X, Z) in its
+final eight bytes. The coordinate offset is 4, 8 or 9 for payload lengths
+12, 16 or 17 respectively. Decode each byte with the 256-entry
+`SnapshotPositionCodec` in `ReplayMapReader.Structures.cs`. This is a
+separate substitution from packet 1012.
 
-These encoded:plain byte pairs were fitted against 16 public turret
-anchors. Use the zero-time record. Later 944 payloads can grow to 16 bytes
-and were outside this validation.
+The full substitution was recovered by pairing the 16-byte variant in A
+with already decoded packet 1012 Float32 coordinate tails. Join on
+`(chunk, entity, game time, extra clock)` and require finite, in-bounds
+1012 coordinates with a unit direction vector. All 256 byte values
+occur, with no contradictions or repeated decoded values. The previous
+53-pair map based on approximate map anchors is superseded.
 
-```text
-00:85 07:d8 09:23 0b:9c 0f:88 13:bd 14:60 18:54 1d:80
-2a:c0 2b:e0 2e:96 34:f8 45:48 46:51 47:c8 4b:38 4c:55
-4d:64 56:8c 57:20 59:04 62:a0 64:f0 6a:86 73:00 74:2d
-7a:18 7d:30 9b:50 9d:9d 9e:d1 a4:0b ab:40 b1:58 b8:25
-b9:ec bc:1c c0:44 c1:3c c3:b9 c5:2f cc:b0 ce:46 d0:24
-d5:45 de:75 e5:1e ed:b6 ee:67 f1:cc f2:c4 f9:c7
-```
+| Validation cohort | 12-byte 944 | 16-byte 944 | 17-byte 944 |
+|---|---:|---:|---:|
+| A, exact matches to 1012 | 36/36 | 1,661/1,661 (fit) | 1,855/1,855 |
+| B, exact matches to 1012 | 36/36 | 1,313/1,313 | 2,049/2,049 |
 
-All 16 fitted anchors decode to their exact published X/Z pairs. For the
-six other lane or nexus turrets, bound the two positive floats by replacing
-unknown bytes with 0 for the lower bound and 255 for the upper bound.
-Compare the bounds against anchors with the same team and tier. Each
-unknown case contains exactly one [public map anchor](https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/rift-layout-source.json),
-allowing one unit for the older terrain data and rounding. The fixed
-53-byte lookup was unchanged for these six objects and for replay B.
+The native reader uses 12-byte packet 944 from the opening keyframe to
+populate `StructureSites`. It identifies turrets by their 1012 signature,
+takes the defending team from unambiguous initial 66 visibility and joins
+geometry by entity address. For turrets, `StructureDestructions` and
+`StructureSites` use the same address. This located all 26 decoded turret
+destructions across A and B. There are 24 turret locations in each replay
+including both fountain turrets. Later 944 turret positions are
+identical to the opening positions in both files.
 
-| Team | Tier | Address | Matching anchor X / Z |
-|---|---|---|---|
-| Blue | Base | `0x40000145` | 1169 / 4287 |
-| Blue | Nexus turret | `0x40000137` | 2177 / 1807 |
-| Blue | Nexus turret | `0x4000013d` | 1748 / 2270 |
-| Red | Outer | `0x40000147` | 13866 / 4505 |
-| Red | Nexus turret | `0x40000135` | 13052 / 12612 |
-| Red | Nexus turret | `0x4000014a` | 12611 / 13084 |
+Most lane/nexus turret positions match the older map assets exactly.
+Three recorded positions differ. Use the exact wire values.
 
-These six matches identify map structures. They do not recover all
-fractional coordinate bits from the wire. The unknown bytes include
-`01`, `22`, `35`, `5d`, `b5` and `eb`. The two fountain turret
-positions, inhibitor and nexus coordinates, and the complete byte
-substitution remain open. The native structure records currently carry
-the time, team and type. The map's positioned structure and plate events
-still come from the saved API timeline. The ROFL structure observations
-do not attribute a last hit or provide a plate count.
+| Structure | Team | X | Z |
+|---|---|---:|---:|
+| Top base turret | Blue | 1167.16626 | 4274.63135 |
+| Nexus turret near top approach | Blue | 1758.49670 | 2246.05078 |
+| Bot outer turret | Red | 13861.38184 | 4516.81006 |
+| Fountain turret | Blue | 105 | 134 |
+| Fountain turret | Red | 14576 | 14693 |
+
+Nexus positions are recorded on separate entities whose addresses differ
+between games. Identify these entities using a 68-byte opening packet 187
+with first byte `cc` and the following bytes at offsets 29–40. Require
+a unique candidate for the team and 944 coordinates on the same entity.
+
+| Team | Packet 187 signature | X | Z |
+|---|---|---:|---:|
+| Blue | `c9e646b9ed0cebebc9aafc03` | 1550.6689453125 | 1660.3189697265625 |
+| Red | `cddd9eebed0cebebcddddeeb` | 13243 | 13235 |
+
+In both replays, the two locations also decode from packet 1012 on the
+same geometry entities and match the [public map site data](https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/rift-layout-source.json).
+To match a nexus destruction with its site, use the defending team and
+the `Nexus` kind. The destruction target address and geometry address
+are distinct.
+
+No inhibitor address or early coordinate-bearing entity yielded a 944
+position at an inhibitor site. The native output has precise turret and
+nexus coordinates. The map renderer's timed structure events still come
+from the saved API timeline. ROFL does not yet supply verified plate
+counts, inhibitor locations or inhibitor respawns.
 
 
 Static 22 turrets, 6 inhibitors, 2 nexuses from older asset anchors (source below). Riot Match V5 timeline: BUILDING_KILL, TURRET_PLATE_DESTROYED; use original timestamp ms, position.x/y -> X/Z, teamId = **building owner team**, not actor team, buildingType, towerType, laneType. Existing PerformanceParser now saves nullable map fields; ReviewEvent.Team remains actor team. Map with compatible team/kind/tier, distance <=200 and >=100 margin from next candidate. Preserve old caches; old cached detail v2 can lack map fields, so import matching raw timeline. No fake plate counts. Inhibitor 300s threshold means uncertain subsequent state, not measured respawn. No real API timeline for the research matches tested. Do not use API ward-event locations or player locations as ward positions.

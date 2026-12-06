@@ -88,6 +88,13 @@ internal static class ReplayMapCache
             p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
         d.Wards != null && d.Camps != null && d.Attachments != null && d.ChampionStates != null &&
+        d.StructureSites is { Count: <= 26 } &&
+        d.StructureSites.Select(site => site.Entity).Distinct().Count() == d.StructureSites.Count &&
+        d.StructureSites.All(site => site.Team is 100 or 200 && site.Point.Valid &&
+            (site.Kind == ReplayStructureKind.Nexus ? ReplayMapReader.IsStructureGeometryAddress(site.Entity) :
+                ReplayMapReader.IsStaticStructureAddress(site.Entity) &&
+                site.Kind is ReplayStructureKind.OuterTurret or ReplayStructureKind.InnerTurret or
+                    ReplayStructureKind.BaseTurret or ReplayStructureKind.NexusTurret or ReplayStructureKind.FountainTurret)) &&
         d.StructureDestructions != null && d.StructureDestructions.All(e =>
             ReplayMapReader.IsStaticStructureAddress(e.Entity) && Enum.IsDefined(e.Kind) &&
             e.Team is 100 or 200 && double.IsFinite(e.Time) && e.Time >= 0 && e.Time <= d.Duration) &&

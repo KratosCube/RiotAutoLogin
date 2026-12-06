@@ -18,6 +18,9 @@ internal static class ReplayVerifier
             playersAtZero=data.Players.Count(p=>ReplayMapReader.At(p,0)!=null),
             wards=data.Wards.Count,knownWardEnds=data.Wards.Count(w=>w.End.HasValue),
             campIntervals=data.Camps.Count,attachments=data.Attachments.Count,
+            turretSites=data.StructureSites.Count(s=>s.Kind!=RiotAutoLogin.Models.ReplayStructureKind.Nexus),
+            nexusSites=data.StructureSites.Count(s=>s.Kind==RiotAutoLogin.Models.ReplayStructureKind.Nexus),
+            turretDestructionsWithSite=data.StructureDestructions.Count(e=>data.StructureSites.Any(site=>site.Entity==e.Entity)),
             structures=data.StructureDestructions.GroupBy(e=>new {e.Team,e.Kind})
                 .OrderBy(g=>g.Key.Team).ThenBy(g=>g.Key.Kind)
                 .Select(g=>new { team=g.Key.Team, kind=g.Key.Kind.ToString(), count=g.Count() }),
