@@ -157,21 +157,101 @@ D LUT:
 ```
 Counts match K+D+A for all 20 players. Model constraints: monotonic individual counters, sum increments exactly one, death stream ties, final totals match metadata. All six field orders searched, only K,A,D consistent. Train on A: 212/212, frozen on B: 133/135, two unknown high kill symbols, zero known contradictions. Expanded table uses both. Unknown selectors must not be guessed.
 
-Deaths: channel 1 packets 67 and 1183 at exact same victim and both clocks; A 61 pairs, B 50 pairs, all have KDA update. 67 len5 is death-state/timer candidate, timer numeric encoding unsolved. 1183 last2 substituted canonical VarUInt32 low ID; killer entity=low|0x40000000. Partial LUT:
+Deaths: channel 1 packets 67 and 1183 at exact same victim and both clocks; A 61 pairs, B 50 pairs, all have KDA update. 67 len5 is a death-state signal with a partially recovered timer (see below). 1183 last2 substituted canonical VarUInt32 low ID; killer entity=low|0x40000000. Partial LUT:
 ```json
 {"246":209,"235":2,"66":215,"165":217,"60":213,"209":210,"13":214,"37":218,"198":212,"57":211,"5":216}
 ```
-Fit from 59 unambiguous single-kill contexts in A; 61/61 A and 50/50 B, 48 independent single-kill contexts B; all kill counts match, no same-team killers, 107 unambiguous assist-team contexts agree. One simultaneous double kill needs decoded identity not time alone. Executions/non-champion killers not validated. Fixed bijection between last4 of 67 and aligned field of 1183 failed. Respawn/recall not established.
+Fit from 59 unambiguous single-kill contexts in A; 61/61 A and 50/50 B, 48 independent single-kill contexts B; all kill counts match, no same-team killers, 107 unambiguous assist-team contexts agree. One simultaneous double kill needs decoded identity not time alone. Executions/non-champion killers not validated. Fixed bijection between last4 of 67 and aligned field of 1183 failed.
 
 The C# port in `ReplayMapReader.Deaths.cs` uses gameplay channel 1 only. It
 joins the five-byte state packet, recognised enemy killer tail and decoded
 positive death count by victim, chunk and both clocks. It coalesces identical
 repeats and skips conflicting values, duplicate death ordinals and counts
-after a gap. These are corroborated experimental events. The port needs
-comparison against the two original local replays and an independent match.
+after a gap. These are corroborated experimental events. The C# verifier
+returned 61 and 50 deaths on the two original files. A third match remains
+necessary to validate generalization.
 The portable verifier reports `replayDeaths` without identifying players.
 Synthetic checks cover simultaneous victims, inline and dynamic counts,
 clock mismatches, and invalid or conflicting killer identities.
+
+### Champion respawns (16.23.841.8428)
+
+The 1098 marker is paired with 415 and 631 on gameplay channel 1, for the same
+player, chunk and both clocks. Its 13-byte form has a header from
+`56/5a/5c/5e`, four uninterpreted bytes and an eight-byte team signature. The
+9-byte form uses header `50`, omits those four bytes and has the same team
+signature. The signatures are in `ReplayMapReader.Respawns.cs`. Neither the
+intermediate four bytes nor the numeric meaning of the signature is established.
+
+Every observed triplet follows a death. The first independent movement sample
+is 33–67 ms later, within 250 units of the player's team fountain. In these
+matches it is more than 1,000 units from the previous observation. Distance
+from the previous point was used as a cross-check only, because a champion can
+die inside the fountain. The 13-byte form occurs 58 times in match A and 40 times
+in B. The 9 additional instances of the short form were discovered in B.
+
+The native reader retains one unique marker per confirmed death interval and
+requires a real position sample within 100 ms of the marker. It uses the marker
+time for the respawn and sets the matching death's end. It keeps intervals open
+when the marker is missing or ambiguous. The verifier returned 58/61 and 49/50
+respectively. The four unmatched deaths are in the final 5–35 seconds of their
+matches, with no respawn observation before the end. Executions and other
+resurrection mechanics still need independent validation.
+
+#### Partial death timer
+
+Packet 67's final four bytes fit a per-byte substitution over a little-endian
+Float32. A trial fixed encoded `5a → 00`, `74 → 41`, `e8 → 42` (hex),
+then fit a one-to-one byte mapping against the measured alternate-clock
+death-to-respawn interval in A. The Float32 target was allowed to be at most
+34 ms below the interval or 1 ms above it to allow tick-scale timing variation.
+Only byte values unique under those assumptions were kept. The model
+constrained 34 of 79 observed encoded symbols uniquely, including the three
+fixed labels. The frozen partial table fully decoded 29 of 49 paired events in
+B. The decoded interval was 0.24–31.49 ms shorter than observed. Other values
+are underdetermined at this timing precision. The native reader uses the
+observed respawn marker for interval ends and does not apply the timer model.
+
+### Champion recalls (16.23.841.8428)
+
+The 45 family carries different signatures for the start, natural end and
+interruption of a recall channel. The C# port in `ReplayMapReader.Recalls.cs`
+requires corroboration per player, chunk and both clocks.
+
+| Edge | Channel 1 packet evidence |
+|---|---|
+| Start | A known 14-byte 45 start signature, a matching 3-byte 1143 cast marker, and packet 1025 with 15 or 20 bytes |
+| Complete | A known 16-byte 45 end signature and the 14-byte 714 transition signature for that player's team |
+| Interrupted | A different 14-byte 45 signature, a compatible 4-byte 729 marker, and 1025 payload `f4` |
+
+A 15-byte 1025 start variant consistently precedes an eight-second channel.
+The 20-byte variant precedes a four-second channel. Hand of Baron is one game
+mechanic that shortens recall. The decoder labels the observed duration and
+does not attribute an individual channel to a buff without separate evidence. A completion also needs the first actual
+position sample to be in the player's fountain within 100 ms. A fountain jump
+by itself, or a 714 message with a different payload, is insufficient. Four 714
+messages with other payloads coincided with interruption; none was a return.
+
+| Validation | A | B |
+|---|---:|---:|
+| Started and paired | 88 | 68 |
+| Completed in about eight seconds | 51 | 49 |
+| Completed in about four seconds | 7 | 2 |
+| Interrupted | 30 | 17 |
+
+All 109 completions are followed by a fountain observation after 33–67 ms. Of
+the 47 interruptions, 42 have a position within 100 ms and none of those 42
+is in the fountain. The 24-byte variants of 45 occur only within a detected
+recall interval in these files (2,045 records in A and 1,662 in B). Each normal
+completion contains 30 of these records and each short completion contains 15,
+usually spaced by 267–268 ms. The payload semantics are still unknown and these
+periodic messages are not necessary for the native decoder.
+
+The offline verifier reports completed and interrupted counts. Each accepted
+interval keeps playback-clock start and end separately, and uses the second
+clock to check the duration. Unknown, orphan or conflicting edges do not create
+intervals. Other return abilities, the cause of an interruption, summoner
+Teleport and additional builds require separate validation.
 
 ## 10. Buildings, plate events, assets
 
@@ -200,7 +280,7 @@ V9 used frozen A coordinate/movement profile on B, no refitting. Some other rule
 Priority for next AI:
 1. Check developer CI and compare native reader against matrix on both local files; report missing/extra records and timing errors, not just visually plausible output. Add synthetic regression tests for byte-level transport, codecs, truncated paths, ambiguous offsets, exact two-clock joins, missing ends and version rejection. Test early opening and attachment in Windows; separate observed positions from visual reconstruction. Native implementation may differ from prototype; do not assume parity.
 2. Generalize player mapping and other build profiles, with new independent holdout. Do not widen fingerprint acceptance without evidence.
-3. Decode death timer and actual respawn/recall using 67/1183/KDA and snapshots; distinguish stationary, dead, attached and missing. Consider disconnected entities and executions. Integrate only after validating.
+3. Validate respawns and recalls in a third file. Investigate summoner Teleport, remaining death timer bytes, disconnected entities, executions and alternative resurrection mechanics.
 4. Solve 27 unresolved groups and remaining 1012 variants, camp timer 370, more objective types, Farsight/unknown wards, and structure ID/respawn decoding. Preserve missing data as null.
 5. Improve API timeline cache enrichment/version migration and verify real asset paths/alignment for patch and terrain. Heatmaps/pathing/vision coverage only after reliable positions and separately validated visibility/terrain. No live game integration.
 

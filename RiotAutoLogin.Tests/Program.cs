@@ -9,6 +9,7 @@ if (args.Length == 2 && args[0] == "--replay-check")
 }
 if (args.Length == 1 && args[0] == "--replay-smoke")
 {
+    await ReplayMapChecks.Run();
     string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".rofl");
     try{ReplayMapFixture.Write(path,true);ReplayVerifier.Run(path);}finally{File.Delete(path);}return;
 }

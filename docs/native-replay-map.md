@@ -4,7 +4,7 @@
 
 Open Analytics → Matches → selected match → Open replay map. The viewer tries Documents/League of Legends/Replays, or select a local ROFL manually. No Python or client execution is required. Only the ROFL2 build 16.23.841.8428 / fingerprint 8bbfcd5af2bc92db is supported. Never apply this packet profile to another build. File size, chunk sizes, decoded size and packet counts are bounded; signatures are not cryptographically verified. Roster and duration must match the selected match. No replay or match-specific report is distributed.
 
-The native decoder ports the experimental V10/V11 waypoint groups (96), keyframes and positions (1012), ward placement / end candidates, camp respawn markers and Yuumi attachment correlations. Two offline research matches supported the profile, and the C# port now has synthetic decoder and native Windows UI coverage; comparison with the same local files is still required. Interpolation is not a continuous simulation. Death/recall, exact missing camp lifecycles, vision geometry and new patch profiles are not implemented. Unknown positions/states are marked. Camp names are matched to older static map anchors, not assumed active outside observed intervals. Champion portrait loading uses the existing Data Dragon cache; map and objective images use public CommunityDragon CDN with visible fallback if unavailable. The map uses documented historical bounds; exact landmark alignment still requires comparison with the original local replays. CI checks the pinned CDN assets and native screenshots. Static building positions are based on the 16.18 map asset extraction from https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/rift-layout-source.json . Building kills and plates are mapped from saved Riot API positions, or import the original Match V5 timeline JSON if older cached timelines lack these fields. No API key is needed for local parsing. Nexus destruction and inhibitor respawn remain uncertain. No match-derived building identity heuristic is applied to other games.
+The native decoder ports the experimental V10/V11 waypoint groups (96), keyframes and positions (1012), ward placement / end candidates, camp respawn markers and Yuumi attachment correlations. Two offline research matches supported the profile. The C# port has synthetic decoder tests, native Windows UI coverage and aggregate verification on those same local files. Interpolation is not a continuous simulation. Complete camp lifecycles, vision geometry and additional patch profiles remain open. Unknown positions/states are marked. Camp names are matched to older static map anchors, not assumed active outside observed intervals. Champion portrait loading uses the existing Data Dragon cache; map and objective images use public CommunityDragon CDN with visible fallback if unavailable. The map uses documented historical bounds; exact landmark alignment still requires comparison with the original local replays. CI checks the pinned CDN assets and native screenshots. Static building positions are based on the 16.18 map asset extraction from https://github.com/Sir-Teo/web-lol/blob/e17bb830c3d6bb565cbec2260103a77c42801636/docs/reference/rift-layout-source.json . Building kills and plates are mapped from saved Riot API positions, or import the original Match V5 timeline JSON if older cached timelines lack these fields. No API key is needed for local parsing. Nexus destruction and inhibitor respawn remain uncertain. No match-derived building identity heuristic is applied to other games.
 
 Research format reference: https://github.com/Toastaspiring/ROFL-X/blob/88954be66da506f188fbd134944fdfd8334ad846/src/rofl/block.rs and https://github.com/Toastaspiring/ROFL-X/blob/main/src/packet/handlers/waypoints.rs (movement layout). Implementation is independent. The build-specific numerical profile is included; private replay samples, names of accounts and report exports are not included.
 
@@ -45,7 +45,7 @@ Research format reference: https://github.com/Toastaspiring/ROFL-X/blob/88954be6
   data on read, and serializes concurrent decodes to bound peak memory.
 - `ReplayEvidence`, source tags and nullable objective/champion-status/building
   observation models reserve space for future work. Farsight classification,
-  champion death/respawn/recall/teleport, complete objectives and new patch profiles
+  summoner Teleport, complete objectives and new patch profiles
   are deliberately not implemented. Existing uncertain inhibitor/Nexus behavior
   remains explicitly uncertain. Plates show recorded losses, not an invented
   remaining count when complete evidence is absent.
@@ -65,12 +65,11 @@ and building events. CI validates the eight pinned game-asset URLs and retains
 its portrait stand-in is test-only. Existing portrait fixtures are reused.
 
 No private ROFL inputs from the two historical research matches are committed.
-Synthetic regression coverage does **not** establish native parity with those
-matches. Before merging into stable, compare the C# output and positions against
-those same local files and the historical HTML/decoder output, especially first
-40 seconds, Yuumi intervals and ward counts/lifetimes. No new patch is supported
-until its full profile has independent validation.
-
+The native verifier reproduced 105 and 100 wards, 30 and 28 camp intervals, and
+30 attachments in the Yuumi match. It also found 61 and 50 champion deaths, with
+58 and 49 observed respawns. These aggregate results leave detailed position and
+timing parity, including the first 40 seconds, to separate checks. Additional
+patches require validation of their own profiles.
 
 ### Replay selection and visible failures
 
@@ -202,8 +201,15 @@ joined replay packets. Map locations come from the position stream and are marke
 uncertain when approximate. The visual timeline can show these events offline,
 with an own-player track only where the match perspective is known. A Riot
 timeline with kill events takes precedence to avoid duplicate deaths on two clocks.
-The current profile still needs real-replay parity checks. Recall, respawn, death
-timers and executions remain unresolved.
+The portable C# verifier also reports corroborated champion respawns. A known
+team-specific packet pattern and two companion messages must agree on player and
+both clocks. A nearby recorded fountain position corroborates the signal. The
+result records the respawn time and the end of the matched death interval. The
+existing map activity presentation is unchanged. The two original files yielded
+111 deaths and 107 respawns. The decoder also records corroborated recall
+intervals and distinguishes completed channels from interruptions. The verifier
+returned 109 completions and 47 interruptions. Complete death timer decoding,
+summoner Teleport and executions remain open.
 
 Draw pauses playback and enables drag-to-draw in gold, blue or pink. Undo and Clear
 operate on session-only strokes. Points use normalized terrain coordinates, so

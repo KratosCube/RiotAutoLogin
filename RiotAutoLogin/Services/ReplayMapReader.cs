@@ -167,6 +167,8 @@ internal static partial class ReplayMapReader
         var ends=new Dictionary<uint,List<double>>(); var keyPresence=new Dictionary<int,HashSet<uint>>(); var keyTimes=new Dictionary<int,double>();
         var signals=new Dictionary<Clock,List<Signal>>(); var notes=new List<string>();
         var deathSignals = new Dictionary<(Clock At, int Victim), DeathSignals>();
+        var respawnMarkers = new List<(Clock At, int Player)>();
+        var recallEdges = new List<(Clock At, int Player, RecallEdge Edge)>();
         int yuumi=Array.FindIndex(result.Players,p=>NameKey(p.Champion)=="yuumi");
         int chunks=0,blocks=0; long decoded=0;
         stream.Position=start;
@@ -184,6 +186,8 @@ internal static partial class ReplayMapReader
             if(kind!=1&&kind!=2) continue;
             using var mem=new MemoryStream(bytes,false); using var r=new BinaryReader(mem);
             double time=0; uint entity=0; int packet=0; (Clock At,int Owner,int Block)? lastOwner=null;
+            var respawnSignals = new Dictionary<(Clock At, int Player), RespawnSignal>();
+            var recallSignals = new Dictionary<(Clock At, int Player), RecallSignal>();
             while(mem.Position<mem.Length)
             {
                 if((++blocks&4095)==0) cancel.ThrowIfCancellationRequested();
@@ -199,6 +203,26 @@ internal static partial class ReplayMapReader
                 {
                     ReadDeathSignal(r, size, packet, new Clock(chunks, time, extra), Index(entity), deathSignals);
                     continue;
+                }
+                if (kind == 1 && channel == 1 && IsPlayer(entity) &&
+                    time >= 0 && time <= result.Duration && IsRespawnSignal(packet, size))
+                {
+                    int player = Index(entity);
+                    ReadRespawnSignal(r, size, packet, new Clock(chunks, time, extra), player,
+                        result.Players[player].Team, respawnSignals);
+                    continue;
+                }
+                if (kind == 1 && channel == 1 && IsPlayer(entity) &&
+                    time >= 0 && time <= result.Duration && IsRecallSignal(packet, size))
+                {
+                    int player = Index(entity);
+                    var signal = ClassifyRecallSignal(packet, bytes.AsSpan((int)mem.Position, size),
+                        result.Players[player].Team);
+                    if (signal != RecallSignal.None)
+                    {
+                        var key = (new Clock(chunks, time, extra), player);
+                        recallSignals[key] = recallSignals.GetValueOrDefault(key) | signal;
+                    }
                 }
                 if(!(channel==1&&(packet is 187 or 1012 or 1143 or 338 or 1197||yuumi>=0&&packet is 758 or 1025 or 882)||kind==1&&channel==2&&packet==96))
                 { mem.Position+=size; continue; }
@@ -230,10 +254,15 @@ internal static partial class ReplayMapReader
                 else if(kind==1&&yuumi>=0&&IsPlayer(entity)&&packet is 758 or 1025 or 882)
                 { if(!signals.TryGetValue(at,out var list)) signals[at]=list=new(); list.Add(new(entity,packet,p)); }
             }
+            CollectRecallEdges(recallSignals, recallEdges);
+            foreach (var group in respawnSignals)
+                if (group.Value == RespawnSignal.Corroborated) respawnMarkers.Add(group.Key);
         }
         foreach(var player in result.Players) player.Samples.Sort((a,b)=>a.Time.CompareTo(b.Time));
         Check(result.Players.All(p=>p.Samples.Count>0),"No supported champion positions were found.");
         AddChampionDeaths(result, deathSignals);
+        AddChampionRespawns(result, respawnMarkers, deathSignals);
+        AddChampionRecalls(result, recallEdges);
         bool wardCounts=Enumerable.Range(0,10).All(i=>placements.Values.Count(p=>p.Owner==i)==Number(stats[i],"WARD_PLACED"));
         if(!wardCounts) notes.Add("Ward events could not be verified against match totals.");
         else

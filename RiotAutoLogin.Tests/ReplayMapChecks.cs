@@ -22,11 +22,16 @@ internal static class ReplayMapChecks
             string deathsFile = Path.Combine(dir, "deaths.rofl");
             ReplayMapFixture.Write(deathsFile, compressed: true, championDeaths: true);
             var deaths = await ReplayMapCache.LoadAsync(deathsFile, match, default, Path.Combine(dir, "death-cache"));
-            Check(deaths.ChampionStates.Select(e => (e.Player, e.Time, e.Killer)).SequenceEqual(
+            var deathEvents = deaths.ChampionStates.Where(e => e.Kind == ReplayChampionStatusKind.Death).ToArray();
+            Check(deathEvents.Select(e => (e.Player, e.Time, e.Killer)).SequenceEqual(
                 new (int, double, int?)[] { (0, 100.5, 5), (5, 100.5, 1), (0, 140, 5), (0, 180, 5) }),
                 "Decode only unambiguous champion deaths with matching clocks and increasing death counts.");
-            Check(deaths.ChampionStates.All(e => e.Kind == ReplayChampionStatusKind.Death && e.End == null &&
-                e.Evidence == ReplayEvidence.Corroborated), "Death packets do not establish a respawn time.");
+            Check(deathEvents.Select(e => e.End).SequenceEqual(new double?[] { 124, 124, null, null }),
+                "Close only death intervals corroborated by respawn packets and a fountain observation.");
+            var respawns = deaths.ChampionStates.Where(e => e.Kind == ReplayChampionStatusKind.Respawn).ToArray();
+            Check(respawns.Select(e => (e.Player, e.Time)).SequenceEqual(new[] { (0, 124d), (5, 124d) }) &&
+                respawns.All(e => e.Evidence == ReplayEvidence.Corroborated && e.Killer == null),
+                "Preserve simultaneous respawns. Reject mismatched clocks and positions outside the fountain.");
             var cachedDeaths = await ReplayMapCache.LoadAsync(deathsFile, match, default, Path.Combine(dir, "death-cache"));
             Check(cachedDeaths.ChampionStates.SequenceEqual(deaths.ChampionStates), "Decoded killer and death time survive cache reuse.");
             var activity = ReplayMapActivity.Build(deaths, null, null);
@@ -42,6 +47,21 @@ internal static class ReplayMapChecks
             Check(ReplayTimelineEvents.Build(match, riotTimeline, deaths).Single().Time == 100 &&
                 ReplayMapActivity.Build(deaths, match, riotTimeline).Count(e => e.Kind == "Death") == 1,
                 "Prefer Riot death events when present and do not duplicate them with the replay clock.");
+            string recallFile = Path.Combine(dir, "recalls.rofl");
+            ReplayMapFixture.Write(recallFile, compressed: true, championRecalls: true);
+            string recallCache = Path.Combine(dir, "recall-cache");
+            var recalls = await ReplayMapCache.LoadAsync(recallFile, match, default, recallCache);
+            Check(recalls.ChampionStates.Select(e => (e.Player, e.Time, e.End, e.Kind)).SequenceEqual(
+                new (int, double, double?, ReplayChampionStatusKind)[] {
+                    (0, 20, 28, ReplayChampionStatusKind.Recall),
+                    (5, 24, 28, ReplayChampionStatusKind.Recall),
+                    (0, 60, 61, ReplayChampionStatusKind.RecallInterrupted)
+                }), "Decode standard and short recalls, exact end clocks and interruption. Reject unmatched transitions.");
+            Check(recalls.ChampionStates.All(e => e.Evidence == ReplayEvidence.Corroborated && e.Killer == null),
+                "Recall intervals have corroborated evidence and no killer.");
+            var cachedRecalls = await ReplayMapCache.LoadAsync(recallFile, match, default, recallCache);
+            Check(cachedRecalls.ChampionStates.SequenceEqual(recalls.ChampionStates),
+                "The cache preserves recall outcomes and both ends of the interval.");
             var p=new ReplayMapReader.Player("Ahri",100);p.Samples.Add(new(0,new[]{new ReplayMapReader.Position(1000,1000),new ReplayMapReader.Position(1400,1000)},400));p.Samples.Add(new(1,new[]{new ReplayMapReader.Position(1400,1000)},0));
             Check(ReplayMapReader.At(p,.5) is {Evidence:ReplayEvidence.Interpolated,Point.X:1200},"Interpolate a matching waypoint path.");
             Check(ReplayMapReader.At(p,200) is {Evidence:ReplayEvidence.LastKnown,Point.X:1400},"Stationary champions retain their last position.");

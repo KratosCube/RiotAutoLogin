@@ -13,7 +13,7 @@ internal static class ReplayMapFixture
     private static readonly byte[] Inverse = Convert.FromHexString("a671200b382edced7522d210777f67f53db9469d2ba827e8a3fa1512bae38f8259bdb1c5a03f92192536837649510293efbbdf6833b294f8c26dc84d1ff01d9800139ec6abe0b3e9d585d7313ea5a92cf21b56303b7399792f1ecbde64607ddb405a3aaa66b68cda9a1691b8878b245e0ecf78093981c1ada186d1ea2d97bf0d7b5262e284e4eb47896b4223289ca2d3035dec058d747245e52957f6a453f1d621b7d80aff8a1cf7c35f4834ce0c6ac79b0443acd9883c0f6f4ab47e9fd41a2a08ee4efc5bfe4be77cfdb06165e118a7703237016341355cf9fb07c96cf3544c80f458af8e96959014c4d069ccbec01706b5bce66e7a11504faeca44dd55cd26");
     internal static readonly string[] Champions = { "Ahri", "LeeSin", "Jinx", "Lulu", "Camille", "Syndra", "Lillia", "Caitlyn", "Nautilus", "Gnar" };
     internal static PerformanceMatch Match() => new() { Id="EUN1_123", Map=11, Seconds=360, OwnId=1, Queue=420, Patch="16.23", Players=Champions.Select((c,i)=>new PerformancePlayer {Id=i+1,Champion=c,Team=i<5?100:200}).ToList() };
-    internal static void Write(string file, bool compressed=false, bool championDeaths=false)
+    internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false)
     {
         using var output=File.Create(file);using var w=new BinaryWriter(output);
         w.Write(new byte[]{82,73,79,84,2,0});w.Write(Convert.FromHexString("8bbfcd5af2bc92db"));
@@ -26,10 +26,8 @@ internal static class ReplayMapFixture
             // Recorded waypoint plan: (5000,7000) -> (5400,7000).
             using var route=new MemoryStream();using(var r=new BinaryWriter(route,Encoding.UTF8,true))
             { r.Write((ushort)4);r.Write(0x40000151u);r.Write(400f);r.Write((byte)0);r.Write((short)-1179);r.Write((short)-206);r.Write((short)-979);r.Write((short)-206); }
-            var body=route.ToArray();var movement=new byte[body.Length+3];Array.Fill(movement,(byte)255);
-            int half=(body.Length+1)/2;
-            for(int i=0;i<body.Length;i++)movement[3+i]=unchecked((byte)((i%2==0?body[i/2]:body[half+(body.Length-2-i)/2])+0x97));
-            Packet(b,1,2,96,0x40000151u,movement);
+            var body=route.ToArray();
+            Packet(b,1,2,96,0x40000151u,EncodeMovement(body));
             Packet(b,10,1,1143,0x40000151u,new byte[]{0,0});
             Packet(b,10,1,338,0x40001000u,new byte[]{0,0,238});
             var ward=new byte[22];ward[21]=0x42;Packet(b,10,1,187,0x40001000u,ward);
@@ -54,11 +52,64 @@ internal static class ReplayMapFixture
                 DeathPackets(330, leeSin, 13, firstDeath);
                 Packet(b,330,1,1183,leeSin,new byte[]{66,235}); // Conflicting killers.
 
+                byte[] blue = Convert.FromHexString("50e13b6424e1aa2424");
+                byte[] red = Convert.FromHexString("5e00000000eb74d024eb749424");
+                RespawnPackets(124, ahri, blue, -3482, -3475);
+                RespawnPackets(124, syndra, red, 3491, 3489);
+                RespawnPackets(164, ahri, blue, -3482, -3475, companionClock: 1);
+                RespawnPackets(205, ahri, blue, -1179, -206); // Movement is outside the fountain.
+
+                void RespawnPackets(float time, uint player, byte[] marker, short x, short z, float companionClock = 0)
+                {
+                    Packet(b, time, 1, 1098, player, marker);
+                    Packet(b, time, 1, 415, player, new byte[1]);
+                    Packet(b, time, 1, 631, player, new byte[1], companionClock);
+                    MovementPoint(b, time + .05f, player, x, z);
+                }
+
                 void DeathPackets(float time, uint victim, byte killer, byte[] kda, float killerClock = 0)
                 {
                     Packet(b,time,1,67,victim,new byte[5]);
                     Packet(b,time,1,1183,victim,new byte[]{killer,235},killerClock);
                     Packet(b,time,1,700,victim,kda);
+                }
+            }
+            if (championRecalls)
+            {
+                const uint blue = 0x40000151, red = 0x40000156;
+                RecallStart(20, blue, 15);
+                RecallStart(24, red, 20);
+                RecallEnd(28, blue, blueTeam: true);
+                RecallEnd(28, red, blueTeam: false);
+                RecallStart(60, blue, 15);
+                Packet(b, 61, 1, 45, blue, Convert.FromHexString("62918bdb3a63b3be8b8bb33adb6a"), 61);
+                Packet(b, 61, 1, 729, blue, new byte[] { 0x25, 0x12, 0, 0 }, 61);
+                Packet(b, 61, 1, 1025, blue, new byte[] { 0xf4 }, 61);
+
+                RecallStart(80, blue, 15);
+                RecallEnd(88, blue, blueTeam: true, extraOffset: .5f);
+                RecallStart(100, blue, 15);
+                RecallEnd(108, blue, blueTeam: false); // Wrong side's transition.
+                RecallStart(120, blue, 15);
+                RecallEnd(128, blue, blueTeam: true, fountain: false);
+                RecallStart(150, blue, 15); // No end signal.
+
+                void RecallStart(float time, uint player, int size)
+                {
+                    Packet(b, time, 1, 1025, player, new byte[size], time);
+                    Packet(b, time, 1, 45, player, Convert.FromHexString("62916365c2b3db7b8b8bb33adb6a"), time);
+                    Packet(b, time, 1, 1143, player, new byte[] { 0x88, 0x39, 0xf1 }, time);
+                }
+
+                void RecallEnd(float time, uint player, bool blueTeam, float extraOffset = 0, bool fountain = true)
+                {
+                    Packet(b, time, 1, 45, player, Convert.FromHexString("622963e86d3cc263abf38b8bb33adb6a"), time);
+                    Packet(b, time, 1, 714, player, Convert.FromHexString(blueTeam
+                        ? "e752f85baebef8f8f8f8f8f89cbe"
+                        : "e752f8cf0395f8f8f8f8f8750395"), time + extraOffset);
+                    short x = fountain ? (short)(blueTeam ? -3482 : 3491) : (short)-1179;
+                    short z = fountain ? (short)(blueTeam ? -3475 : 3489) : (short)-206;
+                    MovementPoint(b, time + .05f, player, x, z);
                 }
             }
         }
@@ -67,6 +118,32 @@ internal static class ReplayMapFixture
         byte[] meta=JsonSerializer.SerializeToUtf8Bytes(new {gameLength=360000,statsJson=JsonSerializer.Serialize(Champions.Select((c,i)=>new {SKIN=c,TEAM=i<5?100:200,WARD_PLACED=i==0?1:0,WARD_PLACED_DETECTOR=0}))});
         w.Write(meta);w.Write(meta.Length);
     }
+    private static void MovementPoint(BinaryWriter writer, float time, uint player, short x, short z)
+    {
+        using var path = new MemoryStream();
+        using (var points = new BinaryWriter(path, Encoding.UTF8, true))
+        {
+            points.Write((ushort)2);
+            points.Write(player);
+            points.Write(0f);
+            points.Write(x);
+            points.Write(z);
+        }
+        Packet(writer, time, 2, 96, player, EncodeMovement(path.ToArray()));
+    }
+
+    private static byte[] EncodeMovement(byte[] body)
+    {
+        var movement = new byte[body.Length + 3];
+        Array.Fill(movement, (byte)255);
+        for (int i = 0; i < body.Length; i++)
+        {
+            int source = i % 2 == 0 ? i / 2 : body.Length - 1 - i / 2;
+            movement[3 + i] = unchecked((byte)(body[source] + 0x97));
+        }
+        return movement;
+    }
+
     private static byte[] Position(float x,float z,int length)
     {
         byte[] data=new byte[length];int offset=length-16;
