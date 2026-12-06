@@ -175,3 +175,46 @@ partial-label coverage and selective matching. They do not validate real HP.
 No original replay files or private exports were available during this follow-up,
 so the earlier 540-snapshot measurements have not been independently reproduced
 and no new real-game label, gameplay HP layout, resource or damage codec is claimed.
+
+### Interval observations
+
+An independent measurement can constrain the HP value without identifying its
+exact Float32 bits. The anchor reader also accepts `independent-hp-interval`
+observations in the same digest-bound file. These filter the two witness tables
+and check consistency with existing labels, while leaving the byte map intact.
+
+```json
+{
+  "chunk": 0,
+  "blockOffset": 0,
+  "field": "current",
+  "sourceKind": "independent-hp-interval",
+  "lower": 831,
+  "upper": 832,
+  "lowerInclusive": false,
+  "upperInclusive": true,
+  "evidence": "Synthetic example; real use requires independent synchronized evidence"
+}
+```
+
+In the synthetic test, the candidate current-field word decodes to 832 under
+extensionA and 860 under extensionB. The interval `(831, 832]` eliminates B.
+This explicitly demonstrates that an interval may resolve this pair of witnesses
+without an exact Float32 reading. It does not show which witness is correct on a
+real replay or establish uniqueness among other possible permutations.
+
+A ceiling display of H would imply `(H-1, H]` only after independently verifying
+its rounding and synchronization. A floor display implies `[H, H+1)`. A display's
+integer, latency, rounding, regeneration between frames and snapshot timing all
+need consideration before constructing the interval. Any timing error must be
+reflected in the bound or left unresolved. Health during death contexts retains
+its unresolved semantics.
+
+The report schema is now version 2 and identifies exact and interval observation
+counts. Both interval endpoints and their inclusivity must be explicit, finite and
+nonempty. A contradictory known Float32 or disjoint bounds on repeated encoded
+words abort the audit. Rejecting both witnesses remains a valid result when
+neither matches an otherwise consistent independent observation. Exact anchors
+alone extend the byte map and supply words for the existing gameplay search.
+Six additional synthetic regressions bring the local suite to 50 passing tests.
+No original replay or new real HP measurement was available for this extension.
