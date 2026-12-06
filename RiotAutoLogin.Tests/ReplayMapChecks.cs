@@ -75,6 +75,22 @@ internal static class ReplayMapChecks
             var cachedTeleports = await ReplayMapCache.LoadAsync(teleportFile, match, default, teleportCache);
             Check(cachedTeleports.ChampionStates.SequenceEqual(teleports.ChampionStates),
                 "Persist a Teleport's three phase times through the cache.");
+            string visionFile = Path.Combine(dir, "visibility.rofl");
+            string visionCache = Path.Combine(dir, "visibility-cache");
+            ReplayMapFixture.Write(visionFile, compressed: true, vision: true);
+            var vision = await ReplayMapCache.LoadAsync(visionFile, match, default, visionCache);
+            Check(vision.Players[0].EnemyVisibility.SequenceEqual(
+                new ReplayVisibilityChange[] { new(5, true), new(5, false), new(8, true) }) &&
+                vision.Players[5].EnemyVisibility.SequenceEqual(new ReplayVisibilityChange[] { new(9, true) }) &&
+                vision.Players[1].EnemyVisibility.Length == 0,
+                "Record only enemy team transitions. Ignore keyframes and retain same-tick order.");
+            Check(vision.Wards.Single().Type == "Farsight ward" &&
+                vision.Wards.Single().EnemyVisibility.SequenceEqual(new ReplayVisibilityChange[] { new(10, true), new(45, false) }),
+                "Identify the observed BlueTrinket signature and collect its enemy visibility within its lifetime.");
+            var cachedVision = await ReplayMapCache.LoadAsync(visionFile, match, default, visionCache);
+            Check(cachedVision.Players[0].EnemyVisibility.SequenceEqual(vision.Players[0].EnemyVisibility) &&
+                cachedVision.Wards.Single().EnemyVisibility.SequenceEqual(vision.Wards.Single().EnemyVisibility),
+                "Enemy visibility is preserved in the replay map cache.");
             var p=new ReplayMapReader.Player("Ahri",100);p.Samples.Add(new(0,new[]{new ReplayMapReader.Position(1000,1000),new ReplayMapReader.Position(1400,1000)},400));p.Samples.Add(new(1,new[]{new ReplayMapReader.Position(1400,1000)},0));
             Check(ReplayMapReader.At(p,.5) is {Evidence:ReplayEvidence.Interpolated,Point.X:1200},"Interpolate a matching waypoint path.");
             Check(ReplayMapReader.At(p,200) is {Evidence:ReplayEvidence.LastKnown,Point.X:1400},"Stationary champions retain their last position.");
@@ -114,7 +130,7 @@ internal static class ReplayMapChecks
             File.WriteAllBytes(wrong,File.ReadAllBytes(file)[..100]);Reject(()=>ReplayMapReader.Read(wrong,match,default),"Reject truncated replay.");
             using var cancellation=new CancellationTokenSource();cancellation.Cancel();
             try{await ReplayMapCache.LoadAsync(file,match,cancellation.Token,cache);throw new Exception("Cancellation ignored.");}catch(OperationCanceledException){}
-            Console.WriteLine("Replay map: synthetic ROFL2/Zstd, positions, wards, camps, deaths, respawns, recalls, Teleport, projection, cache and cancellation passed.");
+            Console.WriteLine("Replay map: synthetic ROFL2/Zstd, positions, wards, camps, deaths, respawns, recalls, Teleport, visibility, projection, cache and cancellation passed.");
         }
         finally{Directory.Delete(dir,true);}
     }

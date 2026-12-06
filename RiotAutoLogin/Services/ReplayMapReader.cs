@@ -37,9 +37,13 @@ internal static partial class ReplayMapReader
         public string Champion { get; }
         public int Team { get; }
         public List<Sample> Samples { get; set; } = new();
+        public ReplayVisibilityChange[] EnemyVisibility { get; set; } = Array.Empty<ReplayVisibilityChange>();
         public Player(string champion,int team) { Champion=champion; Team=team; }
     }
-    internal sealed record Ward(int Owner, string Type, double Start, double? End, Position Point, Sample[] Snapshots);
+    internal sealed record Ward(int Owner, string Type, double Start, double? End, Position Point, Sample[] Snapshots)
+    {
+        public ReplayVisibilityChange[] EnemyVisibility { get; init; } = Array.Empty<ReplayVisibilityChange>();
+    }
     internal sealed record Camp(string Name, Position Point, double Start, double? End);
     internal sealed record Attachment(int Player,int Host,double Start,double End,double HostUntil);
     internal sealed class Match
@@ -162,6 +166,7 @@ internal static partial class ReplayMapReader
         Check(expected.Players.Count==10&&result.Players.All(p=>expected.Players.Count(q=>q.Team==p.Team&&NameKey(q.Champion)==NameKey(p.Champion))==1),"The champions in this replay do not match the selected game. Open the corresponding match in Analytics, then choose its replay.");
         var fileName=System.IO.Path.GetFileNameWithoutExtension(file).Replace('-','_');
         Check(!ReplayMapFiles.HasMatchName(fileName)||string.Equals(fileName,expected.Id,StringComparison.OrdinalIgnoreCase),"The replay belongs to a different match. Expected replay: "+expected.Id.Replace('_','-')+".rofl. Open the corresponding match in Analytics, or choose this game's replay.");
+        var visibility = new Dictionary<uint, List<VisibilitySignal>>();
         var creates=new Dictionary<uint,Creation>(); var placements=new Dictionary<uint,(int Owner,Clock At)>();
         var positions=new Dictionary<(uint,Clock),Position>(); var snapshots=new Dictionary<uint,List<Sample>>();
         var ends=new Dictionary<uint,List<double>>(); var keyPresence=new Dictionary<int,HashSet<uint>>(); var keyTimes=new Dictionary<int,double>();
@@ -200,6 +205,20 @@ internal static partial class ReplayMapReader
                 entity=(flag&32)!=0?unchecked((uint)(entity+r.ReadSByte())):r.ReadUInt32();
                 Check(double.IsFinite(time)&&float.IsFinite(extra)&&size>=0&&size<=mem.Length-mem.Position,"Invalid replay packet.");
                 int channel=flag&15;
+                if (kind == 1 && channel == 1 && (packet is 66 or 696) && size == 2)
+                {
+                    if (time >= 0 && time <= result.Duration)
+                    {
+                        var clock = new Clock(chunks, time, extra);
+                        // The first team signal can precede the ward placement marker.
+                        // Keep those from the creation frame, then only follow known wards and the roster.
+                        if (IsPlayer(entity) || placements.ContainsKey(entity) ||
+                            (creates.TryGetValue(entity, out var creation) && creation.At == clock))
+                            ReadVisibility(clock, packet, bytes.AsSpan((int)mem.Position, size), entity, visibility);
+                    }
+                    mem.Position += size;
+                    continue;
+                }
                 if (kind == 1 && channel == 1 && IsPlayer(entity) &&
                     time >= 0 && time <= result.Duration && IsDeathSignal(packet, size))
                 {
@@ -267,6 +286,9 @@ internal static partial class ReplayMapReader
         }
         foreach(var player in result.Players) player.Samples.Sort((a,b)=>a.Time.CompareTo(b.Time));
         Check(result.Players.All(p=>p.Samples.Count>0),"No supported champion positions were found.");
+        for (int i = 0; i < result.Players.Length; i++)
+            result.Players[i].EnemyVisibility = EnemyVisibilityFor(visibility.GetValueOrDefault(First + (uint)i),
+                result.Players[i].Team, 0, result.Duration);
         AddChampionDeaths(result, deathSignals);
         AddChampionRespawns(result, respawnMarkers, deathSignals);
         AddChampionRecalls(result, recallEdges);
@@ -288,8 +310,13 @@ internal static partial class ReplayMapReader
                 if(finish<=w.At.Time) continue;
                 // Do not infer a live interval if the recorded keyframes contradict it.
                 if(keyPresence.Any(k=>k.Value.Contains(e)!=(w.At.Time<keyTimes[k.Key]&&(finish==null||finish>keyTimes[k.Key])))) continue;
-                string type=c.Bytes[21] switch {0x40 or 0x83=>"Control ward",0xda or 0x42 or 0x85=>"Trinket ward",0xf2 or 0x7d or 0x3a=>"Support ward",_=>"Unknown ward"};
-                result.Wards.Add(new(w.Owner,type,w.At.Time,finish,q,snapshots.GetValueOrDefault(e)?.OrderBy(s=>s.Time).ToArray()??Array.Empty<Sample>()));
+                string type=c.Bytes[21] switch {0x40 or 0x83=>"Control ward",0xda or 0x42 or 0x85=>"Trinket ward",0xf2 or 0x7d or 0x3a=>"Support ward",_ when c.Bytes.AsSpan(21).StartsWith(FarsightWardName)=>"Farsight ward",_=>"Unknown ward"};
+                result.Wards.Add(new Ward(w.Owner, type, w.At.Time, finish, q,
+                    snapshots.GetValueOrDefault(e)?.OrderBy(s => s.Time).ToArray() ?? Array.Empty<Sample>())
+                {
+                    EnemyVisibility = EnemyVisibilityFor(visibility.GetValueOrDefault(e),
+                        result.Players[w.Owner].Team, w.At.Time, finish ?? result.Duration, c.At)
+                });
             }
             if(result.Wards.Count!=placements.Count) notes.Add("Some ward positions or lifetimes are unavailable.");
             for(int i=0;i<10;i++) if(result.Wards.Count(w=>w.Owner==i&&w.Type=="Control ward")!=Number(stats[i],"WARD_PLACED_DETECTOR"))

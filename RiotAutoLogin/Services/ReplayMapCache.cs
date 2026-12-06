@@ -83,7 +83,7 @@ internal static class ReplayMapCache
         double.IsFinite(d.Duration) && d.Duration > 0 && d.Duration <= 10800 && Math.Abs(d.Duration - match.Seconds) <= 15 &&
         d.Players is { Length: 10 } && match.Players.Count == 10 && d.Players.All(p => p != null && !string.IsNullOrEmpty(p.Champion) &&
             match.Players.Count(q => q.Team == p.Team && ReplayMapReader.NameKey(q.Champion) == ReplayMapReader.NameKey(p.Champion)) == 1 && p.Samples is { Count: > 0 and <= 4000000 } &&
-            p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
+            ValidVisibility(p.EnemyVisibility, 0, d.Duration) && p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
         d.Wards != null && d.Camps != null && d.Attachments != null && d.ChampionStates != null &&
         d.ChampionStates.All(e=>e!=null&&e.Player>=0&&e.Player<10&&double.IsFinite(e.Time)&&e.Time>=0&&e.Time<=d.Duration&&
@@ -93,7 +93,8 @@ internal static class ReplayMapCache
             (e.Killer == null || e.Kind == ReplayChampionStatusKind.Death && e.Killer is >= 0 and < 10 &&
                 d.Players[e.Killer.Value].Team != d.Players[e.Player].Team)) &&
         d.Wards.All(w => w != null && w.Owner >= 0 && w.Owner < 10 && w.Point.Valid && double.IsFinite(w.Start) && w.Start >= 0 &&
-            (w.End == null || double.IsFinite(w.End.Value) && w.End > w.Start) && w.Snapshots != null && w.Snapshots.All(s => s != null && s.Path is {Length: > 0 and <= 64} && s.Path.All(p => p.Valid) && double.IsFinite(s.Time))) &&
+            (w.End == null || double.IsFinite(w.End.Value) && w.End > w.Start) &&
+            ValidVisibility(w.EnemyVisibility, w.Start, w.End ?? d.Duration) && w.Snapshots != null && w.Snapshots.All(s => s != null && s.Path is {Length: > 0 and <= 64} && s.Path.All(p => p.Valid) && double.IsFinite(s.Time))) &&
         d.Camps.All(c => c != null && !string.IsNullOrEmpty(c.Name) && c.Point.Valid && double.IsFinite(c.Start) && (c.End == null || double.IsFinite(c.End.Value) && c.End > c.Start)) &&
         d.Attachments.All(a => a != null && a.Player >= 0 && a.Player < 10 && a.Host >= 0 && a.Host < 10 && a.Host != a.Player && d.Players[a.Player].Team == d.Players[a.Host].Team && double.IsFinite(a.Start) && double.IsFinite(a.End) && double.IsFinite(a.HostUntil) && a.Start < a.End && a.HostUntil >= a.Start && a.HostUntil <= a.End);
     private sealed class BoundedWriter(Stream target) : Stream
@@ -116,4 +117,16 @@ internal static class ReplayMapCache
         public override void SetLength(long value)=>throw new NotSupportedException();
     }
 
+    private static bool ValidVisibility(ReplayVisibilityChange[]? changes, double start, double end)
+    {
+        if (changes == null || changes.Length > 4_000_000) return false;
+        for (int i = 0; i < changes.Length; i++)
+        {
+            var change = changes[i];
+            if (!double.IsFinite(change.Time) || change.Time < start || change.Time > end) return false;
+            if (i > 0 && (changes[i - 1].Time > change.Time || changes[i - 1].Visible == change.Visible))
+                return false;
+        }
+        return true;
+    }
 }

@@ -74,7 +74,7 @@ Type candidate by 187 byte[21] (hex):
 - 40,83: Control ward (pink).
 - da,42,85: yellow trinket.
 - f2,7d,3a: support/sight.
-- others unknown (do not assume Farsight).
+- others unknown except the exact `BlueTrinket` signature documented below.
 Control candidates cross-check WARD_PLACED_DETECTOR for every player: A 5, B 4. A 58 trinket/42 support/5 control. B 65 trinket/26 support/4 control/5 unknown. Validate classes again for additional replays. A 51 likely trinket expiries agree within 0.5 s with 90 + (mean champion level at placement - 1)*30/17; 22 likely 150 s expiries; 13 kills, 13 other ends, 6 not observed. Lifetime classification does not distinguish every replacement, removal, or ward type.
 
 ## 5. Absolute spatial decoder: channel 1 packet 1012
@@ -285,6 +285,59 @@ but the decoder does not assign the source of the spell. Requiring a selected
 Teleport would discard these sequences. No interrupted Teleport was identified
 in these two matches. A missing phase stays unresolved.
 
+### Enemy-team visibility (16.23.841.8428)
+
+The two-byte visibility messages in gameplay channel 1 use packet 66 for
+entering a team's vision and 696 for leaving it. Payloads `77 8f` and `77 db`
+name the blue and red **viewing teams**, respectively. The block entity is the
+unit being observed. Older profiles use different packet IDs and payloads.
+See [ROFL-X's separate 16.19 analysis](https://github.com/Toastaspiring/ROFL-X/blob/88954be66da506f188fbd134944fdfd8334ad846/docs/EXPLORE.md#the-visibility-pair-decoded-on-1619)
+for a related method.
+
+| Validation | A | B |
+|---|---:|---:|
+| Game records, packet 66 | 434,902 | 517,063 |
+| Game records, packet 696 | 7,057 | 6,444 |
+| Enemy visibility changes on champions | 1,605 | 1,363 |
+| Champion checks against post-opening keyframes | 275/275 | 239/239 |
+| Ward creation frames with an own-team enter signal | 105/105 | 100/100 |
+| Wards with at least one enemy enter signal | 49 | 54 |
+| Enemy visibility changes on those wards | 99 | 140 |
+| Ward checks against keyframes after a known transition | 47/47 | 55/55 |
+
+Both streams alternate for each champion. Across 2,968 champion records,
+every viewing-team value matches the opponent. The own-team ward records on
+creation independently label both byte values. Keyframe packet 66 records
+contain the own-team entry and, when the unit is visible, an additional
+enemy-team entry. Startup snapshots at time zero are captured before the
+gameplay initialization updates with the same playback timestamp. Five
+champions per replay have a different state between those two sources at
+zero. At positive keyframe times, all 514 champion checks with a known prior
+transition agree. Six further positive-time observations precede any known
+transition. Keyframes were used for validation and are not appended as
+gameplay changes.
+
+The C# reader keeps separate enemy visibility traces for each champion and
+each corroborated ward. It never uses the entire million-record unit stream
+as stored map data. It retains same-tick changes in stream order, ignores
+invalid payload values, and bounds ward updates by the observed lifetime.
+Before the first change the trace is unknown. A last visible state without
+an observed exit has no measured end. For summaries, apply the selected
+time bounds and distinguish complete observations from censored intervals.
+
+These signals can support vision exposure and how often a ward was spotted.
+They do not name a source of reveal, indicate that a specific ward spotted
+a champion, or provide a vision radius or fog-of-war geometry.
+
+#### Farsight ward literal
+
+One previously unknown ward has the selector and first-name bytes
+`6c d7 ee 2c ca 0a c6 0c b7 1f ca 8e`. The known first-name substitution
+reads `?lueTrinket` and its seven-byte `Trinket` suffix exactly matches
+`YellowTrinket`. The owner's final trinket is item 3363. The native reader
+labels this exact signature Farsight. It does not label all wards with the
+same first byte or extend the result to the four other unknown layouts.
+
 ## 10. Buildings, plate events, assets
 
 Prototype V8 explored ch1 packet172 len116 on early static entities 0x4000012b..0x40000150. A 18 unique destruction candidates: 15 turrets (6 outer,4 inner,3 base,2 nexus-turret signatures), 2 inhibitors,1 nexus; duplicate same-time message counted once. Counts match final turret/inhibitor metadata, but mapping entity to structure used heuristic class/nearby player/lane progression and is not direct verified decode. Ambiguous Nexus turret pair. Never transfer match-specific building destruction events to another game. Native map intentionally uses API for mapped building kills/plates, not that heuristic.
@@ -313,7 +366,7 @@ Priority for next AI:
 1. Check developer CI and compare native reader against matrix on both local files; report missing/extra records and timing errors, not just visually plausible output. Add synthetic regression tests for byte-level transport, codecs, truncated paths, ambiguous offsets, exact two-clock joins, missing ends and version rejection. Test early opening and attachment in Windows; separate observed positions from visual reconstruction. Native implementation may differ from prototype; do not assume parity.
 2. Generalize player mapping and other build profiles, with new independent holdout. Do not widen fingerprint acceptance without evidence.
 3. Validate respawns, recalls and Teleport in a third file. Investigate Teleport interruptions and target positions, remaining death timer bytes, executions and alternative resurrection mechanics.
-4. Solve 27 unresolved groups and remaining 1012 variants, camp timer 370, more objective types, Farsight/unknown wards, and structure ID/respawn decoding. Preserve missing data as null.
+4. Solve 27 unresolved groups and remaining 1012 variants, camp timer 370, more objective types, additional Farsight and unknown-ward layouts, and structure ID/respawn decoding. Preserve missing data as null.
 5. Improve API timeline cache enrichment/version migration and verify real asset paths/alignment for patch and terrain. Heatmaps/pathing/vision coverage only after reliable positions and separately validated visibility/terrain. No live game integration.
 
 ### References and historical checkpoint inventory

@@ -13,13 +13,16 @@ internal static class ReplayMapFixture
     private static readonly byte[] Inverse = Convert.FromHexString("a671200b382edced7522d210777f67f53db9469d2ba827e8a3fa1512bae38f8259bdb1c5a03f92192536837649510293efbbdf6833b294f8c26dc84d1ff01d9800139ec6abe0b3e9d585d7313ea5a92cf21b56303b7399792f1ecbde64607ddb405a3aaa66b68cda9a1691b8878b245e0ecf78093981c1ada186d1ea2d97bf0d7b5262e284e4eb47896b4223289ca2d3035dec058d747245e52957f6a453f1d621b7d80aff8a1cf7c35f4834ce0c6ac79b0443acd9883c0f6f4ab47e9fd41a2a08ee4efc5bfe4be77cfdb06165e118a7703237016341355cf9fb07c96cf3544c80f458af8e96959014c4d069ccbec01706b5bce66e7a11504faeca44dd55cd26");
     internal static readonly string[] Champions = { "Ahri", "LeeSin", "Jinx", "Lulu", "Camille", "Syndra", "Lillia", "Caitlyn", "Nautilus", "Gnar" };
     internal static PerformanceMatch Match() => new() { Id="EUN1_123", Map=11, Seconds=360, OwnId=1, Queue=420, Patch="16.23", Players=Champions.Select((c,i)=>new PerformancePlayer {Id=i+1,Champion=c,Team=i<5?100:200}).ToList() };
-    internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false, bool championTeleports=false)
+    internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false, bool championTeleports=false, bool vision=false)
     {
         using var output=File.Create(file);using var w=new BinaryWriter(output);
         w.Write(new byte[]{82,73,79,84,2,0});w.Write(Convert.FromHexString("8bbfcd5af2bc92db"));
         string build="16.23.841.8428";w.Write((byte)build.Length);w.Write(Encoding.ASCII.GetBytes(build));
         using var key=new MemoryStream();using(var b=new BinaryWriter(key,Encoding.UTF8,true))
+        {
             for(int i=0;i<10;i++)Packet(b,0,1,1012,0x40000151u+(uint)i,Position(1000+i*1000,1500+i*900,16));
+            if (vision) Packet(b, 0, 1, 66, 0x40000151, new byte[] { 0x77, 0xdb });
+        }
         Chunk(w,2,key.ToArray(),compressed);
         using var game=new MemoryStream();using(var b=new BinaryWriter(game,Encoding.UTF8,true))
         {
@@ -28,11 +31,32 @@ internal static class ReplayMapFixture
             { r.Write((ushort)4);r.Write(0x40000151u);r.Write(400f);r.Write((byte)0);r.Write((short)-1179);r.Write((short)-206);r.Write((short)-979);r.Write((short)-206); }
             var body=route.ToArray();
             Packet(b,1,2,96,0x40000151u,EncodeMovement(body));
+            if (vision)
+            {
+                Packet(b, 3, 1, 66, 0x40000151, new byte[] { 0x77, 0x8f }); // Same team.
+                Packet(b, 4, 1, 66, 0x40000151, new byte[] { 0x77, 0x00 }); // Unknown selector.
+                Packet(b, 5, 1, 66, 0x40000151, new byte[] { 0x77, 0xdb });
+                Packet(b, 5, 1, 66, 0x40000151, new byte[] { 0x77, 0xdb }); // Repeat.
+                Packet(b, 5, 1, 696, 0x40000151, new byte[] { 0x77, 0xdb }); // Same-tick exit.
+                Packet(b, 8, 1, 66, 0x40000151, new byte[] { 0x77, 0xdb });
+                Packet(b, 9, 1, 66, 0x40000156, new byte[] { 0x77, 0x8f }); // Blue sees red.
+            }
             Packet(b,10,1,1143,0x40000151u,new byte[]{0,0});
+            byte[] ward = vision ? Convert.FromHexString("0000000000000000000000000000000000000000006cd7ee2cca0ac60cb71fca8e") : new byte[22];
+            if (!vision) ward[21] = 0x42;
+            Packet(b,10,1,187,0x40001000u,ward);
+            if (vision)
+            {
+                Packet(b, 10, 1, 66, 0x40001000, new byte[] { 0x77, 0x8f });
+                Packet(b, 10, 1, 66, 0x40001000, new byte[] { 0x77, 0xdb }); // Before placement marker.
+            }
             Packet(b,10,1,338,0x40001000u,new byte[]{0,0,238});
-            var ward=new byte[22];ward[21]=0x42;Packet(b,10,1,187,0x40001000u,ward);
             Packet(b,10,1,1012,0x40001000u,Position(5000,7000,63));
+            if (vision)
+                Packet(b, 45, 1, 696, 0x40001000, new byte[] { 0x77, 0xdb });
             Packet(b,60,1,1197,0x40001000u,Array.Empty<byte>());
+            if (vision)
+                Packet(b, 61, 1, 66, 0x40001000, new byte[] { 0x77, 0xdb }); // Outside the lifetime.
             Packet(b,50,1,187,0x40002000u,Convert.FromHexString("322119a9093c955221ca9f523cc1b7f43cc61fcac6"));
             Packet(b,50,1,1012,0x40002000u,Position(3894,7870,63));
             Packet(b,350,1,1197,0x40002000u,Array.Empty<byte>());

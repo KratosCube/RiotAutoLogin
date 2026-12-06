@@ -22,6 +22,9 @@ internal static class ReplayVerifier
             completedRecalls=data.ChampionStates.Count(e=>e.Kind==RiotAutoLogin.Models.ReplayChampionStatusKind.Recall),
             interruptedRecalls=data.ChampionStates.Count(e=>e.Kind==RiotAutoLogin.Models.ReplayChampionStatusKind.RecallInterrupted),
             teleports=data.ChampionStates.Count(e=>e.Kind==RiotAutoLogin.Models.ReplayChampionStatusKind.Teleport),
+            championEnemyVisibilityChanges=data.Players.Sum(p=>p.EnemyVisibility.Length),
+            wardEnemyVisibilityChanges=data.Wards.Sum(w=>w.EnemyVisibility.Length),
+            wardsSeenByEnemy=data.Wards.Count(w=>w.EnemyVisibility.Any(c=>c.Visible)),
             seconds=watch.Elapsed.TotalSeconds,notice=data.Notice
         }));
     }

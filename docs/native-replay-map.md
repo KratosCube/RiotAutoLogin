@@ -44,8 +44,8 @@ Research format reference: https://github.com/Toastaspiring/ROFL-X/blob/88954be6
   never changed. The cache keeps eight matches, caps stored/read sizes, validates
   data on read, and serializes concurrent decodes to bound peak memory.
 - `ReplayEvidence`, source tags and nullable objective/champion-status/building
-  observation models reserve space for future work. Farsight classification,
-  complete objectives and new patch profiles are deliberately not implemented. Existing uncertain inhibitor/Nexus behavior
+  observation models reserve space for future work. Complete objectives,
+  additional Farsight layouts and new patch profiles need separate validation. Existing uncertain inhibitor/Nexus behavior
   remains explicitly uncertain. Plates show recorded losses, not an invented
   remaining count when complete evidence is absent.
 
@@ -211,6 +211,12 @@ returned 109 completions and 47 interruptions. The verifier also returned 13
 corroborated Teleport sequences, with separate times for cast, launch and the
 terminal signal. Exact landing coordinates, interrupted Teleport, complete
 death timer decoding and executions remain open.
+
+The local decoder also preserves enemy-team visibility changes for champions
+and wards. The verifier reproduced 2,968 champion changes and 239 ward
+changes, covering 103 wards spotted at least once. These observations describe
+whether the hostile team saw the entity. The source of a reveal and its vision
+geometry are unknown. The traces are present in the decoded data and cache.
 
 Draw pauses playback and enables drag-to-draw in gold, blue or pink. Undo and Clear
 operate on session-only strokes. Points use normalized terrain coordinates, so

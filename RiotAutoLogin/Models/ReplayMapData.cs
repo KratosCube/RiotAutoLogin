@@ -9,6 +9,9 @@ internal enum ReplaySource { Rofl, RiotTimeline, StaticAsset }
 internal enum ReplayWardKind { Unknown, Trinket, Support, Control, Farsight }
 internal enum ReplayObjectiveKind { Blue, Red, Gromp, Wolves, Raptors, Krugs, Dragon, Baron, Herald, VoidGrubs, Scuttler, Other }
 internal enum ReplayChampionStatusKind { Death, Respawn, Recall, Teleport, RecallInterrupted }
+// Only enemy-team changes from gameplay blocks. An empty trace or a
+// time before the first change has no observed state.
+internal readonly record struct ReplayVisibilityChange(double Time, bool Visible);
 internal sealed record ReplayObjectiveObservation(ReplayObjectiveKind Kind, string? Variant,
     double Time, bool? Alive, double? NextSpawn, ReplaySource Source, ReplayEvidence Evidence);
 internal sealed record ReplayChampionStatus(int Player, double Time, ReplayChampionStatusKind Kind,
