@@ -196,11 +196,14 @@ get a dashed ? and an explicitly unconfirmed cause. The base heuristic labels an
 arrival only, never a recall/respawn. Stationarity and long gaps create no events.
 Seeking backward reconstructs the marker set from immutable observations.
 
-The renderer can consume recorded `ReplayChampionStatus` recall/respawn/teleport
-observations as distinct markers when a future verified decoder supplies them.
-The current profile still does **not** decode recall or respawn. No death timers,
-respawn duration, alive-state simulation or recall inference were added.
-Death markers require a matching API timeline (or a future recorded ROFL event).
+When no Riot kill events are attached, the build-specific C# reader supplies
+experimental champion deaths from the ROFL. Victim, killer and time come from the
+joined replay packets. Map locations come from the position stream and are marked
+uncertain when approximate. The visual timeline can show these events offline,
+with an own-player track only where the match perspective is known. A Riot
+timeline with kill events takes precedence to avoid duplicate deaths on two clocks.
+The current profile still needs real-replay parity checks. Recall, respawn, death
+timers and executions remain unresolved.
 
 Draw pauses playback and enables drag-to-draw in gold, blue or pink. Undo and Clear
 operate on session-only strokes. Points use normalized terrain coordinates, so

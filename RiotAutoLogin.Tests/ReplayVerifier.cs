@@ -17,6 +17,7 @@ internal static class ReplayVerifier
             playersAtZero=data.Players.Count(p=>ReplayMapReader.At(p,0)!=null),
             wards=data.Wards.Count,knownWardEnds=data.Wards.Count(w=>w.End.HasValue),
             campIntervals=data.Camps.Count,attachments=data.Attachments.Count,
+            replayDeaths=data.ChampionStates.Count(e=>e.Kind==RiotAutoLogin.Models.ReplayChampionStatusKind.Death),
             seconds=watch.Elapsed.TotalSeconds,notice=data.Notice
         }));
     }

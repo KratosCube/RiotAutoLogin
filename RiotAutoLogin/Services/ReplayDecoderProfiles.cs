@@ -9,7 +9,7 @@ namespace RiotAutoLogin.Services;
 internal sealed record ReplayDecoderProfile(string Build,string Fingerprint,string Protocol,string CacheRevision);
 internal static class ReplayDecoderProfiles
 {
-    internal static readonly ReplayDecoderProfile[] Supported={new(ReplayMapReader.Build,"8BBFCD5AF2BC92DB","rift-16.23","2")};
+    internal static readonly ReplayDecoderProfile[] Supported={new(ReplayMapReader.Build,"8BBFCD5AF2BC92DB","rift-16.23","3")};
     internal static string SupportedBuilds=>string.Join(", ",Supported.Select(p=>p.Build));
     internal static ReplayDecoderProfile Resolve(string build,ReadOnlySpan<byte> fingerprint)
     {

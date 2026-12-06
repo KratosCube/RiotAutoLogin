@@ -37,12 +37,32 @@ internal static class ReplayMapActivity
                 result.Add(new(i,b.Time,b.Point,"Jump",baseArrival?"Base arrival · cause unconfirmed (recall, respawn or another correction).":"Position jump · cause unconfirmed.",true));
             }
         }
-        foreach(var e in data.ChampionStates.Where(e=>e.Evidence==ReplayEvidence.Recorded&&e.Player>=0&&e.Player<data.Players.Length))
+        foreach (var e in ReplayDeaths(data, timeline))
+        {
+            var location = ReplayMapReader.At(data.Players[e.Player], e.Time);
+            if (location is not { } position || !position.Point.Valid) continue;
+            string killer = e.Killer is int i ? data.Players[i].Champion : "Unknown player";
+            result.Add(new(e.Player, e.Time, position.Point, "Death",
+                "Death · " + killer + " · Replay (experimental)", position.Evidence != ReplayEvidence.Recorded));
+        }
+        foreach(var e in data.ChampionStates.Where(e=>e.Evidence==ReplayEvidence.Recorded&&
+            e.Kind!=ReplayChampionStatusKind.Death&&e.Player>=0&&e.Player<data.Players.Length))
         {
             var point=ReplayMapReader.At(data.Players[e.Player],e.Time)?.Point;
             if(point.HasValue)result.Add(new(e.Player,e.Time,point.Value,e.Kind.ToString(),e.Kind+" recorded · replay",false));
         }
         return result.DistinctBy(e=>(e.Player,e.Time,e.Kind)).OrderBy(e=>e.Time).ToArray();
+    }
+    internal static IEnumerable<ReplayChampionStatus> ReplayDeaths(ReplayMapReader.Match? data, PerformanceTimeline? timeline)
+    {
+        // Prefer the Riot timeline's event clock and coordinates when present.
+        // Mixing both clocks can render the same death twice.
+        if (data == null || timeline?.Plays.Any(e => e.Kind == "CHAMPION_KILL") == true)
+            return Array.Empty<ReplayChampionStatus>();
+
+        return data.ChampionStates.Where(e => e.Kind == ReplayChampionStatusKind.Death &&
+            e.Source == ReplaySource.Rofl && e.Evidence is (ReplayEvidence.Corroborated or ReplayEvidence.Recorded) &&
+            e.Player >= 0 && e.Player < data.Players.Length);
     }
     internal static IEnumerable<ReplayActivity> Recent(ReplayActivity[] entries,double time)
     {

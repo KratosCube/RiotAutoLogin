@@ -87,7 +87,9 @@ internal static class ReplayMapCache
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
         d.Wards != null && d.Camps != null && d.Attachments != null && d.ChampionStates != null &&
         d.ChampionStates.All(e=>e!=null&&e.Player>=0&&e.Player<10&&double.IsFinite(e.Time)&&e.Time>=0&&e.Time<=d.Duration&&
-            (e.End==null||double.IsFinite(e.End.Value)&&e.End>=e.Time)&&Enum.IsDefined(e.Kind)&&Enum.IsDefined(e.Source)&&Enum.IsDefined(e.Evidence)) &&
+            (e.End==null||double.IsFinite(e.End.Value)&&e.End>=e.Time)&&Enum.IsDefined(e.Kind)&&Enum.IsDefined(e.Source)&&Enum.IsDefined(e.Evidence) &&
+            (e.Killer == null || e.Kind == ReplayChampionStatusKind.Death && e.Killer is >= 0 and < 10 &&
+                d.Players[e.Killer.Value].Team != d.Players[e.Player].Team)) &&
         d.Wards.All(w => w != null && w.Owner >= 0 && w.Owner < 10 && w.Point.Valid && double.IsFinite(w.Start) && w.Start >= 0 &&
             (w.End == null || double.IsFinite(w.End.Value) && w.End > w.Start) && w.Snapshots != null && w.Snapshots.All(s => s != null && s.Path is {Length: > 0 and <= 64} && s.Path.All(p => p.Valid) && double.IsFinite(s.Time))) &&
         d.Camps.All(c => c != null && !string.IsNullOrEmpty(c.Name) && c.Point.Valid && double.IsFinite(c.Start) && (c.End == null || double.IsFinite(c.End.Value) && c.End > c.Start)) &&
