@@ -349,15 +349,15 @@ arithmetic transform. Both replay footers constrain 69 labels, also with zero
 conflicts. The complete transform reads 261 records in A and 312 in B. For each
 player, every distinct nonzero final item ID from `ITEM0..ITEM6` occurs in the
 decoded stream (64 player/item pairs in A, 59 in B). This checks presence,
-not final quantities, slot order, or inventory replay after sales and swaps.
+not final quantities. The independent slot reconstruction is described below.
 
 The 7- and 11-byte forms ending in `f6` with item IDs 3340, 3363 or 3364
 record trinket assignments to slot 6. The last assignment agrees with `ITEM6`
 for all 20 players. There are 13 such observations in A and 15 in B. All 123
 yellow ward placements coincide with trinket 3340 as the latest assignment.
-The decoder preserves item ID and clock for all supported 840 records and
-leaves other slot numbers unknown. Purchase price, gold remaining, sale,
-undo and swap are not part of this decoder.
+The decoder preserves item ID and clock for all supported 840 records. Those
+counts refer only to the three trinket IDs. The full slot decoder also finds
+one temporary assignment of item 3513 to slot 6 in each file.
 
 The previously recognized Farsight name has selector and literal bytes
 `6c d7 ee 2c ca 0a c6 0c b7 1f ca 8e`. The known first-name substitution
@@ -375,6 +375,60 @@ at placement is 3363. The classification is corroborated by the corresponding
 inventory timeline. The alternate encoded strings are still opaque, and the
 profile does not infer a type for other names from the final inventory alone.
 The native verifier now classifies all 205 wards in the validation set.
+
+#### Inventory slots, removals, swaps and snapshots
+
+| Channel 1 packet | Evidence recorded |
+|---|---|
+| 840 | Item ID and assigned inventory slot |
+| 797 | Slot cleared, with no established reason |
+| 226 | The two slots exchanged |
+| 415 and 1214 | A full inventory observation that replaces the reconstructed state |
+
+For 840, the low three bits two bytes before the item ID form the slot
+selector. Inline values `5,1,7` give slots `0,1,2` respectively. The other
+observed selectors consume a byte after the ID. Dynamic encoded slot bytes
+`9e,24,50,f6,78,83` give slots `3,4,5,6,7,8` respectively. Packet 797 uses
+the same slots with selector bits 3..5 of the first byte. Its 6-byte form uses
+an inline slot, and its 7-byte form carries a dynamic slot in the last byte.
+The later operations are applied in observed order, including packets with the
+same clock.
+
+Packet 226 uses the same inline selector for one slot in bits 0..2. Its
+second slot is selected by bits 3..5. Values 5 and 7 give slots 2 and 1
+in the one-byte form. Observed two-byte forms use the item byte transform on
+the second byte, where `f4` yields slot 4 and `f5` yields slot 3.
+
+For packets 415/1214, the `31 18` header precedes a count byte. In observed
+forms, the inventory count is 2 plus the weighted values of bits 2, 5 and 4
+of that byte (weights 1, 2 and 4). Each item entry carries the same item-ID
+and slot encodings as 840. Some prefixes and tails contain additional state
+that remains opaque. The parser requires descending, distinct slots, the
+declared count, full payload consumption, and a unique resulting inventory.
+It bounds the search and rejects ambiguous or truncated snapshots.
+
+| Validation | A | B |
+|---|---:|---:|
+| Item assignments | 261 | 312 |
+| Slot clears | 159 | 212 |
+| Slot exchanges | 12 | 5 |
+| Complete inventory snapshots | 66 | 56 |
+| Final slots matching footer `ITEM0..ITEM6` | 70/70 | 70/70 |
+
+Adding the exchange decoder raised footer coverage from 128 to 137 of 140
+slots. Applying decoded snapshots resolved the last three mismatches. Example
+snapshots also restore earlier items during shop sequences without a fresh
+840 message. This establishes the resulting state, not the cause of the
+refresh. Footer validation includes empty slots and repeated item IDs, but
+does not establish the quantity of a stack or when an intermediate change was
+unavailable. The runtime exposes recorded events, snapshot state, and
+reconstruction at a playback time.
+
+The first four bytes after the 840 header in the longer forms are a candidate
+gold field. Opening-shop repeats are consistent with a distinct byte codec,
+including candidates for 500, 100 and 50 gold. Simple rotate/add/XOR families
+did not satisfy those labels. Exact gold amounts, prices, stack sizes and
+sale/consumption/undo reasons remain unverified.
 
 ## 10. Buildings, plate events, assets
 

@@ -84,6 +84,7 @@ internal static class ReplayMapCache
         d.Players is { Length: 10 } && match.Players.Count == 10 && d.Players.All(p => p != null && !string.IsNullOrEmpty(p.Champion) &&
             match.Players.Count(q => q.Team == p.Team && ReplayMapReader.NameKey(q.Champion) == ReplayMapReader.NameKey(p.Champion)) == 1 && p.Samples is { Count: > 0 and <= 4000000 } &&
             ValidVisibility(p.EnemyVisibility, 0, d.Duration) && ValidInventory(p.InventoryItems, d.Duration) &&
+            ValidInventoryEvents(p.InventoryEvents, d.Duration) &&
             p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
         d.Wards != null && d.Camps != null && d.Attachments != null && d.ChampionStates != null &&
@@ -138,9 +139,35 @@ internal static class ReplayMapCache
             var item = items[i];
             if (!double.IsFinite(item.Time) || item.Time < 0 || item.Time > duration ||
                 item.ItemId is < 128 or > 16383 ||
-                (item.Slot != null && (item.Slot != 6 || item.ItemId is not (3340 or 3363 or 3364))) ||
+                item.Slot is < 0 or > 8 ||
                 (i > 0 && item.Time < items[i - 1].Time))
                 return false;
+        }
+        return true;
+    }
+    private static bool ValidInventoryEvents(ReplayInventoryEvent[]? events, double duration)
+    {
+        if (events == null || events.Length > 4_000_000) return false;
+        for (int i = 0; i < events.Length; i++)
+        {
+            var e = events[i];
+            if (!double.IsFinite(e.Time) || e.Time < 0 || e.Time > duration ||
+                (i > 0 && e.Time < events[i - 1].Time) || e.Slot is < 0 or > 8)
+                return false;
+
+            bool valid = e.Kind switch
+            {
+                ReplayInventoryEventKind.Set => e.ItemId is >= 128 and <= 16383 &&
+                    e.OtherSlot == null && e.Items == null,
+                ReplayInventoryEventKind.Clear => e.Slot != null &&
+                    e.ItemId == null && e.OtherSlot == null && e.Items == null,
+                ReplayInventoryEventKind.Swap => e.Slot != null && e.OtherSlot is >= 0 and <= 8 &&
+                    e.Slot != e.OtherSlot && e.ItemId == null && e.Items == null,
+                ReplayInventoryEventKind.Snapshot => e.Slot == null && e.ItemId == null && e.OtherSlot == null &&
+                    e.Items is { Length: 9 } && e.Items.All(id => id is 0 or (>= 128 and <= 16383)),
+                _ => false
+            };
+            if (!valid) return false;
         }
         return true;
     }

@@ -96,13 +96,23 @@ internal static class ReplayMapChecks
             ReplayMapFixture.Write(inventoryFile, compressed: true, inventory: true);
             var inventory = await ReplayMapCache.LoadAsync(inventoryFile, match, default, inventoryCache);
             Check(inventory.Players[0].InventoryItems.SequenceEqual(new ReplayItemObservation[] {
-                new(2, 1036, null), new(3, 3340, 6), new(8, 3363, 6)
-            }), "Decode item IDs in both numeric layouts and mark only the corroborated trinket slot.");
+                new(2, 1036, 4), new(3, 3340, 6), new(8, 3363, 6), new(13, 1086, 0)
+            }), "Decode item IDs and slots in both numeric layouts.");
+            var inventoryPlayer = inventory.Players[0];
+            Check(inventoryPlayer.InventoryEvents.Count(e => e.Kind == ReplayInventoryEventKind.Snapshot) == 1 &&
+                ReplayMapReader.ReconstructInventory(inventoryPlayer, 12)[4] == 0 &&
+                ReplayMapReader.ReconstructInventory(inventoryPlayer, 14)[1] == 1086 &&
+                ReplayMapReader.ReconstructInventory(inventoryPlayer, 14)[0] == 0 &&
+                ReplayMapReader.ReconstructInventory(inventoryPlayer, 15)[0] == 1086 &&
+                ReplayMapReader.ReconstructInventory(inventoryPlayer, 15)[1] == 0,
+                "Apply slot clears, swaps, and the complete snapshot, rejecting a truncated reset.");
             Check(inventory.Wards.Single().Type == "Farsight ward",
                 "Classify an alternate ward name only when inventory corroborates Farsight at placement.");
             var cachedInventory = await ReplayMapCache.LoadAsync(inventoryFile, match, default, inventoryCache);
-            Check(cachedInventory.Players[0].InventoryItems.SequenceEqual(inventory.Players[0].InventoryItems),
-                "Preserve the observed inventory changes in the cache.");
+            Check(cachedInventory.Players[0].InventoryItems.SequenceEqual(inventoryPlayer.InventoryItems) &&
+                ReplayMapReader.ReconstructInventory(cachedInventory.Players[0], 15).SequenceEqual(
+                    ReplayMapReader.ReconstructInventory(inventoryPlayer, 15)),
+                "Preserve inventory updates and snapshots in the cache.");
             string lateFarsight = Path.Combine(dir, "late-farsight.rofl");
             ReplayMapFixture.Write(lateFarsight, inventory: true, lateFarsight: true);
             Check(ReplayMapReader.Read(lateFarsight, match, default).Wards.Single().Type == "Unknown ward",

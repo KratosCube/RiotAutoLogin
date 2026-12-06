@@ -10,26 +10,100 @@ internal static partial class ReplayMapReader
     private static readonly byte[] FarsightVariantA = Convert.FromHexString("3eac1101f313fff305d1fb0d");
     private static readonly byte[] FarsightVariantB = Convert.FromHexString("810c70405676425644303e6c");
 
-    private static void ReadInventoryItem(double time, ReadOnlySpan<byte> payload,
-        List<ReplayItemObservation> items)
+    private static void ReadInventoryPacket(int packet, double time, ReadOnlySpan<byte> payload,
+        List<ReplayInventoryEvent> events)
     {
-        int idOffset = payload.Length switch { 7 or 10 => 4, 11 or 14 or 15 => 8, _ => -1 };
-        if (idOffset < 0) return;
-
-        int low = DecodeItemByte(payload[idOffset]);
-        int high = DecodeItemByte(payload[idOffset + 1]);
-        if ((low & 0x80) == 0 || high is < 1 or > 127) return;
-
-        int itemId = (low & 0x7f) | (high << 7);
-        // Only the compact trinket branch has an independently confirmed slot.
-        int? slot = (payload.Length is 7 or 11) && payload[^1] == 0xf6 &&
-            itemId is 3340 or 3363 or 3364 ? 6 : null;
-        items.Add(new(time, itemId, slot));
+        switch (packet)
+        {
+            case 840:
+            {
+                int offset = payload.Length switch { 7 or 10 => 4, 11 or 14 or 15 => 8, _ => -1 };
+                if (offset < 0 || !TryReadItemId(payload[offset..], out int itemId)) return;
+                int selector = payload[offset - 2] & 7;
+                int? slot = InlineItemSlot(selector);
+                if (slot == null && payload.Length is 7 or 11 or 15)
+                    slot = DynamicItemSlot(payload[offset + 2]);
+                events.Add(new(time, ReplayInventoryEventKind.Set, slot, ItemId: itemId));
+                break;
+            }
+            case 797:
+            {
+                if (payload.Length is not (6 or 7) || (payload[0] & 7) != 0 ||
+                    payload[1] is not (0xe4 or 0xe5 or 0xe7)) return;
+                int selector = (payload[0] >> 3) & 7;
+                int? inline = InlineItemSlot(selector);
+                int? slot = payload.Length == 6 ? inline :
+                    inline == null ? DynamicItemSlot(payload[^1]) : null;
+                if (slot != null) events.Add(new(time, ReplayInventoryEventKind.Clear, slot));
+                break;
+            }
+            case 226:
+            {
+                if (payload.Length is not (1 or 2) ||
+                    (payload[0] & 0xc0) != 0) return;
+                int? from = InlineItemSlot(payload[0] & 7);
+                int? to = ((payload[0] >> 3) & 7) switch
+                {
+                    5 when payload.Length == 1 => 2,
+                    7 when payload.Length == 1 => 1,
+                    0 or 2 or 3 when payload.Length == 2 && payload[1] is 0xf4 or 0xf5 =>
+                        DecodeItemByte(payload[1]),
+                    _ => null
+                };
+                if (from != null && to != null && from != to)
+                    events.Add(new(time, ReplayInventoryEventKind.Swap, from, OtherSlot: to));
+                break;
+            }
+            case 415:
+            case 1214:
+                if (ReadInventorySnapshot(payload) is int[] snapshot)
+                    events.Add(new(time, ReplayInventoryEventKind.Snapshot, Items: snapshot));
+                break;
+        }
     }
+
+    private static int? InlineItemSlot(int selector) => selector switch { 5 => 0, 1 => 1, 7 => 2, _ => null };
+
+    private static int? DynamicItemSlot(byte value) => value switch
+    {
+        0x9e => 3, 0x24 => 4, 0x50 => 5, 0xf6 => 6, 0x78 => 7, 0x83 => 8, _ => null
+    };
 
     private static int DecodeItemByte(byte encoded) => ((encoded + 23) & 255) ^ 0x0f;
 
-    private static string WardType(ReadOnlySpan<byte> name, ReplayItemObservation[] items, double time)
+    private static bool TryReadItemId(ReadOnlySpan<byte> input, out int itemId)
+    {
+        int low = DecodeItemByte(input[0]), high = DecodeItemByte(input[1]);
+        itemId = (low & 0x7f) | (high << 7);
+        return (low & 0x80) != 0 && high is >= 1 and <= 127;
+    }
+
+    internal static int[] ReconstructInventory(Player player, double time)
+    {
+        var items = new int[9];
+        foreach (var e in player.InventoryEvents)
+        {
+            if (e.Time > time) break;
+            switch (e.Kind)
+            {
+                case ReplayInventoryEventKind.Set when e.Slot is int slot && e.ItemId is int itemId:
+                    items[slot] = itemId;
+                    break;
+                case ReplayInventoryEventKind.Clear when e.Slot is int cleared:
+                    items[cleared] = 0;
+                    break;
+                case ReplayInventoryEventKind.Swap when e.Slot is int from && e.OtherSlot is int to:
+                    (items[from], items[to]) = (items[to], items[from]);
+                    break;
+                case ReplayInventoryEventKind.Snapshot when e.Items != null:
+                    e.Items.CopyTo(items, 0);
+                    break;
+            }
+        }
+        return items;
+    }
+
+    private static string WardType(ReadOnlySpan<byte> name, ReplayInventoryEvent[] items, double time)
     {
         switch (name[0])
         {
@@ -53,8 +127,14 @@ internal static partial class ReplayMapReader
         // The two alternate literals were observed only after a confirmed
         // Farsight assignment. Do not extrapolate the ending inventory backward.
         for (int i = items.Length - 1; i >= 0; i--)
-            if (items[i].Time <= time && items[i].Slot == 6)
-                return items[i].ItemId == 3363 ? "Farsight ward" : "Unknown ward";
+        {
+            var e = items[i];
+            if (e.Time > time) continue;
+            if (e.Kind == ReplayInventoryEventKind.Snapshot && e.Items != null)
+                return e.Items[6] == 3363 ? "Farsight ward" : "Unknown ward";
+            if (e.Slot == 6)
+                return e.ItemId == 3363 ? "Farsight ward" : "Unknown ward";
+        }
 
         return "Unknown ward";
     }

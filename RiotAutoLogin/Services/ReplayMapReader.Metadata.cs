@@ -46,4 +46,23 @@ internal static partial class ReplayMapReader
             Players=envelope.Stats.Select((s,i)=>new PerformancePlayer{Id=i+1,Champion=Text(s,"SKIN"),Team=Number(s,"TEAM"),Role=Text(s,"TEAM_POSITION")}).ToList()
         };
     }
+    internal static (int Checked, int Matched) VerifyFinalInventory(string file, Match decoded)
+    {
+        using var stream = File.OpenRead(file);
+        using var reader = new BinaryReader(stream, Encoding.UTF8, true);
+        var stats = ReadEnvelope(reader, default).Stats;
+        int compared = 0, matched = 0;
+        for (int i = 0; i < decoded.Players.Length; i++)
+        {
+            var actual = ReconstructInventory(decoded.Players[i], decoded.Duration);
+            for (int slot = 0; slot < 7; slot++)
+            {
+                int expected = Number(stats[i], $"ITEM{slot}");
+                if (expected < 0) continue;
+                compared++;
+                if (actual[slot] == expected) matched++;
+            }
+        }
+        return (compared, matched);
+    }
 }

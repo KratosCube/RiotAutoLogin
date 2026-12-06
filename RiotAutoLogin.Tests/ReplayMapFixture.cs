@@ -64,6 +64,17 @@ internal static class ReplayMapFixture
             Packet(b,10,1,1012,0x40001000u,Position(5000,7000,63));
             if (inventory && lateFarsight)
                 Packet(b, 11, 1, 840, 0x40000151, Convert.FromHexString("43dd15226027db9095fef6"));
+            if (inventory)
+            {
+                Packet(b, 12, 1, 797, 0x40000151, Convert.FromHexString("00e4cc4bf53424")); // Clear slot 4.
+                Packet(b, 13, 1, 840, 0x40000151, Convert.FromHexString("43dd55cdcd0fdd929af080c1fdfd"));
+                Packet(b, 14, 1, 226, 0x40000151, new byte[] { 0x3d }); // Swap slots 0 and 1.
+                Packet(b, 15, 1, 1214, 0x40000151, Convert.FromHexString(
+                    "3118804410ba6f27db9695fef64410ba6f0fdd969af080c1fdfd"));
+                // Count says three entries but the body has only two.
+                Packet(b, 16, 1, 415, 0x40000151, Convert.FromHexString(
+                    "3118844410ba6f27db9695fef64410ba6f0fdd969af080c1fdfd"));
+            }
             if (vision)
                 Packet(b, 45, 1, 696, 0x40001000, new byte[] { 0x77, 0xdb });
             Packet(b,60,1,1197,0x40001000u,Array.Empty<byte>());

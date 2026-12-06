@@ -9,6 +9,7 @@ internal static class ReplayVerifier
         var watch=Stopwatch.StartNew();
         var source=ReplayMapReader.Inspect(file,default);
         var data=ReplayMapReader.Read(file,source,default);
+        var inventory = ReplayMapReader.VerifyFinalInventory(file, data);
         Console.WriteLine(JsonSerializer.Serialize(new
         {
             build=ReplayMapReader.Build,duration=data.Duration,players=data.Players.Length,
@@ -29,6 +30,11 @@ internal static class ReplayVerifier
             trinketObservations=data.Players.Sum(p=>p.InventoryItems.Count(e=>e.Slot == 6)),
             farsightWards=data.Wards.Count(w=>w.Type == "Farsight ward"),
             unknownWards=data.Wards.Count(w=>w.Type == "Unknown ward"),
+            inventoryRemovals=data.Players.Sum(p=>p.InventoryEvents.Count(e=>e.Kind==RiotAutoLogin.Models.ReplayInventoryEventKind.Clear)),
+            inventorySwaps=data.Players.Sum(p=>p.InventoryEvents.Count(e=>e.Kind==RiotAutoLogin.Models.ReplayInventoryEventKind.Swap)),
+            inventorySnapshots=data.Players.Sum(p=>p.InventoryEvents.Count(e=>e.Kind==RiotAutoLogin.Models.ReplayInventoryEventKind.Snapshot)),
+            finalInventorySlotsChecked=inventory.Checked,
+            finalInventorySlotsMatched=inventory.Matched,
             seconds=watch.Elapsed.TotalSeconds,notice=data.Notice
         }));
     }

@@ -221,9 +221,10 @@ geometry are unknown. The traces are present in the decoded data and cache.
 The native reader preserves timestamps and item IDs for observed inventory
 additions and updates, including trinket changes. It used the trinket equipped
 at placement to corroborate two alternate Farsight signatures and classify the
-remaining ward records in the two validation matches. Prices, sales and swaps
-are outside this decoder, so these observations do not reconstruct the complete
-inventory at every time.
+remaining ward records in the two validation matches. The decoder also applies
+slot clears, swaps, and full inventory snapshots in replay order. The offline
+verifier reproduced all 140 final slots across the two matches. Prices, exact
+gold balances, stack sizes and removal reasons remain unresolved.
 
 Draw pauses playback and enables drag-to-draw in gold, blue or pink. Undo and Clear
 operate on session-only strokes. Points use normalized terrain coordinates, so

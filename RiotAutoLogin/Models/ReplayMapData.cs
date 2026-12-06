@@ -15,6 +15,9 @@ internal readonly record struct ReplayVisibilityChange(double Time, bool Visible
 // An item gained or updated in inventory. Purchase, quest reward, and
 // temporary inventory replacement share the wire family.
 internal readonly record struct ReplayItemObservation(double Time, int ItemId, int? Slot);
+internal enum ReplayInventoryEventKind { Set, Clear, Swap, Snapshot }
+internal readonly record struct ReplayInventoryEvent(double Time, ReplayInventoryEventKind Kind,
+    int? Slot = null, int? ItemId = null, int? OtherSlot = null, int[]? Items = null);
 internal sealed record ReplayObjectiveObservation(ReplayObjectiveKind Kind, string? Variant,
     double Time, bool? Alive, double? NextSpawn, ReplaySource Source, ReplayEvidence Evidence);
 internal sealed record ReplayChampionStatus(int Player, double Time, ReplayChampionStatusKind Kind,
