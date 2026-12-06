@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using RiotAutoLogin.Models;
 
@@ -23,7 +24,10 @@ internal static partial class ReplayMapReader
                 int? slot = InlineItemSlot(selector);
                 if (slot == null && payload.Length is 7 or 11 or 15)
                     slot = DynamicItemSlot(payload[offset + 2]);
-                events.Add(new(time, ReplayInventoryEventKind.Set, slot, ItemId: itemId));
+                double? value = payload.Length is 10 or 14 or 15
+                    ? ReadReportedItemValue(payload[^4..]) : null;
+                events.Add(new(time, ReplayInventoryEventKind.Set, slot, ItemId: itemId,
+                    ReportedGoldValue: value));
                 break;
             }
             case 797:
@@ -68,6 +72,20 @@ internal static partial class ReplayMapReader
     {
         0x9e => 3, 0x24 => 4, 0x50 => 5, 0xf6 => 6, 0x78 => 7, 0x83 => 8, _ => null
     };
+
+    // This is the recorded item value, often the full shop price. A recipe
+    // can consume components and spend less, and a loot token can pay gold.
+    private static double? ReadReportedItemValue(ReadOnlySpan<byte> raw)
+    {
+        Span<byte> decoded = stackalloc byte[4];
+        for (int i = 0; i < decoded.Length; i++)
+        {
+            int adjusted = (raw[i] + 3) & 255;
+            decoded[i] = (byte)(((adjusted & 0x55) << 1) | ((adjusted & 0xaa) >> 1));
+        }
+        float value = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32BigEndian(decoded));
+        return float.IsFinite(value) && value is >= 0 and <= 100_000 ? value : null;
+    }
 
     private static int DecodeItemByte(byte encoded) => ((encoded + 23) & 255) ^ 0x0f;
 

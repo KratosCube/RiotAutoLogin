@@ -299,7 +299,7 @@ internal static partial class ReplayMapReader
             result.Players[i].InventoryEvents = inventory[i].OrderBy(e => e.Time).ToArray();
             result.Players[i].InventoryItems = result.Players[i].InventoryEvents
                 .Where(e => e.Kind == ReplayInventoryEventKind.Set && e.ItemId.HasValue)
-                .Select(e => new ReplayItemObservation(e.Time, e.ItemId!.Value, e.Slot)).ToArray();
+                .Select(e => new ReplayItemObservation(e.Time, e.ItemId!.Value, e.Slot, e.ReportedGoldValue)).ToArray();
         }
         AddChampionDeaths(result, deathSignals);
         AddChampionRespawns(result, respawnMarkers, deathSignals);

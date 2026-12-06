@@ -44,7 +44,7 @@ internal static class ReplayMapFixture
             }
             if (inventory)
             {
-                Packet(b, 2, 1, 840, 0x40000151, Convert.FromHexString("433346aeab0fdb926cf024854e3dfd")); // Long Sword.
+                Packet(b, 2, 1, 840, 0x40000151, Convert.FromHexString("433346aeab0fdb926cf024805cfdfd")); // Long Sword.
                 Packet(b, 3, 1, 840, 0x40000151, Convert.FromHexString("6727de926cfef6")); // Yellow trinket.
                 if (!lateFarsight)
                     Packet(b, 8, 1, 840, 0x40000151, Convert.FromHexString("43dd15226027db9095fef6"));
@@ -74,6 +74,8 @@ internal static class ReplayMapFixture
                 // Count says three entries but the body has only two.
                 Packet(b, 16, 1, 415, 0x40000151, Convert.FromHexString(
                     "3118844410ba6f27db9695fef64410ba6f0fdd969af080c1fdfd"));
+                Packet(b, 17, 1, 840, 0x40000151, Convert.FromHexString("43dd1522600fdd9071087e0dfdfd"));
+
             }
             if (vision)
                 Packet(b, 45, 1, 696, 0x40001000, new byte[] { 0x77, 0xdb });

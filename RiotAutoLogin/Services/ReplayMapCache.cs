@@ -139,12 +139,15 @@ internal static class ReplayMapCache
             var item = items[i];
             if (!double.IsFinite(item.Time) || item.Time < 0 || item.Time > duration ||
                 item.ItemId is < 128 or > 16383 ||
-                item.Slot is < 0 or > 8 ||
+                item.Slot is < 0 or > 8 || !ValidItemValue(item.ReportedGoldValue) ||
                 (i > 0 && item.Time < items[i - 1].Time))
                 return false;
         }
         return true;
     }
+    private static bool ValidItemValue(double? value) =>
+        value is null || (double.IsFinite(value.Value) && value is >= 0 and <= 100_000);
+
     private static bool ValidInventoryEvents(ReplayInventoryEvent[]? events, double duration)
     {
         if (events == null || events.Length > 4_000_000) return false;
@@ -152,7 +155,9 @@ internal static class ReplayMapCache
         {
             var e = events[i];
             if (!double.IsFinite(e.Time) || e.Time < 0 || e.Time > duration ||
-                (i > 0 && e.Time < events[i - 1].Time) || e.Slot is < 0 or > 8)
+                (i > 0 && e.Time < events[i - 1].Time) || e.Slot is < 0 or > 8 ||
+                !ValidItemValue(e.ReportedGoldValue) ||
+                (e.Kind != ReplayInventoryEventKind.Set && e.ReportedGoldValue != null))
                 return false;
 
             bool valid = e.Kind switch

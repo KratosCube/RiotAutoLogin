@@ -223,8 +223,11 @@ additions and updates, including trinket changes. It used the trinket equipped
 at placement to corroborate two alternate Farsight signatures and classify the
 remaining ward records in the two validation matches. The decoder also applies
 slot clears, swaps, and full inventory snapshots in replay order. The offline
-verifier reproduced all 140 final slots across the two matches. Prices, exact
-gold balances, stack sizes and removal reasons remain unresolved.
+verifier reproduced all 140 final slots across the two matches. The decoder
+also exposes the recorded gold value on supported item events. This may be
+the full shop value, a discounted value or a reward, and must not be used as
+the amount spent. Exact gold balances, stack sizes and removal reasons remain
+unresolved.
 
 Draw pauses playback and enables drag-to-draw in gold, blue or pink. Undo and Clear
 operate on session-only strokes. Points use normalized terrain coordinates, so

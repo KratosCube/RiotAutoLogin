@@ -96,8 +96,9 @@ internal static class ReplayMapChecks
             ReplayMapFixture.Write(inventoryFile, compressed: true, inventory: true);
             var inventory = await ReplayMapCache.LoadAsync(inventoryFile, match, default, inventoryCache);
             Check(inventory.Players[0].InventoryItems.SequenceEqual(new ReplayItemObservation[] {
-                new(2, 1036, 4), new(3, 3340, 6), new(8, 3363, 6), new(13, 1086, 0)
-            }), "Decode item IDs and slots in both numeric layouts.");
+                new(2, 1036, 4, 350), new(3, 3340, 6), new(8, 3363, 6),
+                new(13, 1086, 0, 400), new(17, 2055, 0, 40)
+            }), "Decode item IDs, slots and recorded gold values, including discounted wards.");
             var inventoryPlayer = inventory.Players[0];
             Check(inventoryPlayer.InventoryEvents.Count(e => e.Kind == ReplayInventoryEventKind.Snapshot) == 1 &&
                 ReplayMapReader.ReconstructInventory(inventoryPlayer, 12)[4] == 0 &&

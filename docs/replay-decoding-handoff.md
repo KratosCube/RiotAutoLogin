@@ -424,11 +424,36 @@ does not establish the quantity of a stack or when an intermediate change was
 unavailable. The runtime exposes recorded events, snapshot state, and
 reconstruction at a playback time.
 
-The first four bytes after the 840 header in the longer forms are a candidate
-gold field. Opening-shop repeats are consistent with a distinct byte codec,
-including candidates for 500, 100 and 50 gold. Simple rotate/add/XOR families
-did not satisfy those labels. Exact gold amounts, prices, stack sizes and
-sale/consumption/undo reasons remain unverified.
+#### Recorded gold value in packet 840
+
+The last four bytes in the 10-, 14- and 15-byte inventory forms carry a
+big-endian Float32 item value. For each encoded byte, add 3 modulo 256 and swap
+adjacent bits (0 with 1, 2 with 3, 4 with 5, and 6 with 7). The 7- and 11-byte
+shapes omit the field.
+
+Validation uses [Riot Data Dragon item data for 16.23.1](https://ddragon.leagueoflegends.com/cdn/16.23.1/data/en_US/item.json).
+The frozen transform yields 214 values in A and 260 in B. Against the catalog's
+full `gold.total`, 212 values in A and 256 in B agree. The six other values
+have independent context:
+
+- Three Control Wards report 40 gold despite a catalog value of 75. In all
+  three cases, the buyer had already acquired the upgraded support item.
+  The discount agrees with [Riot's support quest rule](https://www.leagueoflegends.com/en-gb/news/game-updates/patch-26-1-notes/).
+- Three Your Cut tokens report 320, 330, and 320 gold despite a catalog
+  value of zero. Each coincides with a decoded kill credited to Pyke in
+  the same replay. The catalog describes this token as a gold reward.
+
+The native field is `ReportedGoldValue`. It can contain the full value of an
+item even when components were consumed in the same transaction. Both recorded
+Infinity Edge assignments report 3,500 while an existing slot clears at the
+same clock. The field is not an authoritative amount spent, or the player's
+gold balance. Keep a missing field null.
+
+The first four bytes after the 840 header in the longer forms remain a
+candidate balance field. Opening-shop repeats support labels for 500, 100
+and 50 gold. Neither the additive signed-bit-permutation search nor matching
+797 bytes from the same clock yielded a consistent full codec. Exact gold
+balance, stack sizes and sale/consumption/undo reasons remain unverified.
 
 ## 10. Buildings, plate events, assets
 

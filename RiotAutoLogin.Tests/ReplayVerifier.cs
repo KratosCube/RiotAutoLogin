@@ -28,6 +28,7 @@ internal static class ReplayVerifier
             wardsSeenByEnemy=data.Wards.Count(w=>w.EnemyVisibility.Any(c=>c.Visible)),
             inventoryObservations=data.Players.Sum(p=>p.InventoryItems.Length),
             trinketObservations=data.Players.Sum(p=>p.InventoryItems.Count(e=>e.Slot == 6)),
+            inventoryValueObservations=data.Players.Sum(p=>p.InventoryItems.Count(e=>e.ReportedGoldValue.HasValue)),
             farsightWards=data.Wards.Count(w=>w.Type == "Farsight ward"),
             unknownWards=data.Wards.Count(w=>w.Type == "Unknown ward"),
             inventoryRemovals=data.Players.Sum(p=>p.InventoryEvents.Count(e=>e.Kind==RiotAutoLogin.Models.ReplayInventoryEventKind.Clear)),
