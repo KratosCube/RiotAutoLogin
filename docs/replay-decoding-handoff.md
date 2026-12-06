@@ -663,6 +663,13 @@ python tools/replay-research/packet_coverage.py /path/to/first.rofl /path/to/sec
 
 ## 11. Validation matrix and next steps
 
+Track the ordered decoding and analysis backlog in
+[GitHub issue #50](https://github.com/KratosCube/RiotAutoLogin/issues/50).
+The first health-prefix research slice is documented in
+[replay-health-research.md](replay-health-research.md): direct opening-byte labels,
+sparse candidate fields, death-context exceptions and explicit full-codec
+ambiguity witnesses. It does not add runtime HP, resources or damage amounts.
+
 | Evidence | A | B |
 |---|---:|---:|
 | Wards with X/Z | 105/105 | 100/100 |
