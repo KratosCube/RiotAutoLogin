@@ -112,3 +112,109 @@ joins, unknown bytes, duplicated openings and profile rejection.
    middle word is not evidence that resources are decoded.
 5. Promote only established fields into the native model/cache/verifier, with
    explicit provenance and unknown values; then validate the analysis layer.
+
+## Follow-up — exact external anchors and gameplay occurrence search
+
+`health_anchor_research.py` extends the audit with independently supplied exact
+Float32 bit labels. It checks the replay SHA-256 and a unique keyframe location
+(chunk sequence, block offset and field), then validates all byte constraints as
+one transaction against the direct labels and their inverse. Contradictions abort
+rather than partially accepting labels. Unknown values retain null coverage.
+The anchor's asserted truth and independence still require researcher review.
+
+The two explicit witnesses disagree exactly at encoded bytes
+`0b 2b 4b 6b 8b ab cb eb`. Their respective outputs are
+`54 53 56 55 50 57 52 51` and `53 52 55 54 57 56 51 50`.
+This comparison is reproducible directly from `ambiguity_witnesses()` and does
+not require private replay data. It identifies the unresolved input symbols.
+The report groups disagreements by maximum/current field and byte position within
+Float32. It also counts cases where the two trial values have different
+mathematical ceilings. If a separate observation source's rounding rule is
+verified, such cases can be useful targets. A rounded on-screen HP integer alone
+cannot establish exact Float32 bytes, so it is rejected as an exact anchor.
+Rejecting one witness does not establish a unique codec among all permutations.
+
+A local anchor file has the following form. Values below illustrate the schema
+and are synthetic, not real-match evidence. `valueBitsLE` is the four-byte exact
+little-endian representation from the independent source. Block offset is relative
+to the decompressed chunk and chunk sequence is zero-based.
+
+```json
+{
+  "replaySha256": "sha256-of-the-local-replay",
+  "observations": [{
+    "chunk": 0,
+    "blockOffset": 0,
+    "field": "current",
+    "valueBitsLE": "00409a44",
+    "sourceKind": "independent-exact-float32",
+    "evidence": "Description of independent measurement and synchronization"
+  }]
+}
+```
+
+```sh
+python tools/replay-research/health_anchor_research.py \
+  --champions /path/to/champion-16.23.1.json \
+  --anchors /path/to/private-exact-health-anchors.json /path/to/sample.rofl
+```
+
+Without `--anchors`, the same command reports witness disagreements and existing
+partial coverage without adding labels. With anchors it additionally searches
+champion-owned gameplay channel-1 payloads for exact anchored four-byte words,
+omitting words with fewer than three distinct bytes to reduce trivial matches.
+It reports packet family, length, offset and occurrence counts. Coincidence is
+only a candidate: conditional masks, event ordering, different field codecs and
+semantics still require investigation. Absence of a match does not exclude an HP
+update with a different encoding. Work is bounded by the existing transport limits,
+64 external observations and the packet-catalog limit. Reports omit raw words,
+anchor evidence text, filenames, entity IDs and player identities.
+
+The six added tests are synthetic and verify anchor conflicts, source selection,
+partial-label coverage and selective matching. They do not validate real HP.
+No original replay files or private exports were available during this follow-up,
+so the earlier 540-snapshot measurements have not been independently reproduced
+and no new real-game label, gameplay HP layout, resource or damage codec is claimed.
+
+### Interval observations
+
+An independent measurement can constrain the HP value without identifying its
+exact Float32 bits. The anchor reader also accepts `independent-hp-interval`
+observations in the same digest-bound file. These filter the two witness tables
+and check consistency with existing labels, while leaving the byte map intact.
+
+```json
+{
+  "chunk": 0,
+  "blockOffset": 0,
+  "field": "current",
+  "sourceKind": "independent-hp-interval",
+  "lower": 831,
+  "upper": 832,
+  "lowerInclusive": false,
+  "upperInclusive": true,
+  "evidence": "Synthetic example; real use requires independent synchronized evidence"
+}
+```
+
+In the synthetic test, the candidate current-field word decodes to 832 under
+extensionA and 860 under extensionB. The interval `(831, 832]` eliminates B.
+This explicitly demonstrates that an interval may resolve this pair of witnesses
+without an exact Float32 reading. It does not show which witness is correct on a
+real replay or establish uniqueness among other possible permutations.
+
+A ceiling display of H would imply `(H-1, H]` only after independently verifying
+its rounding and synchronization. A floor display implies `[H, H+1)`. A display's
+integer, latency, rounding, regeneration between frames and snapshot timing all
+need consideration before constructing the interval. Any timing error must be
+reflected in the bound or left unresolved. Health during death contexts retains
+its unresolved semantics.
+
+The report schema is now version 2 and identifies exact and interval observation
+counts. Both interval endpoints and their inclusivity must be explicit, finite and
+nonempty. A contradictory known Float32 or disjoint bounds on repeated encoded
+words abort the audit. Rejecting both witnesses remains a valid result when
+neither matches an otherwise consistent independent observation. Exact anchors
+alone extend the byte map and supply words for the existing gameplay search.
+Six additional synthetic regressions bring the local suite to 50 passing tests.
+No original replay or new real HP measurement was available for this extension.
