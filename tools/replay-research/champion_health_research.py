@@ -1,0 +1,281 @@
+"""Offline, partial champion-health snapshot research for the pinned ROFL profile.
+
+This does not expose runtime HP or infer alive/dead state. Output is aggregate:
+no replay names, champion/player identities, entity IDs or payloads are exported.
+Unknown byte labels remain unknown; plausible arithmetic extensions are not used.
+"""
+from __future__ import annotations
+
+import argparse
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+import struct
+
+from rofl_transport import Replay, ReplayError, iter_blocks
+
+
+BUILD = "16.23.841.8428"
+FINGERPRINT = bytes.fromhex("8bbfcd5af2bc92db")
+STATIC_VERSION = "16.23.1"
+FIRST = 0x40000151
+# Direct opening-base-HP labels only, derived from patch-specific public data.
+# No label is accepted merely because a guessed full codec looks plausible.
+OPENING_BYTE_LABELS = {
+    0xf5: 0x00, 0x85: 0x80, 0x39: 0x22, 0x6d: 0x44, 0x12: 0x1b,
+    0xd4: 0x09, 0xd3: 0x11, 0xf9: 0x20, 0xfd: 0xc0, 0x19: 0x23,
+    0x99: 0x27, 0x52: 0x1d, 0xb3: 0x16, 0xf8: 0x28, 0x13: 0x13,
+    0x3e: 0xfa, 0x0d: 0x43,
+}
+
+
+@dataclass(frozen=True)
+class HealthPrefix:
+    maximum_candidate: float | None
+    current_candidate: float | None
+
+
+def partial_float(raw: bytes, labels=OPENING_BYTE_LABELS) -> float | None:
+    if len(raw) != 4 or any(byte not in labels for byte in raw):
+        return None
+    value, = struct.unpack('<f', bytes(labels[byte] for byte in raw))
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def decode_prefix(payload: bytes) -> HealthPrefix | None:
+    # Prefix-only research: the variable-length remainder is NOT decoded here.
+    if len(payload) < 14 or payload[:2] != b'\xbf\x74':
+        return None
+    return HealthPrefix(partial_float(payload[2:6]), partial_float(payload[10:14]))
+
+
+def ambiguity_witnesses() -> dict[str, bytes]:
+    """Two different full permutations that fit all direct opening labels.
+
+    These are counterexamples to uniquely identifying a codec from base HP.
+    They are NOT proposed decoders, and are never used by decode_prefix.
+    """
+    tables = {}
+    for name, offset, bit_xor, subtract_from, final_xor in (
+            ('extensionA', 52, 4, 119, 40), ('extensionB', 53, 44, 127, 0)):
+        values = []
+        for raw in range(256):
+            value = (offset - (raw ^ 62)) & 255
+            rotated = ((value << 3) | (value >> 5)) & 255
+            values.append(((subtract_from - (rotated ^ bit_xor)) & 255) ^ final_xor)
+        tables[name] = bytes(values)
+    return tables
+
+
+def paired_death_intervals(deaths, returns, duration):
+    """Use recorded death-packet pairs and fountain triplets as context only.
+
+    Unlike the native respawn decoder this audit does not corroborate a fountain
+    position. Ambiguous return markers leave the interval unknown. The native
+    decoder's labels must not be inferred from these simpler research contexts.
+    """
+    result = defaultdict(list)
+    by_player = defaultdict(list)
+    for player, time in deaths:
+        by_player[player].append(time)
+    for player, times in by_player.items():
+        times = sorted(set(times))
+        markers = sorted(set(returns.get(player, [])))
+        for index, start in enumerate(times):
+            limit = times[index + 1] if index + 1 < len(times) else duration
+            lo, hi = bisect_right(markers, start), bisect_right(markers, limit)
+            matches = [t for t in markers[lo:hi] if t < limit]
+            if len(matches) == 1:
+                result[player].append((start, matches[0]))
+            elif not matches and index + 1 == len(times):
+                # Terminal interval is censored, not a measured respawn time.
+                result[player].append((start, duration))
+    return result
+
+
+def audit(path: Path, static: dict) -> dict:
+    if not isinstance(static, dict) or static.get('version') != STATIC_VERSION or not isinstance(static.get('data'), dict):
+        raise ReplayError("Expected the patch-specific champion data file")
+    with path.open('rb') as source:
+        header = source.read(14)
+    if header[6:14] != FINGERPRINT:
+        raise ReplayError("Unsupported replay fingerprint")
+
+    with Replay(path, 18, extra_clock=True) as replay:
+        if replay.build != BUILD:
+            raise ReplayError("Unsupported replay build")
+        roster = json.loads(replay.metadata.get('statsJson', '[]'))
+        if not isinstance(roster, list) or len(roster) != 10:
+            raise ReplayError("Expected a ten-player roster")
+        try:
+            teams = [int(player['TEAM']) for player in roster]
+            base_hp = [float(static['data'][player['SKIN']]['stats']['hp']) for player in roster]
+            duration = float(replay.metadata['gameLength']) / 1000
+        except (KeyError, TypeError, ValueError) as error:
+            raise ReplayError("Missing required roster or champion-data fields") from error
+        if (Counter(teams) != Counter({100: 5, 200: 5}) or
+                not all(math.isfinite(hp) and hp > 0 for hp in base_hp) or
+                not math.isfinite(duration) or not 0 < duration <= 10800):
+            raise ReplayError("Invalid roster or replay duration")
+
+        snapshots = []
+        snapshot_slots = defaultdict(Counter)
+        initial = defaultdict(list)
+        deaths = defaultdict(int)
+        returns = defaultdict(int)
+        family_counts = Counter()
+        total = 0
+        for chunk in replay.chunks:
+            if chunk.kind not in (1, 2):
+                replay.read_chunk(chunk)
+                continue
+            for block in iter_blocks(replay.read_chunk(chunk), replay.limits.blocks - total, True):
+                total += 1
+                if total > replay.limits.blocks:
+                    raise ReplayError("Block limit exceeded")
+                if block.channel != 1 or not FIRST <= block.entity_id < FIRST + 10:
+                    continue
+                if not 0 <= block.timestamp <= duration:
+                    raise ReplayError("Champion observation outside replay duration")
+                player = block.entity_id - FIRST
+                payload = bytes(block.payload)
+                family_counts[chunk.kind, block.packet_id, len(payload)] += 1
+                clock = (chunk.sequence, player, block.timestamp, block.extra_clock)
+                if chunk.kind == 2 and block.packet_id == 1012:
+                    prefix = decode_prefix(payload)
+                    snapshot_slots[chunk.sequence][player] += 1
+                    snapshots.append((player, block.timestamp, payload, prefix))
+                    if block.timestamp == 0:
+                        initial[player].append(prefix)
+                elif chunk.kind == 1:
+                    if block.packet_id == 67 and len(payload) == 5:
+                        deaths[clock] |= 1
+                    elif block.packet_id == 1183 and len(payload) >= 2:
+                        deaths[clock] |= 2
+                    if block.packet_id in (415, 631) and payload:
+                        returns[clock] |= 2 if block.packet_id == 415 else 4
+                    elif block.packet_id == 1098 and len(payload) in (9, 13):
+                        known = payload[0] == 0x50 if len(payload) == 9 else payload[0] in (0x56, 0x5a, 0x5c, 0x5e)
+                        tail = bytes.fromhex('e13b6424e1aa2424' if teams[player] == 100 else 'eb74d024eb749424')
+                        if known and payload[-8:] == tail:
+                            returns[clock] |= 1
+
+        death_times = [(key[1], key[2]) for key, bits in deaths.items() if bits == 3]
+        return_times = defaultdict(list)
+        for key, bits in returns.items():
+            if bits == 7:
+                return_times[key[1]].append(key[2])
+        intervals = paired_death_intervals(death_times, return_times, duration)
+        counts = Counter(dict.fromkeys((
+            'openingMissingOrAmbiguous', 'openingBaseHealthChecks', 'openingBaseHealthMatches',
+            'snapshots', 'unsupportedPrefixes', 'supportedPrefixes', 'maximumDecoded',
+            'currentDecoded', 'candidateOrderViolations', 'reservedWordZero',
+            'zeroCurrentCandidates', 'zeroInsideDeathContext', 'zeroOutsideDeathContext',
+            'snapshotsInsideDeathContext', 'nonzeroEncodedCurrentInsideDeathContext',
+        ), 0))
+        opening_labels, inverse = {}, {}
+        for player in range(10):
+            prefixes = initial[player]
+            if len(prefixes) != 1 or prefixes[0] is None:
+                counts['openingMissingOrAmbiguous'] += 1
+                continue
+            prefix = prefixes[0]
+            counts['openingBaseHealthChecks'] += 1
+            counts['openingBaseHealthMatches'] += (prefix.maximum_candidate == base_hp[player]
+                                                   and prefix.current_candidate == base_hp[player])
+        for player, time, payload, prefix in snapshots:
+            counts['snapshots'] += 1
+            if prefix is None:
+                counts['unsupportedPrefixes'] += 1
+                continue
+            counts['supportedPrefixes'] += 1
+            counts['maximumDecoded'] += prefix.maximum_candidate is not None
+            counts['currentDecoded'] += prefix.current_candidate is not None
+            counts['candidateOrderViolations'] += (prefix.maximum_candidate is not None and
+                prefix.current_candidate is not None and prefix.current_candidate > prefix.maximum_candidate)
+            counts['reservedWordZero'] += payload[6:10] == b'\xf5' * 4
+            during_death = any(start < time < end for start, end in intervals[player])
+            zero = prefix.current_candidate == 0
+            counts['zeroCurrentCandidates'] += zero
+            counts['zeroInsideDeathContext'] += zero and during_death
+            counts['zeroOutsideDeathContext'] += zero and not during_death
+            counts['snapshotsInsideDeathContext'] += during_death
+            counts['nonzeroEncodedCurrentInsideDeathContext'] += during_death and payload[10:14] != b'\xf5' * 4
+            if time == 0 and len(initial[player]) == 1:
+                for encoded, decoded in zip(payload[2:6], struct.pack('<f', base_hp[player])):
+                    if ((encoded in opening_labels and opening_labels[encoded] != decoded) or
+                            (decoded in inverse and inverse[decoded] != encoded)):
+                        raise ReplayError("Opening health labels contradict a byte substitution")
+                    opening_labels[encoded], inverse[decoded] = decoded, encoded
+
+        witnesses = ambiguity_witnesses()
+        trial_counts = {name: Counter({'physicalChecks': 0, 'physicalMatches': 0})
+                        for name in witnesses}
+        disagreements = 0
+        for _, _, payload, prefix in snapshots:
+            if prefix is None:
+                continue
+            trials = []
+            for name, table in witnesses.items():
+                maximum, current = (struct.unpack('<f', payload[offset:offset + 4].translate(table))[0]
+                                    for offset in (2, 10))
+                trials.append((maximum, current))
+                trial_counts[name]['physicalChecks'] += 1
+                trial_counts[name]['physicalMatches'] += 0 <= current <= maximum <= 20000 and maximum >= 100
+            disagreements += trials[0] != trials[1]
+
+        return {
+            'build': BUILD,
+            'status': 'research-only partial field interpretation',
+            'counts': dict(counts),
+            'directByteLabels': len(OPENING_BYTE_LABELS),
+            'keyframesWithChampionState': len(snapshot_slots),
+            'completeTenChampionKeyframes': sum(
+                slots == Counter({player: 1 for player in range(10)})
+                for slots in snapshot_slots.values()),
+            'openingByteLabelsObserved': len(opening_labels),
+            'pairedDeathContexts': len(death_times),
+            'fountainTripletContexts': sum(map(len, return_times.values())),
+            'ambiguityWitnesses': {
+                'differentEncodedByteMappings': sum(a != b for a, b in zip(*witnesses.values())),
+                'snapshotsWithDifferentTrialValues': disagreements,
+                'trials': [
+                    {'name': name, 'directLabelsMatched': sum(table[k] == v for k, v in OPENING_BYTE_LABELS.items()),
+                     **trial_counts[name]} for name, table in witnesses.items()
+                ],
+                'conclusion': 'Passing opening labels and physical bounds does not uniquely establish the full codec.',
+            },
+            'limitations': [
+                'Opening checks reuse discovery labels and are not an independent holdout.',
+                'Nonzero values can persist in death contexts; do not infer alive state.',
+                'Unknown bytes are null; no candidate full codec is applied.',
+                'Snapshots are sparse; no gameplay HP stream or resources are decoded.',
+                'The prefix remainder and middle word have no asserted semantics.',
+            ],
+            'championPacketFamilies': [
+                {'chunkKind': kind, 'channel': 1, 'packet': packet,
+                 'length': length, 'count': count}
+                for (kind, packet, length), count in sorted(family_counts.items())
+            ],
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('replays', type=Path, nargs='+')
+    parser.add_argument('--champions', type=Path, required=True,
+                        help='Local public Data Dragon champion.json for 16.23.1; no automatic download')
+    args = parser.parse_args()
+    try:
+        static = json.loads(args.champions.read_text())
+        report = {'schemaVersion': 1, 'samples': [audit(path, static) for path in args.replays]}
+        print(json.dumps(report, indent=2))
+    except (OSError, ValueError, TypeError, ReplayError) as error:
+        parser.error(str(error))
+
+
+if __name__ == '__main__':
+    main()
