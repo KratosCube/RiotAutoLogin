@@ -60,6 +60,7 @@ internal static partial class ReplayMapReader
         public List<ReplayObjectiveObservation> Objectives = new();
         public List<ReplayChampionStatus> ChampionStates = new();
         public List<ReplayBuildingObservation> BuildingObservations = new();
+        public List<ReplayStructureDestruction> StructureDestructions = new();
     }
     private readonly record struct Clock(int Chunk,double Time,float Extra);
     private sealed record Creation(Clock At,uint Entity,byte[] Bytes);
@@ -169,6 +170,7 @@ internal static partial class ReplayMapReader
         var fileName=System.IO.Path.GetFileNameWithoutExtension(file).Replace('-','_');
         Check(!ReplayMapFiles.HasMatchName(fileName)||string.Equals(fileName,expected.Id,StringComparison.OrdinalIgnoreCase),"The replay belongs to a different match. Expected replay: "+expected.Id.Replace('_','-')+".rofl. Open the corresponding match in Analytics, or choose this game's replay.");
         var visibility = new Dictionary<uint, List<VisibilitySignal>>();
+        var structures = new StructureTrace();
         var inventory = result.Players.Select(_ => new List<ReplayInventoryEvent>()).ToArray();
         var creates=new Dictionary<uint,Creation>(); var placements=new Dictionary<uint,(int Owner,Clock At)>();
         var positions=new Dictionary<(uint,Clock),Position>(); var snapshots=new Dictionary<uint,List<Sample>>();
@@ -208,6 +210,9 @@ internal static partial class ReplayMapReader
                 entity=(flag&32)!=0?unchecked((uint)(entity+r.ReadSByte())):r.ReadUInt32();
                 Check(double.IsFinite(time)&&float.IsFinite(extra)&&size>=0&&size<=mem.Length-mem.Position,"Invalid replay packet.");
                 int channel=flag&15;
+                if (channel == 1 && IsStaticStructureAddress(entity) && time >= 0 && time <= result.Duration &&
+                    (kind == 2 && packet is 66 or 947 or 1012 || kind == 1 && packet is 47 or 172 or 557 or 947))
+                    structures.Read(kind, packet, entity, new Clock(chunks, time, extra), bytes.AsSpan((int)mem.Position, size));
                 if (kind == 1 && channel == 1 && IsPlayer(entity) &&
                     (packet is 840 or 797 or 226 or 415 or 1214) && time >= 0 && time <= result.Duration)
                     ReadInventoryPacket(packet, time, bytes.AsSpan((int)mem.Position, size), inventory[Index(entity)]);
@@ -301,6 +306,7 @@ internal static partial class ReplayMapReader
                 .Where(e => e.Kind == ReplayInventoryEventKind.Set && e.ItemId.HasValue)
                 .Select(e => new ReplayItemObservation(e.Time, e.ItemId!.Value, e.Slot, e.ReportedGoldValue)).ToArray();
         }
+        structures.AddDestructions(result);
         AddChampionDeaths(result, deathSignals);
         AddChampionRespawns(result, respawnMarkers, deathSignals);
         AddChampionRecalls(result, recallEdges);

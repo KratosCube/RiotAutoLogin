@@ -114,6 +114,18 @@ internal static class ReplayMapChecks
                 ReplayMapReader.ReconstructInventory(cachedInventory.Players[0], 15).SequenceEqual(
                     ReplayMapReader.ReconstructInventory(inventoryPlayer, 15)),
                 "Preserve inventory updates and snapshots in the cache.");
+            string structureFile = Path.Combine(dir, "structures.rofl");
+            string structureCache = Path.Combine(dir, "structure-cache");
+            ReplayMapFixture.Write(structureFile, compressed: true, structures: true);
+            var structures = await ReplayMapCache.LoadAsync(structureFile, match, default, structureCache);
+            Check(structures.StructureDestructions.SequenceEqual(new ReplayStructureDestruction[] {
+                new(0x4000012b, ReplayStructureKind.OuterTurret, 100, 100),
+                new(0x4000012d, ReplayStructureKind.Inhibitor, 200, 120),
+                new(0x4000014f, ReplayStructureKind.Nexus, 200, 359)
+            }), "Require same-tick corroboration, merge repeat announcements, and use initial team visibility.");
+            var cachedStructures = await ReplayMapCache.LoadAsync(structureFile, match, default, structureCache);
+            Check(cachedStructures.StructureDestructions.SequenceEqual(structures.StructureDestructions),
+                "Preserve ROFL structure destructions in the replay map cache.");
             string lateFarsight = Path.Combine(dir, "late-farsight.rofl");
             ReplayMapFixture.Write(lateFarsight, inventory: true, lateFarsight: true);
             Check(ReplayMapReader.Read(lateFarsight, match, default).Wards.Single().Type == "Unknown ward",
@@ -157,7 +169,7 @@ internal static class ReplayMapChecks
             File.WriteAllBytes(wrong,File.ReadAllBytes(file)[..100]);Reject(()=>ReplayMapReader.Read(wrong,match,default),"Reject truncated replay.");
             using var cancellation=new CancellationTokenSource();cancellation.Cancel();
             try{await ReplayMapCache.LoadAsync(file,match,cancellation.Token,cache);throw new Exception("Cancellation ignored.");}catch(OperationCanceledException){}
-            Console.WriteLine("Replay map: synthetic ROFL2/Zstd, positions, wards, camps, deaths, respawns, recalls, Teleport, visibility, inventory, projection, cache and cancellation passed.");
+            Console.WriteLine("Replay map: synthetic ROFL2/Zstd, positions, wards, camps, deaths, respawns, recalls, Teleport, visibility, inventory, structures, projection, cache and cancellation passed.");
         }
         finally{Directory.Delete(dir,true);}
     }

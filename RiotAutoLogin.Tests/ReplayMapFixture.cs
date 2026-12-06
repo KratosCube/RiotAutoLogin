@@ -14,15 +14,28 @@ internal static class ReplayMapFixture
     internal static readonly string[] Champions = { "Ahri", "LeeSin", "Jinx", "Lulu", "Camille", "Syndra", "Lillia", "Caitlyn", "Nautilus", "Gnar" };
     internal static PerformanceMatch Match() => new() { Id="EUN1_123", Map=11, Seconds=360, OwnId=1, Queue=420, Patch="16.23", Players=Champions.Select((c,i)=>new PerformancePlayer {Id=i+1,Champion=c,Team=i<5?100:200}).ToList() };
     internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false, bool championTeleports=false, bool vision=false,
-        bool inventory=false, bool lateFarsight=false)
+        bool inventory=false, bool lateFarsight=false, bool structures=false)
     {
         using var output=File.Create(file);using var w=new BinaryWriter(output);
         w.Write(new byte[]{82,73,79,84,2,0});w.Write(Convert.FromHexString("8bbfcd5af2bc92db"));
         string build="16.23.841.8428";w.Write((byte)build.Length);w.Write(Encoding.ASCII.GetBytes(build));
+        const uint turret = 0x4000012b;
+        const uint inhibitor = 0x4000012d;
+        const uint nexus = 0x4000014f;
         using var key=new MemoryStream();using(var b=new BinaryWriter(key,Encoding.UTF8,true))
         {
             for(int i=0;i<10;i++)Packet(b,0,1,1012,0x40000151u+(uint)i,Position(1000+i*1000,1500+i*900,16));
             if (vision) Packet(b, 0, 1, 66, 0x40000151, new byte[] { 0x77, 0xdb });
+            if (structures)
+            {
+                var turretSignature = new byte[41];
+                Convert.FromHexString("bf74f58974ad").CopyTo(turretSignature, 0);
+                Packet(b, 0, 1, 1012, turret, turretSignature);
+                Packet(b, 0, 1, 66, turret, new byte[] { 0x77, 0x8f });
+                Packet(b, 0, 1, 1012, inhibitor, Convert.FromHexString("be71a6"));
+                Packet(b, 0, 1, 947, inhibitor, new byte[] { 0x91 });
+                Packet(b, 0, 1, 1012, nexus, Convert.FromHexString("be71a6"));
+            }
         }
         Chunk(w,2,key.ToArray(),compressed);
         using var game=new MemoryStream();using(var b=new BinaryWriter(game,Encoding.UTF8,true))
@@ -216,10 +229,45 @@ internal static class ReplayMapFixture
             }
         }
         Chunk(w,1,game.ToArray(),compressed);
+        if (structures)
+        {
+            using var snapshot = new MemoryStream();
+            using (var b = new BinaryWriter(snapshot, Encoding.UTF8, true))
+            {
+                Packet(b, 60, 1, 66, inhibitor, new byte[] { 0x77, 0xdb });
+                Packet(b, 60, 1, 66, nexus, new byte[] { 0x77, 0xdb });
+                Packet(b, 60, 1, 66, turret, new byte[] { 0x77, 0xdb });
+            }
+            Chunk(w, 2, snapshot.ToArray(), compressed);
+            using var destruction = new MemoryStream();
+            using (var b = new BinaryWriter(destruction, Encoding.UTF8, true))
+            {
+                Packet(b, 100, 1, 172, turret, StructureAnnouncement(0x34), 101);
+                Packet(b, 100, 1, 172, turret, StructureAnnouncement(0xb4), 101);
+                Packet(b, 100, 1, 557, turret, new byte[33], 101);
+                Packet(b, 110, 1, 172, inhibitor, StructureAnnouncement(0x36), 111);
+                Packet(b, 110, 1, 947, inhibitor, new byte[] { 0x80 }, 111);
+                Packet(b, 110, 1, 47, inhibitor, new byte[5], 112); // Separate tick.
+                Packet(b, 120, 1, 947, inhibitor, new byte[] { 0x80 });
+                Packet(b, 120, 1, 172, inhibitor, StructureAnnouncement(0x36));
+                Packet(b, 120, 1, 47, inhibitor, new byte[5]);
+                Packet(b, 359, 1, 172, nexus, StructureAnnouncement(0xf1));
+                Packet(b, 359, 1, 47, nexus, new byte[3]);
+            }
+            Chunk(w, 1, destruction.ToArray(), compressed);
+        }
         w.Write(new byte[256]);
         byte[] meta=JsonSerializer.SerializeToUtf8Bytes(new {gameLength=360000,statsJson=JsonSerializer.Serialize(Champions.Select((c,i)=>new {SKIN=c,TEAM=i<5?100:200,WARD_PLACED=i==0?1:0,WARD_PLACED_DETECTOR=0}))});
         w.Write(meta);w.Write(meta.Length);
     }
+    private static byte[] StructureAnnouncement(byte type)
+    {
+        var payload = new byte[116];
+        payload[1] = type;
+        Convert.FromHexString("5b767676767676767601010101").CopyTo(payload, 2);
+        return payload;
+    }
+
     private static void MovementPoint(BinaryWriter writer, float time, uint player, short x, short z)
     {
         using var path = new MemoryStream();

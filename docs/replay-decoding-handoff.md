@@ -457,7 +457,55 @@ balance, stack sizes and sale/consumption/undo reasons remain unverified.
 
 ## 10. Buildings, plate events, assets
 
-Prototype V8 explored ch1 packet172 len116 on early static entities 0x4000012b..0x40000150. A 18 unique destruction candidates: 15 turrets (6 outer,4 inner,3 base,2 nexus-turret signatures), 2 inhibitors,1 nexus; duplicate same-time message counted once. Counts match final turret/inhibitor metadata, but mapping entity to structure used heuristic class/nearby player/lane progression and is not direct verified decode. Ambiguous Nexus turret pair. Never transfer match-specific building destruction events to another game. Native map intentionally uses API for mapped building kills/plates, not that heuristic.
+### Structure destructions (16.23.841.8428)
+
+The native reader emits `StructureDestructions` with the target structure's
+replay address, type, defending team and gameplay time. It joins channel 1
+signals on address and the full `(chunk, time, extra clock)` key. The observed
+address range is `0x4000012b..0x40000150`. The range also includes other
+objects, so an address by itself is insufficient.
+
+| Target | Initial keyframe discriminator | Gameplay packet 172 byte 1 | Same-clock corroboration |
+|---|---|---|---|
+| Outer turret | 1012, 41 bytes, bytes 3–5 `8974ad` | `b4` or `34` | 557, 29–33 bytes |
+| Inner turret | 1012, 41 bytes, bytes 3–5 `ed024d` | `b4` or `34` | 557, 29–33 bytes |
+| Base turret | 1012, 41 bytes, bytes 3–5 `ef034d` | `b4` or `34` | 557, 29–33 bytes |
+| Nexus turret | 1012, 41 bytes, bytes 3–5 `fd2a4d` | `b4` or `34` | 557, 29–33 bytes |
+| Inhibitor | 1012 `be71a6` and 947 `91` | `36` | 47, 3–6 bytes, plus 947 `80` |
+| Nexus | 1012 `be71a6` | `f1` | 47, 3–6 bytes |
+
+The turret snapshot prefix is `bf74f5`. The separate 1012 variant
+bytes `7672ad` occur on the two fountain turrets and are excluded. The short
+1012 value occurs on several object classes. Packet 172 is 116 bytes in this
+cohort and starts its invariant section at offset 2 with
+`5b767676767676767601010101`. In two destruction frames the first
+announcement uses `34` and the repeat uses `b4`. Emit a single event per
+entity and time. The defending team is the team's channel 1 packet 66
+selector in that object's earliest keyframe observation through 61 s
+(`778f` blue, `77db` red). Both teams can see a structure later. An
+ambiguous first observation yields no attributed event.
+
+| Defending team | A turrets | B turrets | A inhibitors | B inhibitors | A nexuses | B nexuses |
+|---|---:|---:|---:|---:|---:|---:|
+| Blue | 11 | 2 | 2 | 0 | 1 | 0 |
+| Red | 4 | 9 | 0 | 1 | 0 | 1 |
+
+All turret and inhibitor counts match the opposing team's aggregated
+`TURRETS_KILLED` and `BARRACKS_KILLED` metadata respectively. Each nexus
+defeat matches the losing team. Positive keyframes after each of the three
+inhibitor kills contain 947 `81` on the same address. No inhibitor in these
+samples survives long enough after a kill to observe a respawn. Both files
+were used to determine the layout, so a separate third replay is still
+needed for a holdout.
+
+The per-entity lane and exact world coordinates remain unresolved. The
+older V8 lane pairing used champion proximity and lane progression. It can
+be ambiguous, especially around both nexus turrets. Packet 1012's known
+champion/ward coordinate layout did not yield structure positions. The
+map's positioned structure and plate events still come from the saved API
+timeline. The structure observations do not attribute a last hit or
+provide a plate count.
+
 
 Static 22 turrets, 6 inhibitors, 2 nexuses from older asset anchors (source below). Riot Match V5 timeline: BUILDING_KILL, TURRET_PLATE_DESTROYED; use original timestamp ms, position.x/y -> X/Z, teamId = **building owner team**, not actor team, buildingType, towerType, laneType. Existing PerformanceParser now saves nullable map fields; ReviewEvent.Team remains actor team. Map with compatible team/kind/tier, distance <=200 and >=100 margin from next candidate. Preserve old caches; old cached detail v2 can lack map fields, so import matching raw timeline. No fake plate counts. Inhibitor 300s threshold means uncertain subsequent state, not measured respawn. No real API timeline for the research matches tested. Do not use API ward-event locations or player locations as ward positions.
 

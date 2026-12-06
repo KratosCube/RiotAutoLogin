@@ -88,6 +88,9 @@ internal static class ReplayMapCache
             p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
         d.Wards != null && d.Camps != null && d.Attachments != null && d.ChampionStates != null &&
+        d.StructureDestructions != null && d.StructureDestructions.All(e =>
+            ReplayMapReader.IsStaticStructureAddress(e.Entity) && Enum.IsDefined(e.Kind) &&
+            e.Team is 100 or 200 && double.IsFinite(e.Time) && e.Time >= 0 && e.Time <= d.Duration) &&
         d.ChampionStates.All(e=>e!=null&&e.Player>=0&&e.Player<10&&double.IsFinite(e.Time)&&e.Time>=0&&e.Time<=d.Duration&&
             (e.End==null||double.IsFinite(e.End.Value)&&e.End>=e.Time)&&Enum.IsDefined(e.Kind)&&Enum.IsDefined(e.Source)&&Enum.IsDefined(e.Evidence) &&
             (e.ChannelEnd == null || e.Kind == ReplayChampionStatusKind.Teleport &&

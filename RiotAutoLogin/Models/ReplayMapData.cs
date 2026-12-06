@@ -24,6 +24,9 @@ internal sealed record ReplayObjectiveObservation(ReplayObjectiveKind Kind, stri
     double Time, bool? Alive, double? NextSpawn, ReplaySource Source, ReplayEvidence Evidence);
 internal sealed record ReplayChampionStatus(int Player, double Time, ReplayChampionStatusKind Kind,
     double? End, ReplaySource Source, ReplayEvidence Evidence, int? Killer = null, double? ChannelEnd = null);
+internal enum ReplayStructureKind { OuterTurret, InnerTurret, BaseTurret, NexusTurret, Inhibitor, Nexus }
+// ROFL addresses identify structures within a replay. Geometry is not part of this observation.
+internal readonly record struct ReplayStructureDestruction(uint Entity, ReplayStructureKind Kind, int Team, double Time);
 internal sealed record ReplayBuildingObservation(string Name, int Team, double Time,
     bool? Alive, int? PlatesRemaining, ReplaySource Source, ReplayEvidence Evidence);
 
