@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 from champion_health_research import (
-    BUILD, FINGERPRINT, FIRST, OPENING_BYTE_LABELS, STATIC_VERSION,
-    ambiguity_witnesses, audit, decode_prefix, paired_death_intervals, partial_float,
+    BUILD, FINGERPRINT, FIRST, OPENING_BYTE_LABELS, CORPUS_BYTE_LABELS, STATIC_VERSION,
+    ambiguity_witnesses, audit, decode_prefix, paired_death_intervals, partial_float, gameplay_word_search,
 )
 from rofl_transport import ReplayError
 
@@ -119,6 +119,38 @@ class HealthResearchTests(unittest.TestCase):
         self.assertEqual(result['counts']['openingBaseHealthChecks'], 0)
         self.assertEqual(result['counts']['openingMissingOrAmbiguous'], 10)
         self.assertEqual(result['completeTenChampionKeyframes'], 0)
+
+    def test_expanded_direct_labels_preserve_legacy_and_witness_ambiguity(self):
+        self.assertEqual(len(CORPUS_BYTE_LABELS), 28)
+        self.assertEqual(len(set(CORPUS_BYTE_LABELS.values())), 28)
+        self.assertTrue(all(CORPUS_BYTE_LABELS[k] == v for k, v in OPENING_BYTE_LABELS.items()))
+        for table in ambiguity_witnesses().values():
+            self.assertTrue(all(table[k] == v for k, v in CORPUS_BYTE_LABELS.items()))
+        inverse = {plain: raw for raw, plain in CORPUS_BYTE_LABELS.items()}
+        word = bytes(inverse[b] for b in struct.pack('<f', 769))
+        payload = b'\xbf\x74' + word + b'\xf5' * 4 + word
+        self.assertIsNone(decode_prefix(payload).current_candidate)
+        self.assertEqual(decode_prefix(payload, CORPUS_BYTE_LABELS).current_candidate, 769)
+        self.assertEqual(len(OPENING_BYTE_LABELS), 17)
+
+    def test_gameplay_word_search_respects_chunk_channel_entity_and_offset(self):
+        word = encoded(640)
+        self.path.write_bytes(fixture([
+            (2, block(1012, prefix(), 0)),
+            (1, block(444, b'x' + word + b'y', 1) +
+                block(445, word, 1, channel=2) + block(446, word, 1, player=10)),
+        ]))
+        result = gameplay_word_search(self.path, {word})
+        self.assertEqual(result['championGameplayRecords'], 1)
+        self.assertEqual(result['championGameplayBytes'], 6)
+        self.assertEqual(result['occurrences'], [{'packet': 444, 'length': 6, 'offset': 1, 'count': 1}])
+
+    def test_expanded_audit_reports_labels_without_changing_original_set(self):
+        self.path.write_bytes(fixture([(2, block(1012, prefix(), 0))]))
+        report = audit(self.path, static(), CORPUS_BYTE_LABELS, scan_gameplay=True)
+        self.assertEqual(report['directByteLabels'], 28)
+        self.assertEqual(report['openingByteLabels']['f5'], '00')
+        self.assertEqual(report['gameplaySnapshotWordSearch']['occurrences'], [])
 
     def test_profile_and_static_data_mismatch_fail_closed(self):
         for options in ({'build': '16.23.999.999'}, {'fingerprint': bytes(8)}):

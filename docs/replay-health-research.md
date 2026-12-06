@@ -218,3 +218,79 @@ neither matches an otherwise consistent independent observation. Exact anchors
 alone extend the byte map and supply words for the existing gameplay search.
 Six additional synthetic regressions bring the local suite to 50 passing tests.
 No original replay or new real HP measurement was available for this extension.
+
+## Four additional real replay samples
+
+Four subsequently supplied local files all match build `16.23.841.8428` and
+fingerprint `8bbfcd5af2bc92db`. Their champion-data input has the SHA-256 recorded
+above. No files or private per-match exports are committed.
+
+The corpus contains 1,330 champion snapshots with 40 opening observations.
+Opening maximum/current candidates agree on all 40 champions once the newly
+observed direct labels are included. Eleven additional bijective labels are
+obtained without conflicts against the original 17:
+
+```text
+encoded: ed b9 53 f2 93 d9 54 72 18 74 94
+decoded: 40 26 15 18 17 21 0d 1c 2b 0c 0f
+```
+
+The original label set remains the default for reproducing prior reports.
+`CORPUS_BYTE_LABELS` is an explicit 28-label candidate field decoder, selected by
+`--extended-opening-labels`. Unknown symbols still return null independently for
+each field. The report now includes the direct labels reconstructed from each
+sample's openings so the combined mapping can be checked locally.
+
+| Aggregate observations | Original 17 labels | Expanded 28 labels |
+|---|---:|---:|
+| Covered maximum candidates | 35 | 60 |
+| Covered current candidates | 185 | 205 |
+| Current candidates equal to zero | 154 | 154 |
+| Opening base-health matches | 27 | 40 |
+
+Uncovered opening values in the old decoder were null, not known mismatches.
+The 28-label results reuse all four samples in discovery. As a limited staged
+check, freezing the 23 labels derived after the first three files fully covered
+five of the fourth file's ten opening values; all five matched its independent
+static base-health values. The remaining five were unknown. The final five
+labels were then derived using that fourth sample. This is not a full holdout
+validation of the final 28-label mapping or later gameplay HP semantics.
+
+Both illustrative full permutations agree with all 28 labels. They still give
+different values on 137 snapshots. ExtensionA passes the broad physical predicate
+on 1,329 of 1,330; extensionB passes it on all 1,330. In the exceptional record,
+A yields maximum 835.9749755859375 and current 848.3041381835938, while B yields
+maximum 863.9749755859375 and current 844.3041381835938. This rejects A *if* both
+fields are synchronized current and maximum HP under the stated predicate.
+Retained state and field semantics still need independent validation, and this
+comparison does not establish a unique full codec. Neither table is promoted.
+
+There are 195 snapshots inside the paired death contexts. Of those, 154 contain
+an encoded zero current field and 41 contain a nonzero encoded word. These are
+context comparisons with the same limitations documented above. Nonzero words
+are preserved without inventing life state or replacing them with zero.
+
+### Gameplay word search
+
+```sh
+python tools/replay-research/champion_health_research.py \
+  --champions /path/to/champion-16.23.1.json \
+  --extended-opening-labels --scan-snapshot-words \
+  /path/to/sample-1.rofl /path/to/sample-2.rofl \
+  /path/to/sample-3.rofl /path/to/sample-4.rofl
+```
+
+The optional scan selects snapshot maximum/current four-byte words containing at
+least three distinct bytes and checks all byte offsets of champion-owned channel-1
+gameplay payloads. Per-sample query counts are 422, 338, 326 and 330. Across
+611,429 champion gameplay records and 11,013,996 payload bytes, no exact occurrences
+were found. This is a negative result for these exact words and this scope.
+Different codecs, conditional encodings, intervening values and other entity
+ownership remain possible. Keyframe bytes must not be used as an established
+gameplay HP decoder. The scan is bounded by the existing replay/block/catalog
+limits and reports only aggregate counts and packet-layout occurrences.
+
+The research suite now has 53 passing tests, including preservation of the old
+label set, partial extended decoding, continued witness ambiguity and word-search
+chunk/channel/entity/offset selection. These synthetic regressions protect the
+implementation; the real measurements above come from the supplied local corpus.
