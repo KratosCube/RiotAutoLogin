@@ -74,7 +74,7 @@ Type candidate by 187 byte[21] (hex):
 - 40,83: Control ward (pink).
 - da,42,85: yellow trinket.
 - f2,7d,3a: support/sight.
-- others unknown except the exact `BlueTrinket` signature documented below.
+- Farsight uses the exact `BlueTrinket` signature or the alternate literal plus inventory corroboration documented below.
 Control candidates cross-check WARD_PLACED_DETECTOR for every player: A 5, B 4. A 58 trinket/42 support/5 control. B 65 trinket/26 support/4 control/5 unknown. Validate classes again for additional replays. A 51 likely trinket expiries agree within 0.5 s with 90 + (mean champion level at placement - 1)*30/17; 22 likely 150 s expiries; 13 kills, 13 other ends, 6 not observed. Lifetime classification does not distinguish every replacement, removal, or ward type.
 
 ## 5. Absolute spatial decoder: channel 1 packet 1012
@@ -329,14 +329,52 @@ These signals can support vision exposure and how often a ward was spotted.
 They do not name a source of reveal, indicate that a specific ward spotted
 a champion, or provide a vision radius or fog-of-war geometry.
 
-#### Farsight ward literal
+### Inventory item IDs and Farsight variants (16.23.841.8428)
 
-One previously unknown ward has the selector and first-name bytes
+Channel 1 packet 840 records inventory additions or updates, including ordinary
+purchases, free grants, quest upgrades, and temporary inventory loads. The
+profile decodes a canonical two-byte VarUInt32 item ID. The two bytes start at
+offset 4 for payload lengths 7 and 10, and offset 8 for lengths 11, 14 and 15.
+Other lengths are unvalidated. Apply the following to each encoded byte before
+reading the varint:
+
+```text
+decoded = ((encoded + 23) mod 256) XOR 0x0f
+```
+
+The low five decoded bits match `(24 - encoded) mod 32`. Candidate ID pairs
+were narrowed against the footer inventory for each player. Constraints on
+known items in replay A produced 48 unique labels, all matching the final
+arithmetic transform. Both replay footers constrain 69 labels, also with zero
+conflicts. The complete transform reads 261 records in A and 312 in B. For each
+player, every distinct nonzero final item ID from `ITEM0..ITEM6` occurs in the
+decoded stream (64 player/item pairs in A, 59 in B). This checks presence,
+not final quantities, slot order, or inventory replay after sales and swaps.
+
+The 7- and 11-byte forms ending in `f6` with item IDs 3340, 3363 or 3364
+record trinket assignments to slot 6. The last assignment agrees with `ITEM6`
+for all 20 players. There are 13 such observations in A and 15 in B. All 123
+yellow ward placements coincide with trinket 3340 as the latest assignment.
+The decoder preserves item ID and clock for all supported 840 records and
+leaves other slot numbers unknown. Purchase price, gold remaining, sale,
+undo and swap are not part of this decoder.
+
+The previously recognized Farsight name has selector and literal bytes
 `6c d7 ee 2c ca 0a c6 0c b7 1f ca 8e`. The known first-name substitution
-reads `?lueTrinket` and its seven-byte `Trinket` suffix exactly matches
-`YellowTrinket`. The owner's final trinket is item 3363. The native reader
-labels this exact signature Farsight. It does not label all wards with the
-same first byte or extend the result to the four other unknown layouts.
+reads `?lueTrinket` and its seven-byte `Trinket` suffix matches
+`YellowTrinket`. Two other exact name prefixes were found in the four
+previously unknown records:
+
+- `3e ac 11 01 f3 13 ff f3 05 d1 fb 0d`
+- `81 0c 70 40 56 76 42 56 44 30 3e 6c`
+
+All five placements followed the same player's observed switch from 3340 to
+3363, with no later trinket assignment during the match. The two alternate
+forms are classified as Farsight only when the most recent slot-6 assignment
+at placement is 3363. The classification is corroborated by the corresponding
+inventory timeline. The alternate encoded strings are still opaque, and the
+profile does not infer a type for other names from the final inventory alone.
+The native verifier now classifies all 205 wards in the validation set.
 
 ## 10. Buildings, plate events, assets
 

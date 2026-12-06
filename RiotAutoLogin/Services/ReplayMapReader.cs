@@ -38,6 +38,7 @@ internal static partial class ReplayMapReader
         public int Team { get; }
         public List<Sample> Samples { get; set; } = new();
         public ReplayVisibilityChange[] EnemyVisibility { get; set; } = Array.Empty<ReplayVisibilityChange>();
+        public ReplayItemObservation[] InventoryItems { get; set; } = Array.Empty<ReplayItemObservation>();
         public Player(string champion,int team) { Champion=champion; Team=team; }
     }
     internal sealed record Ward(int Owner, string Type, double Start, double? End, Position Point, Sample[] Snapshots)
@@ -167,6 +168,7 @@ internal static partial class ReplayMapReader
         var fileName=System.IO.Path.GetFileNameWithoutExtension(file).Replace('-','_');
         Check(!ReplayMapFiles.HasMatchName(fileName)||string.Equals(fileName,expected.Id,StringComparison.OrdinalIgnoreCase),"The replay belongs to a different match. Expected replay: "+expected.Id.Replace('_','-')+".rofl. Open the corresponding match in Analytics, or choose this game's replay.");
         var visibility = new Dictionary<uint, List<VisibilitySignal>>();
+        var inventoryItems = result.Players.Select(_ => new List<ReplayItemObservation>()).ToArray();
         var creates=new Dictionary<uint,Creation>(); var placements=new Dictionary<uint,(int Owner,Clock At)>();
         var positions=new Dictionary<(uint,Clock),Position>(); var snapshots=new Dictionary<uint,List<Sample>>();
         var ends=new Dictionary<uint,List<double>>(); var keyPresence=new Dictionary<int,HashSet<uint>>(); var keyTimes=new Dictionary<int,double>();
@@ -205,6 +207,13 @@ internal static partial class ReplayMapReader
                 entity=(flag&32)!=0?unchecked((uint)(entity+r.ReadSByte())):r.ReadUInt32();
                 Check(double.IsFinite(time)&&float.IsFinite(extra)&&size>=0&&size<=mem.Length-mem.Position,"Invalid replay packet.");
                 int channel=flag&15;
+                if (kind == 1 && channel == 1 && packet == 840 && IsPlayer(entity))
+                {
+                    if (time >= 0 && time <= result.Duration)
+                        ReadInventoryItem(time, bytes.AsSpan((int)mem.Position, size), inventoryItems[Index(entity)]);
+                    mem.Position += size;
+                    continue;
+                }
                 if (kind == 1 && channel == 1 && (packet is 66 or 696) && size == 2)
                 {
                     if (time >= 0 && time <= result.Duration)
@@ -287,8 +296,11 @@ internal static partial class ReplayMapReader
         foreach(var player in result.Players) player.Samples.Sort((a,b)=>a.Time.CompareTo(b.Time));
         Check(result.Players.All(p=>p.Samples.Count>0),"No supported champion positions were found.");
         for (int i = 0; i < result.Players.Length; i++)
+        {
             result.Players[i].EnemyVisibility = EnemyVisibilityFor(visibility.GetValueOrDefault(First + (uint)i),
                 result.Players[i].Team, 0, result.Duration);
+            result.Players[i].InventoryItems = inventoryItems[i].OrderBy(item => item.Time).ToArray();
+        }
         AddChampionDeaths(result, deathSignals);
         AddChampionRespawns(result, respawnMarkers, deathSignals);
         AddChampionRecalls(result, recallEdges);
@@ -310,7 +322,7 @@ internal static partial class ReplayMapReader
                 if(finish<=w.At.Time) continue;
                 // Do not infer a live interval if the recorded keyframes contradict it.
                 if(keyPresence.Any(k=>k.Value.Contains(e)!=(w.At.Time<keyTimes[k.Key]&&(finish==null||finish>keyTimes[k.Key])))) continue;
-                string type=c.Bytes[21] switch {0x40 or 0x83=>"Control ward",0xda or 0x42 or 0x85=>"Trinket ward",0xf2 or 0x7d or 0x3a=>"Support ward",_ when c.Bytes.AsSpan(21).StartsWith(FarsightWardName)=>"Farsight ward",_=>"Unknown ward"};
+                string type = WardType(c.Bytes.AsSpan(21), result.Players[w.Owner].InventoryItems, w.At.Time);
                 result.Wards.Add(new Ward(w.Owner, type, w.At.Time, finish, q,
                     snapshots.GetValueOrDefault(e)?.OrderBy(s => s.Time).ToArray() ?? Array.Empty<Sample>())
                 {

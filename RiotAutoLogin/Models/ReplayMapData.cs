@@ -12,6 +12,9 @@ internal enum ReplayChampionStatusKind { Death, Respawn, Recall, Teleport, Recal
 // Only enemy-team changes from gameplay blocks. An empty trace or a
 // time before the first change has no observed state.
 internal readonly record struct ReplayVisibilityChange(double Time, bool Visible);
+// An item gained or updated in inventory. Purchase, quest reward, and
+// temporary inventory replacement share the wire family.
+internal readonly record struct ReplayItemObservation(double Time, int ItemId, int? Slot);
 internal sealed record ReplayObjectiveObservation(ReplayObjectiveKind Kind, string? Variant,
     double Time, bool? Alive, double? NextSpawn, ReplaySource Source, ReplayEvidence Evidence);
 internal sealed record ReplayChampionStatus(int Player, double Time, ReplayChampionStatusKind Kind,

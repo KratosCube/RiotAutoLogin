@@ -83,7 +83,8 @@ internal static class ReplayMapCache
         double.IsFinite(d.Duration) && d.Duration > 0 && d.Duration <= 10800 && Math.Abs(d.Duration - match.Seconds) <= 15 &&
         d.Players is { Length: 10 } && match.Players.Count == 10 && d.Players.All(p => p != null && !string.IsNullOrEmpty(p.Champion) &&
             match.Players.Count(q => q.Team == p.Team && ReplayMapReader.NameKey(q.Champion) == ReplayMapReader.NameKey(p.Champion)) == 1 && p.Samples is { Count: > 0 and <= 4000000 } &&
-            ValidVisibility(p.EnemyVisibility, 0, d.Duration) && p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
+            ValidVisibility(p.EnemyVisibility, 0, d.Duration) && ValidInventory(p.InventoryItems, d.Duration) &&
+            p.Samples.All(s => s != null && double.IsFinite(s.Time) && s.Time >= 0 && double.IsFinite(s.Speed) && s.Speed >= 0 && s.Speed <= 3000 && s.Path is { Length: > 0 and <= 64 } && s.Path.All(q => q.Valid)) &&
             p.Samples.Zip(p.Samples.Skip(1), (a,b) => a.Time <= b.Time).All(b => b)) &&
         d.Wards != null && d.Camps != null && d.Attachments != null && d.ChampionStates != null &&
         d.ChampionStates.All(e=>e!=null&&e.Player>=0&&e.Player<10&&double.IsFinite(e.Time)&&e.Time>=0&&e.Time<=d.Duration&&
@@ -125,6 +126,20 @@ internal static class ReplayMapCache
             var change = changes[i];
             if (!double.IsFinite(change.Time) || change.Time < start || change.Time > end) return false;
             if (i > 0 && (changes[i - 1].Time > change.Time || changes[i - 1].Visible == change.Visible))
+                return false;
+        }
+        return true;
+    }
+    private static bool ValidInventory(ReplayItemObservation[]? items, double duration)
+    {
+        if (items == null || items.Length > 4_000_000) return false;
+        for (int i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            if (!double.IsFinite(item.Time) || item.Time < 0 || item.Time > duration ||
+                item.ItemId is < 128 or > 16383 ||
+                (item.Slot != null && (item.Slot != 6 || item.ItemId is not (3340 or 3363 or 3364))) ||
+                (i > 0 && item.Time < items[i - 1].Time))
                 return false;
         }
         return true;

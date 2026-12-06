@@ -7,10 +7,6 @@ namespace RiotAutoLogin.Services;
 
 internal static partial class ReplayMapReader
 {
-    // First-name selector and encoded BlueTrinket literal. This layout
-    // appeared once in the validation set. Other variants remain unknown.
-    private static readonly byte[] FarsightWardName = Convert.FromHexString("6cd7ee2cca0ac60cb71fca8e");
-
     private readonly record struct VisibilitySignal(Clock At, int ViewerTeam, bool Visible);
 
     private static void ReadVisibility(Clock at, int packet, ReadOnlySpan<byte> payload, uint entity,

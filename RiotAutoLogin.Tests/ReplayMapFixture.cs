@@ -13,7 +13,8 @@ internal static class ReplayMapFixture
     private static readonly byte[] Inverse = Convert.FromHexString("a671200b382edced7522d210777f67f53db9469d2ba827e8a3fa1512bae38f8259bdb1c5a03f92192536837649510293efbbdf6833b294f8c26dc84d1ff01d9800139ec6abe0b3e9d585d7313ea5a92cf21b56303b7399792f1ecbde64607ddb405a3aaa66b68cda9a1691b8878b245e0ecf78093981c1ada186d1ea2d97bf0d7b5262e284e4eb47896b4223289ca2d3035dec058d747245e52957f6a453f1d621b7d80aff8a1cf7c35f4834ce0c6ac79b0443acd9883c0f6f4ab47e9fd41a2a08ee4efc5bfe4be77cfdb06165e118a7703237016341355cf9fb07c96cf3544c80f458af8e96959014c4d069ccbec01706b5bce66e7a11504faeca44dd55cd26");
     internal static readonly string[] Champions = { "Ahri", "LeeSin", "Jinx", "Lulu", "Camille", "Syndra", "Lillia", "Caitlyn", "Nautilus", "Gnar" };
     internal static PerformanceMatch Match() => new() { Id="EUN1_123", Map=11, Seconds=360, OwnId=1, Queue=420, Patch="16.23", Players=Champions.Select((c,i)=>new PerformancePlayer {Id=i+1,Champion=c,Team=i<5?100:200}).ToList() };
-    internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false, bool championTeleports=false, bool vision=false)
+    internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false, bool championTeleports=false, bool vision=false,
+        bool inventory=false, bool lateFarsight=false)
     {
         using var output=File.Create(file);using var w=new BinaryWriter(output);
         w.Write(new byte[]{82,73,79,84,2,0});w.Write(Convert.FromHexString("8bbfcd5af2bc92db"));
@@ -41,9 +42,18 @@ internal static class ReplayMapFixture
                 Packet(b, 8, 1, 66, 0x40000151, new byte[] { 0x77, 0xdb });
                 Packet(b, 9, 1, 66, 0x40000156, new byte[] { 0x77, 0x8f }); // Blue sees red.
             }
+            if (inventory)
+            {
+                Packet(b, 2, 1, 840, 0x40000151, Convert.FromHexString("433346aeab0fdb926cf024854e3dfd")); // Long Sword.
+                Packet(b, 3, 1, 840, 0x40000151, Convert.FromHexString("6727de926cfef6")); // Yellow trinket.
+                if (!lateFarsight)
+                    Packet(b, 8, 1, 840, 0x40000151, Convert.FromHexString("43dd15226027db9095fef6"));
+                Packet(b, 9, 1, 840, 0x40000151, Convert.FromHexString("6727de926cfef6ff")); // Unknown width.
+            }
             Packet(b,10,1,1143,0x40000151u,new byte[]{0,0});
-            byte[] ward = vision ? Convert.FromHexString("0000000000000000000000000000000000000000006cd7ee2cca0ac60cb71fca8e") : new byte[22];
-            if (!vision) ward[21] = 0x42;
+            string wardName = inventory ? "3eac1101f313fff305d1fb0d" :
+                vision ? "6cd7ee2cca0ac60cb71fca8e" : "42";
+            byte[] ward = new byte[21].Concat(Convert.FromHexString(wardName)).ToArray();
             Packet(b,10,1,187,0x40001000u,ward);
             if (vision)
             {
@@ -52,6 +62,8 @@ internal static class ReplayMapFixture
             }
             Packet(b,10,1,338,0x40001000u,new byte[]{0,0,238});
             Packet(b,10,1,1012,0x40001000u,Position(5000,7000,63));
+            if (inventory && lateFarsight)
+                Packet(b, 11, 1, 840, 0x40000151, Convert.FromHexString("43dd15226027db9095fef6"));
             if (vision)
                 Packet(b, 45, 1, 696, 0x40001000, new byte[] { 0x77, 0xdb });
             Packet(b,60,1,1197,0x40001000u,Array.Empty<byte>());

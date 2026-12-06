@@ -45,7 +45,7 @@ Research format reference: https://github.com/Toastaspiring/ROFL-X/blob/88954be6
   data on read, and serializes concurrent decodes to bound peak memory.
 - `ReplayEvidence`, source tags and nullable objective/champion-status/building
   observation models reserve space for future work. Complete objectives,
-  additional Farsight layouts and new patch profiles need separate validation. Existing uncertain inhibitor/Nexus behavior
+  unseen ward layouts and new patch profiles need separate validation. Existing uncertain inhibitor/Nexus behavior
   remains explicitly uncertain. Plates show recorded losses, not an invented
   remaining count when complete evidence is absent.
 
@@ -217,6 +217,13 @@ and wards. The verifier reproduced 2,968 champion changes and 239 ward
 changes, covering 103 wards spotted at least once. These observations describe
 whether the hostile team saw the entity. The source of a reveal and its vision
 geometry are unknown. The traces are present in the decoded data and cache.
+
+The native reader preserves timestamps and item IDs for observed inventory
+additions and updates, including trinket changes. It used the trinket equipped
+at placement to corroborate two alternate Farsight signatures and classify the
+remaining ward records in the two validation matches. Prices, sales and swaps
+are outside this decoder, so these observations do not reconstruct the complete
+inventory at every time.
 
 Draw pauses playback and enables drag-to-draw in gold, blue or pink. Undo and Clear
 operate on session-only strokes. Points use normalized terrain coordinates, so

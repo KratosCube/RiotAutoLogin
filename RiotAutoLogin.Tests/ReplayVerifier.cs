@@ -25,6 +25,10 @@ internal static class ReplayVerifier
             championEnemyVisibilityChanges=data.Players.Sum(p=>p.EnemyVisibility.Length),
             wardEnemyVisibilityChanges=data.Wards.Sum(w=>w.EnemyVisibility.Length),
             wardsSeenByEnemy=data.Wards.Count(w=>w.EnemyVisibility.Any(c=>c.Visible)),
+            inventoryObservations=data.Players.Sum(p=>p.InventoryItems.Length),
+            trinketObservations=data.Players.Sum(p=>p.InventoryItems.Count(e=>e.Slot == 6)),
+            farsightWards=data.Wards.Count(w=>w.Type == "Farsight ward"),
+            unknownWards=data.Wards.Count(w=>w.Type == "Unknown ward"),
             seconds=watch.Elapsed.TotalSeconds,notice=data.Notice
         }));
     }
