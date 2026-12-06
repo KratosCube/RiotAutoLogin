@@ -267,6 +267,11 @@ internal static class ReplayMapFixture
             using var destruction = new MemoryStream();
             using (var b = new BinaryWriter(destruction, Encoding.UTF8, true))
             {
+                Packet(b, 61, 1, 530, 0x40000156, Convert.FromHexString("0000000000000000c8d151712500000000"));
+                Packet(b, 62, 1, 530, turret, Convert.FromHexString("00000000000000000056d151e82500000000"));
+                Packet(b, 63, 1, 530, 0x40000156, Convert.FromHexString("0000000000000000c8d151e82500000000")); // Same team.
+                Packet(b, 64, 1, 530, 0x40000156, Convert.FromHexString("0000000000000000ced151712500000000")); // Different target.
+                Packet(b, 65, 1, 530, 0x40000156, Convert.FromHexString("0000000000000000c8d151ff2500000000")); // Unresolved source.
                 byte[] secondPlate = Convert.FromHexString("5f87b31d881531f1f1a1e48ffd158f439c");
                 byte[] finalPlate = Convert.FromHexString("5dec243a5a382c001c2c3816161a7a1438");
                 PlatePair(70, 71, Convert.FromHexString("5dec5a9a2c141c38383a1630521430202a"),

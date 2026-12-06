@@ -29,6 +29,8 @@ internal enum ReplayStructureKind { OuterTurret, InnerTurret, BaseTurret, NexusT
 internal readonly record struct ReplayStructureDestruction(uint Entity, ReplayStructureKind Kind, int Team, double Time);
 // A recorded cumulative state. Multiple ordinals can share the same timestamp.
 internal readonly record struct ReplayTurretPlating(uint Entity, int Team, double Time, int DestroyedPlates);
+// Source and target only. The damage amount and any spell attribution are unverified.
+internal readonly record struct ReplayDamageObservation(int Attacker, uint TargetEntity, double Time);
 internal sealed record ReplayBuildingObservation(string Name, int Team, double Time,
     bool? Alive, int? PlatesRemaining, ReplaySource Source, ReplayEvidence Evidence);
 

@@ -133,11 +133,15 @@ internal static class ReplayMapChecks
                 new(0x4000012b, 100, 90, 2), new(0x4000012b, 100, 90, 3),
                 new(0x4000012b, 100, 95, 4), new(0x4000012b, 100, 100, 5)
             }), "Require paired plate states at the same clock, including multi-plate hits and the final destruction.");
+            Check(structures.DamageObservations.SequenceEqual(new ReplayDamageObservation[] {
+                new(0, 0x40000156, 61), new(5, 0x4000012b, 62)
+            }), "Decode enemy champion damage records only when packet and envelope target agree.");
             var cachedStructures = await ReplayMapCache.LoadAsync(structureFile, match, default, structureCache);
             Check(cachedStructures.StructureDestructions.SequenceEqual(structures.StructureDestructions) &&
                 cachedStructures.StructureSites.SequenceEqual(structures.StructureSites) &&
-                cachedStructures.TurretPlating.SequenceEqual(structures.TurretPlating),
-                "Preserve ROFL structure destructions in the replay map cache.");
+                cachedStructures.TurretPlating.SequenceEqual(structures.TurretPlating) &&
+                cachedStructures.DamageObservations.SequenceEqual(structures.DamageObservations),
+                "Preserve structure and damage observations in the replay map cache.");
             string lateFarsight = Path.Combine(dir, "late-farsight.rofl");
             ReplayMapFixture.Write(lateFarsight, inventory: true, lateFarsight: true);
             Check(ReplayMapReader.Read(lateFarsight, match, default).Wards.Single().Type == "Unknown ward",

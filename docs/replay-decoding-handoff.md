@@ -613,6 +613,54 @@ Static 22 turrets, 6 inhibitors, 2 nexuses from older asset anchors (source belo
 
 Assets: current patch CommunityDragon map 2dlevelminimap_base_baron1.png under game/assets/maps/info/map11; Data Dragon old map was outdated and fallback must be labeled. Historical bounds X −120..14870, Z −120..14980; screen X right, screen Y inversely proportional to Z. Actual current map asset alignment and elemental variations not verified. Native portraits reuse ChampionPortraitAssets / DataDragonService; camp icon URLs need runtime check. Circular crop and colored team borders; no technical IDs in user-facing details. Avoid global replacements of version text in embedded base64 (corrupted PNG in V7); raw JSON in script tags must not use HTML entity escape (V3 initialization failed). These were HTML bugs, not decoder bugs.
 
+### Champion damage attribution (16.23.841.8428)
+
+The supported forms of channel 1 packet 530 carry an encoded target and
+champion source. The raw sequence is `targetCode d1 51 sourceCode 25`
+starting at offset 8 or 9, with three to five trailing bytes. The target
+code must agree with the block's entity address. The native tables live
+in `ReplayMapReader.Damage.cs`. Source bytes in roster order are
+`71 00 3e b9 d6 e8 ce b1 3b 95`. For structures, the target team comes
+from the initial visibility observation documented above. Only cases
+where both teams are known and differ enter `DamageObservations`.
+
+| Evidence | Replay A | Replay B |
+|---|---:|---:|
+| Attributed champion damage records against champions | 2,440 | 1,793 |
+| Attributed champion damage records against structures | 823 | 913 |
+| Same-frame credited killer present among recognized champion sources | 48/61 | 35/50 |
+| Same-frame recognized champion source present but differs from credited killer | 0 | 1 |
+
+The source codes were checked against death frames, where the credited
+killer comes from a separately decoded packet. The complete table is a two-sample result. Seven additional structure
+addresses first appeared in B. The most useful check on target decoding
+is that each family-specific target code agrees with the independent
+block entity address. None of the matched source/target pairs were
+same-team in either replay before applying the team check. A damage
+observation describes a packet, and multiple observations can share a
+clock. It does not replace kill attribution, indicate that the source
+used a particular ability, or supply an amount. Minion, pet and other
+unresolved sources are excluded.
+
+### Gameplay packet-family coverage
+
+Counting distinct `(channel, packet ID)` pairs in gameplay chunks, the
+two replays contain **238 families** and **2,249,101 blocks**. For **38 of
+238 families (15.97%)**, the handoff documents at least one interpreted
+field or a corroborating event signature. This includes partial layouts
+such as packet 530. This percentage measures observed family coverage in
+the two files. It does not measure decoded bytes, complete protocol
+coverage, or the percentage of useful replay features available. Many
+low-frequency and high-frequency families carry different amounts of
+information. The 625,758 keyframe blocks are counted separately from
+these gameplay blocks. Container parsing and gameplay interpretation
+are separate measurements.
+
+```sh
+python tools/replay-research/packet_coverage.py /path/to/first.rofl /path/to/second.rofl
+```
+
+
 ## 11. Validation matrix and next steps
 
 | Evidence | A | B |

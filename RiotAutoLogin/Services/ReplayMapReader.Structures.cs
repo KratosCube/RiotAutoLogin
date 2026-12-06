@@ -246,6 +246,8 @@ internal static partial class ReplayMapReader
             return (signal & nexus) == nexus ? ReplayStructureKind.Nexus : null;
         }
 
+        internal int InitialTeam(uint entity) => initialView.GetValueOrDefault(entity).Team;
+
         internal void AddObservations(Match result)
         {
             foreach (var (entity, kind) in initialTurrets.OrderBy(turret => turret.Key))
