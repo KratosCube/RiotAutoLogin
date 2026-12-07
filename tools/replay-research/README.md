@@ -55,7 +55,9 @@ Packet IDs from a different patch are not reused as semantic labels.
 ## Lane minions
 
 `minion_wave_research.py` extracts candidate creation and removal, observed
-positions, and reconstructed spawn waves from the pinned 16.23 profile. See
+positions, reconstructed spawn waves and identity-bound candidate types from
+the pinned 16.23 profile. `minion_type_validation.py` cross-checks the four
+candidate classes with opening formations, snapshots and inhibitor events. See
 [the wave research notes](../../docs/replay-minion-wave-research.md) for
 reproduction, corpus measurements and evidence limits.
 

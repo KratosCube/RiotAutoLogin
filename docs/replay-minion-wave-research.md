@@ -62,9 +62,9 @@ minion was created. Its later position comes from a separate observation.
 ## Remaining work for analysis
 
 The corpus establishes a practical way to follow individual minions across
-the map and reproduce where a wave was observed. It does not yet establish
-subtypes (melee, ranged, siege or super), combat HP, killer, exact last-hit
-credits, or whether an unobserved minion was visible to a particular team.
+the map and reproduce where a wave was observed. Candidate subtypes are
+described below. Combat HP, killer, exact last-hit credits and per-team
+visibility of unobserved minions remain unresolved.
 Some repeated 1012 opening byte words differ by spawn subgroup. Their
 candidate HP fields need independent labels before use.
 
@@ -200,3 +200,87 @@ held or cleared outside it, and fill each local `visualLabel` with
 snapshot comparisons below the three-minion threshold for review. Keep
 the review data outside Git. Turret aggro, freeze, bounce and player
 knowledge require separate evidence.
+
+## Identity-bound candidate minion types
+
+The identity extractor reads a canonical low-ID VarUInt32 from channel 1
+packet 189 and compares every decoded byte with the envelope entity's low
+30 bits. In keyframes the field begins at offset 5. Gameplay creation has
+two observed offsets, 5 and 6. The conditional header remains unresolved,
+so exactly one complete envelope match is required before reading the
+following marker. A truncated, ambiguous or unknown-byte identity returns
+unknown. This keeps the type marker independent of guessed birth time,
+wave number, payload length or HP.
+
+The field-specific substitution uses 231 directly labelled encoded bytes,
+preserved in `minion_identity_research.py`. The table leaves 25 entries
+unassigned. Reconstruct the discovery labels by pairing snapshot bytes at
+offset 5 with the canonical low-ID bytes from the envelope in sample 1.
+This gives 168 labels without conflicts. When testing gameplay offsets
+5 and 6 against those labels, require consistency of every known label
+and a one-to-one mapping for the unknown symbols. Exactly one offset
+survives in all 3,644 creations. Seven new labels give the frozen
+175-entry discovery table. The `--discovery-id-labels` flag preserves this
+earlier stage for checking the other inputs.
+
+| Stage | Creation ID matches | Unknown creations | Type-marker snapshot/creation matches |
+| --- | ---: | ---: | ---: |
+| Discovery labels, sample 1 | 3,644 | 0 | 2,187 |
+| Frozen discovery labels, sample 2 | 2,317 | 377 | 1,358 |
+| Frozen discovery labels, sample 3 | 1,840 | 339 | 1,043 |
+| Frozen discovery labels, sample 4 | 1,848 | 385 | 1,084 |
+
+The new symbols in the other replays are unknown at that frozen stage.
+Expanding from the uniquely constrained canonical IDs adds 56 labels
+without conflicts. The final corpus table matches all 10,750 creation IDs
+and 6,204 snapshot IDs, including the 18 keyframe-only entities. Of those,
+6,186 snapshots can be compared with a known creation and their class
+marker agrees every time. The expanded table reuses the validation corpus,
+so its complete coverage is an in-corpus result. The frozen discovery
+table provides the separate cross-file check with unknowns retained.
+
+Immediately after the variable-length ID, the first byte of the next
+opaque field has four observed values.
+
+| Raw marker | Candidate type | Evidence in this corpus |
+| --- | --- | --- |
+| `91` | Melee | Three at the front of each team's opening lane formation, repeated across all 24 team/lane combinations. |
+| `d1` | Ranged | Three following the melee candidate formation in all 24 opening team/lane combinations. |
+| `5a` | Siege | First observed in spawn wave 3 in each replay, followed by varying later wave patterns. |
+| `1a` | Super | All 184 creations follow a corroborated destruction of an opposing inhibitor. |
+
+The marker byte is recorded. The semantic names remain candidates because
+the complete following field, model/skin identity and combat behavior
+have not been independently decoded. Bytes following the marker change
+over time and are still opaque. No numeric level or HP is read from them.
+
+| Sample | Melee candidates | Ranged candidates | Siege candidates | Super candidates |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 1,506 | 1,656 | 368 | 114 |
+| 2 | 1,146 | 1,287 | 235 | 26 |
+| 3 | 954 | 1,062 | 156 | 7 |
+| 4 | 966 | 1,080 | 150 | 37 |
+| Total | 4,572 | 5,085 | 909 | 184 |
+
+The inhibitor audit reuses the native initial short-object/947 identity,
+earliest unambiguous team visibility within 61 seconds, and the 172/47/947
+three-signal join on entity, chunk and both clocks. It finds 11 destructions
+across the corpus. Super context is checked against an earlier opposing-team
+event. That check does not supply inhibitor lane geometry, prove that the
+inhibitor is still down, or identify its respawn time.
+
+### Reproduce the type checks
+
+```sh
+python tools/replay-research/minion_wave_research.py /path/to/*.rofl --discovery-id-labels
+python tools/replay-research/minion_type_validation.py /path/to/*.rofl
+python tools/replay-research/minion_wave_research.py /path/to/match.rofl --details > /private/path/minion-types.json
+python -m unittest discover -s tools/replay-research -p 'test_*.py'
+```
+
+The existing detailed export adds nullable `kindCandidate` and
+`kindEvidence` to each minion, and `candidateKindsByTeamLane` to each
+reconstructed spawn wave. Existing position, timing and removal fields
+are preserved. Unknown type remains an explicit count in the composition.
+The extractor stays restricted to the exact build and fingerprint.
+The native WPF model and cache still need a separately validated port.

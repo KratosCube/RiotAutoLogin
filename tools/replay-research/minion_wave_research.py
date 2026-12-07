@@ -12,6 +12,7 @@ import re
 import struct
 
 from packet_coverage import BUILD, FINGERPRINT
+from minion_identity_research import DISCOVERY_ID_LABELS, ID_BYTE_LABELS, MinionIdentity, identify
 from rofl_transport import Replay, ReplayError, iter_blocks
 
 
@@ -55,6 +56,8 @@ class Minion:
     ends: list[Clock] = field(default_factory=list)
     snapshots: list[tuple[Clock, tuple[float, float] | None]] = field(default_factory=list)
     movement: list[tuple[Clock, float, list[tuple[float, float]]]] = field(default_factory=list)
+    identity: MinionIdentity | None = None
+    identity_conflict: bool = False
 
 
 def minion_record(payload, snapshot: bool) -> bool:
@@ -150,7 +153,7 @@ def spawn_lane(point):
     return matches[0] if len(matches) == 1 else None
 
 
-def scan(replay, codec, include_movement):
+def scan(replay, codec, include_movement, identity_labels=ID_BYTE_LABELS):
     minions = {}
     snapshots = defaultdict(set)
     key_positions = defaultdict(dict)
@@ -190,9 +193,20 @@ def scan(replay, codec, include_movement):
                         ambiguous.add(entity)
                         continue
                     early = EARLY_LANE_LABELS.get(payload[9]) if len(payload) == 15 and payload[10] == 0xe4 else None
-                    minions[entity] = Minion(at, early)
+                    identity = identify(payload, entity, labels=identity_labels)
+                    counts["creationIdentityMatched" if identity else "creationIdentityUnknown"] += 1
+                    if identity is not None:
+                        counts["creationKindCandidate" if identity.kind_candidate else "creationKindUnknown"] += 1
+                    minions[entity] = Minion(at, early, identity=identity)
                 else:
                     snapshots[at].add(entity)
+                    identity = identify(payload, entity, snapshot=True, labels=identity_labels)
+                    counts["snapshotIdentityMatched" if identity else "snapshotIdentityUnknown"] += 1
+                    minion = minions.get(entity)
+                    if minion is not None and minion.identity is not None and identity is not None:
+                        matched = minion.identity.marker == identity.marker
+                        counts["snapshotKindMatchesCreation" if matched else "snapshotKindConflictsCreation"] += 1
+                        minion.identity_conflict |= not matched
                 continue
             minion = minions.get(entity)
             if gameplay and minion is not None:
@@ -251,18 +265,21 @@ def cross_check_movement(minion, counts):
                 counts["nearCoincidentPositionPairsWithin50Units"] += 1
 
 
-def audit(path: Path, include_movement=False, details=False):
+def audit(path: Path, include_movement=False, details=False, identity_labels=ID_BYTE_LABELS):
     with path.open("rb") as source:
         header = source.read(14)
     with Replay(path, 18, extra_clock=True) as replay:
         if replay.build != BUILD or header[6:14] != FINGERPRINT:
             raise ReplayError("Minion research requires the exact pinned build and fingerprint")
-        minions, snapshots, counts = scan(replay, position_codec(), include_movement)
+        minions, snapshots, counts = scan(replay, position_codec(), include_movement, identity_labels)
     lanes = Counter()
+    kinds = Counter()
     records = []
     creations = []
     for alias, (entity, minion) in enumerate(minions.items(), 1):
         lane = spawn_lane(minion.initial[1] if minion.initial else None)
+        kind = minion.identity.kind_candidate if minion.identity and not minion.identity_conflict else None
+        kinds[kind or "unknown"] += 1
         creations.append((minion.start.time, lane))
         if lane is not None:
             lanes[lane] += 1
@@ -291,6 +308,8 @@ def audit(path: Path, include_movement=False, details=False):
                 "minion": alias,
                 "team": lane[0] if lane else None,
                 "laneOfOrigin": lane[1] if lane else None,
+                "kindCandidate": kind,
+                "kindEvidence": "candidate" if kind else "unknown",
                 "creation": clock_json(minion.start),
                 "removalCandidate": clock_json(end) if end else None,
                 "initialPosition": observation_json(*minion.initial) if minion.initial else None,
@@ -304,9 +323,11 @@ def audit(path: Path, include_movement=False, details=False):
         "schema": "riotautologin-minion-wave-research/v1",
         "clientBuild": BUILD,
         "status": "research",
+        "identityByteLabels": len(identity_labels),
         "auditedGameplayMovement": include_movement,
         "creationRecords": len(minions),
         "classifiedBySpawnPosition": {f"{team}-{lane}": count for (team, lane), count in sorted(lanes.items())},
+        "candidateKindCounts": dict(sorted(kinds.items())),
         "unclassifiedSpawn": len(minions) - sum(lanes.values()),
         "keyframesWithObservations": len(snapshots),
         "reconstructedSpawnWaves": len(waves),
@@ -315,10 +336,15 @@ def audit(path: Path, include_movement=False, details=False):
     }
     if details:
         wave_starts = [wave["firstCreation"] for wave in waves]
+        for wave in waves:
+            wave["candidateKindsByTeamLane"] = defaultdict(Counter)
         for record in records:
             time = record["creation"]["time"]
             # One-based number of the latest wave starting at or before creation.
             record["reconstructedWave"] = bisect_right(wave_starts, time)
+            group = f'{record["team"]}-{record["laneOfOrigin"]}'
+            wave = waves[record["reconstructedWave"] - 1]
+            wave["candidateKindsByTeamLane"][group][record["kindCandidate"] or "unknown"] += 1
         report["waves"] = waves
         report["minions"] = records
     return report
@@ -337,9 +363,12 @@ def main():
     parser.add_argument("replays", type=Path, nargs="+")
     parser.add_argument("--movement", action="store_true", help="Also decode gameplay positions from packet 96")
     parser.add_argument("--details", action="store_true", help="Include local per-minion observations")
+    parser.add_argument("--discovery-id-labels", action="store_true",
+                        help="Use only ID labels frozen from the first research replay")
     args = parser.parse_args()
     try:
-        reports = [audit(path, args.movement, args.details) for path in args.replays]
+        labels = DISCOVERY_ID_LABELS if args.discovery_id_labels else ID_BYTE_LABELS
+        reports = [audit(path, args.movement, args.details, labels) for path in args.replays]
     except (OSError, ReplayError) as error:
         parser.error(str(error))
     print(json.dumps(reports, indent=2))

@@ -32,7 +32,7 @@ python tools/replay-research/rofl_transport.py /path/to/match.rofl --chunk-heade
 ```
 For the newest semantics use the C# source and this atlas, not the old tool's unsupported-coordinate output.
 
-Lane-minion creation and movement use a separate path. See the [minion wave research](replay-minion-wave-research.md) for packet 189, position joins and lifecycle validation.
+Lane-minion creation and movement use a separate path. See the [minion wave research](replay-minion-wave-research.md) for packet 189, ID-bound candidate types, position joins and lifecycle validation.
 
 ## 3. Entity identity and object creation (channel 1, packet 187)
 
