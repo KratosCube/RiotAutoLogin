@@ -197,6 +197,44 @@ class HealthResearchTests(unittest.TestCase):
                 self.assertEqual(result['values'], [{'type': 'Trinket', 'maximumCandidate': 3,
                                                     'currentCandidate': 3, 'count': 1}])
 
+    def test_ward_notifications_are_classified_by_exact_end_clock(self):
+        inverse = {plain: raw for raw, plain in CORPUS_BYTE_LABELS.items()}
+        word = bytes(inverse[b] for b in struct.pack('<f', 3))
+        state = b'\xbf\x74' + word + b'\xf5' * 4 + word
+        creation = bytes(21) + b'\x42'
+        notice = bytes(4) + bytes.fromhex('8e0b959d') + bytes(9)
+        for extra in (12, 13):
+            body = (block(1143, bytes(2), 1) + block(338, b'\x00\x00\xee', 1, player=10) +
+                    block(187, creation, 1, player=10) + block(1012, state, 1, player=10) +
+                    block(530, notice, 1.5, player=10) + block(530, notice, 2, player=10) +
+                    block(1197, b'x', 2, player=10, extra=extra) + block(530, notice, 2, player=11))
+            self.path.write_bytes(fixture([(1, body)]))
+            result = ward_health_audit(self.path, CORPUS_BYTE_LABELS)
+            contexts = result['knownNamePacket530Contexts']
+            self.assertEqual(contexts['total'], 2)
+            self.assertEqual(contexts.get('atObservedEnd', 0), 1 if extra == 12 else 0)
+            self.assertEqual(contexts.get('fixedWordAtObservedEnd', 0), 1 if extra == 12 else 0)
+            self.assertEqual(result['knownNamePacket530CountHistogram'], {'2': 1})
+            self.assertEqual(result['fixedWordNotificationTailGroups'],
+                             [{'type': 'Trinket', 'tailWord': '00000000', 'count': 2}])
+
+    def test_catalog_counts_repeated_addresses_per_file_without_exporting_them(self):
+        from packet_coverage import coverage
+        body = block(817, b'abc', 0) + block(817, b'abcd', 1, player=-FIRST)
+        raw = fixture([(2, block(817, b'ignored', 0)), (1, body)])
+        self.path.write_bytes(raw)
+        other = self.path.with_name('second.rofl')
+        other.write_bytes(raw)
+        result = coverage([self.path, other], include_catalog=True)
+        self.assertEqual(result['gameplayBlocks'], 4)
+        row = result['catalog'][0]
+        self.assertEqual(row['records'], 4)
+        self.assertEqual(row['payloadBytes'], 14)
+        self.assertEqual((row['minimumLength'], row['maximumLength']), (3, 4))
+        self.assertEqual(row['ownerClasses'], {'championRange': 2, 'zero': 2})
+        self.assertNotIn(str(FIRST), json.dumps(result))
+        self.assertNotIn('catalog', coverage([self.path]))
+
     def test_profile_and_static_data_mismatch_fail_closed(self):
         for options in ({'build': '16.23.999.999'}, {'fingerprint': bytes(8)}):
             with self.assertRaises(ReplayError):

@@ -375,3 +375,122 @@ files, entity addresses, identities and raw payload dumps remain local. The
 ward joins with mismatching clocks, and equal/different preceding snapshots.
 The real counts above come from the supplied four files, which remain discovery
 inputs rather than a new independent holdout for these observations.
+
+## Ward packet-530 calibration limits and grouped-update candidates
+
+The four replay files contain 268,902 channel-1 packet-530 records. Their source,
+target and numeric semantics require separate validation. The ward placement audit
+now counts packet-530 notifications on independently named trinket, support and
+control ward entities after placement. Each entity must have a unique observed
+placement lifetime; ambiguous reused entities are excluded. Ending associations
+use packet 1197 at the exact chunk and both clocks.
+
+For the 472 wards recognised by the original three name discriminators:
+
+| Notifications per ward entity after placement | Ward count |
+|---|---:|
+| 0 | 18 |
+| 1 | 361 |
+| 2 | 9 |
+| 3 | 69 |
+| 4 | 13 |
+| 7 | 2 |
+
+These are message counts, not attack counts. The 652 notifications divide into
+456 at an observed ending clock and 196 without that exact ending-clock match.
+None is at the exact placement clock. In 371 messages, bytes 4:8 equal the same
+word, `8e0b959d`; every one is at an observed ending clock. This is a fixed protocol
+word in those variants, not a decoded damage value or uniform field boundary for
+all packet lengths. Removal, expiry, repeated messages, attacks and other causes
+remain unresolved. In particular, assigning damage=1 to every notification on a
+3/4-health ward would invent a calibration label. No damage codec is derived from
+these counts. The output preserves clocks and context without labelling causes.
+
+Reproduce the notification counters with the existing `--audit-ward-health` flag.
+This optional diagnostic bounds its buffered notification count by the existing
+profile-catalog budget. Output contains aggregate counts and a count histogram,
+with no entity addresses or event timeline. Tests cover ending-clock mismatch,
+unrelated entities and the repeated-word classification.
+
+### Grouped update candidates
+
+The coverage utility has an optional catalog with record count, payload byte
+count, length range and envelope-owner classes for each channel/packet pair:
+
+```sh
+python tools/replay-research/packet_coverage.py --catalog \
+  /path/to/sample-1.rofl /path/to/sample-2.rofl \
+  /path/to/sample-3.rofl /path/to/sample-4.rofl
+```
+
+The corpus has 252 gameplay families and 5,859,157 gameplay blocks. The inherited
+38-family documentation list describes at least one interpreted field or cue per
+family. Its 15.08% coverage is not a measure of decoded bytes or complete fields.
+The following families warrant layout investigation:
+
+| Channel / packet | Records | Payload bytes | Length range | Envelope owners |
+|---|---:|---:|---:|---|
+| 1 / 817 | 232,978 | 17,359,116 | 8–8,700 | 232,932 zero; 46 champion-range |
+| 2 / 309 | 71,278 | 15,384,197 | 20–10,137 | All zero |
+| 1 / 938 | 53,493 | 9,474,551 | 49–2,403 | All zero |
+
+An envelope owner of zero does not identify which units or fields a payload
+contains. These counts establish layout candidates rather than a character-stat
+or HP interpretation. Prefix/mask, entry boundary and internal entity mapping
+must be established before assigning numeric fields. The catalog pools record
+counts across files, so repeated addresses never become a misleading unique-unit
+count. It excludes keyframes and exports no owner addresses.
+
+The 58-test research suite covers the new context classification, catalog owner
+classes and keyframe exclusion. The ward and catalog aggregates above were
+reproduced from all four local inputs. They remain discovery observations.
+
+Among the 371 notifications with the repeated bytes-4:8 word, the final four
+bytes separate the three independently named ward classes across all four files:
+
+| Ward class | Trailing word | Notifications |
+|---|---|---:|
+| Trinket | `8b04df36` | 255 |
+| Support | `33e373b8` | 111 |
+| Control | `5ae5c636` | 5 |
+
+These are repeated protocol patterns, not player/entity identifiers or whole
+payload exports. The audit reports their counts as
+`fixedWordNotificationTailGroups`. They are not assigned an amount, flags, effect
+hash or other semantic field name. The distinction between trinket and support
+messages despite equal candidate initial HP of 3 cautions against treating the
+trailing word as an unqualified raw HP/damage float. It does not by itself prove
+a competing interpretation or apply to other packet variants.
+
+### Falsifying a fixed-position opening-float hypothesis
+
+`opening_float_layout_research.py` tests a necessary condition for reading a
+candidate opening HP field at fixed byte positions under byte substitution. It
+uses known static base HP as a hypothesis label for timestamp-zero gameplay
+messages, groups by packet and payload length, and requires a unique observation
+per player/file/group. Existing full-profile/static-data validation runs first.
+Each Float32 byte is tested against every raw byte position using both forward
+and inverse constraints. Positions can be noncontiguous, so this test also covers
+fixed byte reordering. Surviving per-byte choices do not establish a joint table,
+a layout or HP semantics. Empty choices reject the stated fixed-position model.
+
+For packet 817 in these four inputs, 24 opening records have length 62 and 16
+have length 42. Neither group has any raw position consistent with Float32 byte 1
+or 2 of static base HP. The 42-byte group also has no choice for byte 3. Thus no
+fixed-position substitution field for the assumed value passes these constraints
+in either length group. This does not exclude conditional positions, another
+representation, a gameplay HP value different from static base HP, or HP in
+other records. The result is a structural rejection under explicit assumptions.
+
+```sh
+python tools/replay-research/opening_float_layout_research.py \
+  --champions /path/to/champion-16.23.1.json --packets 817 -- \
+  /path/to/sample-1.rofl /path/to/sample-2.rofl \
+  /path/to/sample-3.rofl /path/to/sample-4.rofl
+```
+
+The report pools observations across files and exposes candidate offsets and
+counts, with no raw payloads, entity addresses, champion/player identities or
+filenames. Three synthetic tests cover ambiguity of position choices, contradictory
+byte mappings and normal-entry-point selection. The suite now has 61 tests.
+This probe supplies no new HP byte labels or a complete HP/damage decoder.
