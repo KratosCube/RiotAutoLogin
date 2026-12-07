@@ -1,5 +1,6 @@
 """Count documented gameplay packet families in profile-compatible ROFL files."""
 import argparse
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
@@ -18,33 +19,57 @@ CHANNEL_ONE = {
 DOCUMENTED_FAMILIES = {(1, packet) for packet in CHANNEL_ONE} | {(2, 96)}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("replays", type=Path, nargs="+")
-    args = parser.parse_args()
+def coverage(paths, include_catalog=False):
     observed = set()
     blocks = 0
-    for path in args.replays:
-        try:
-            with path.open("rb") as source:
-                header = source.read(14)
-            with Replay(path, 18, extra_clock=True) as replay:
-                if replay.build != BUILD or header[6:14] != FINGERPRINT:
-                    raise ReplayError("This coverage list applies to the pinned 16.23 replay profile")
-                for _, block in replay.game_blocks():
-                    observed.add((block.channel, block.packet_id))
-                    blocks += 1
-        except (OSError, ReplayError) as error:
-            parser.error(str(error))
-
+    counts, sizes = Counter(), Counter()
+    minimum, maximum = {}, {}
+    owners = defaultdict(Counter)
+    for path in paths:
+        with path.open("rb") as source:
+            header = source.read(14)
+        with Replay(path, 18, extra_clock=True) as replay:
+            if replay.build != BUILD or header[6:14] != FINGERPRINT:
+                raise ReplayError("This coverage list applies to the pinned 16.23 replay profile")
+            for _, block in replay.game_blocks():
+                key = (block.channel, block.packet_id)
+                observed.add(key)
+                blocks += 1
+                if not include_catalog:
+                    continue
+                count = len(block.payload)
+                counts[key] += 1
+                sizes[key] += count
+                minimum[key] = min(minimum.get(key, count), count)
+                maximum[key] = max(maximum.get(key, count), count)
+                owner = ('zero' if block.entity_id == 0 else
+                         'championRange' if 0x40000151 <= block.entity_id < 0x4000015b else 'other')
+                owners[key][owner] += 1
     documented = len(observed & DOCUMENTED_FAMILIES)
-    print(json.dumps({
-        "replays": len(args.replays),
+    result = {
+        "replays": len(paths),
         "gameplayBlocks": blocks,
         "distinctGameplayFamilies": len(observed),
         "documentedGameplayFamilies": documented,
         "percentOfGameplayFamilies": round(100 * documented / len(observed), 2) if observed else None,
-    }, indent=2))
+    }
+    if include_catalog:
+        result['catalog'] = [dict(channel=key[0], packet=key[1], records=counts[key],
+                                  payloadBytes=sizes[key], minimumLength=minimum[key],
+                                  maximumLength=maximum[key], ownerClasses=dict(owners[key]))
+                             for key in sorted(counts)]
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("replays", type=Path, nargs="+")
+    parser.add_argument("--catalog", action="store_true", help="Include aggregate family/size/owner-class counts")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(coverage(args.replays, args.catalog), indent=2))
+    except (OSError, ReplayError) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

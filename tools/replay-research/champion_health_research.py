@@ -350,7 +350,9 @@ def ward_health_audit(path, labels):
     name discriminator; alternate Farsight forms still require inventory evidence.
     """
     placements, creations, states = {}, {}, {}
-    total = 0
+    notifications = defaultdict(list)
+    endings = defaultdict(set)
+    total = notification_count = 0
     def unique(store, key, value, limit):
         if key not in store and len(store) >= limit:
             raise ReplayError('Ward health correlation limit exceeded')
@@ -386,7 +388,19 @@ def ward_health_audit(path, labels):
                     unique(creations, key, kind, replay.limits.profile_keys)
                 elif block.packet_id == 1012:
                     unique(states, key, decode_prefix(payload, labels), replay.limits.profile_keys)
+                elif block.packet_id == 530:
+                    notification_count += 1
+                    if notification_count > replay.limits.profile_keys:
+                        raise ReplayError('Ward notification correlation limit exceeded')
+                    notifications[block.entity_id].append((clock, payload[4:8]))
+                elif block.packet_id == 1197:
+                    if block.entity_id not in endings and len(endings) >= replay.limits.profile_keys:
+                        raise ReplayError('Ward ending correlation limit exceeded')
+                    endings[block.entity_id].add(clock)
     results = Counter()
+    packet_contexts = Counter()
+    packet_histogram = Counter()
+    entity_births = Counter(key[1] for key in placements)
     missing = 0
     for key, owner in placements.items():
         kind, state = creations.get(key), states.get(key)
@@ -394,8 +408,26 @@ def ward_health_audit(path, labels):
             missing += 1
             continue
         results[kind, state.maximum_candidate, state.current_candidate] += 1
+        if kind not in ('Trinket', 'Support', 'Control'):
+            continue
+        birth, entity = key
+        if entity_births[entity] != 1:
+            packet_contexts['ambiguousEntityLifetimes'] += 1
+            continue
+        observed = [(clock, word) for clock, word in notifications[entity] if clock[1] >= birth[1]]
+        packet_histogram[len(observed)] += 1
+        for clock, word in observed:
+            packet_contexts['total'] += 1
+            packet_contexts['atPlacement' if clock == birth else 'afterOrOtherPlacementClock'] += 1
+            at_end = clock in endings[entity]
+            packet_contexts['atObservedEnd' if at_end else 'withoutMatchingObservedEnd'] += 1
+            if word == bytes.fromhex('8e0b959d'):
+                packet_contexts['fixedWord4to8'] += 1
+                packet_contexts['fixedWordAtObservedEnd' if at_end else 'fixedWordWithoutObservedEnd'] += 1
     owner_counts = Counter(owner for owner in placements.values() if owner is not None)
     return {'placementCandidates': len(placements), 'unresolvedJoins': missing,
+            'knownNamePacket530Contexts': dict(packet_contexts),
+            'knownNamePacket530CountHistogram': {str(k): v for k, v in sorted(packet_histogram.items())},
             'ownerCountersMatchMetadata': all(owner_counts[i] == int(p.get('WARD_PLACED', -1))
                                               for i, p in enumerate(roster)),
             'values': [dict(type=kind, maximumCandidate=maximum, currentCandidate=current, count=count)

@@ -375,3 +375,72 @@ files, entity addresses, identities and raw payload dumps remain local. The
 ward joins with mismatching clocks, and equal/different preceding snapshots.
 The real counts above come from the supplied four files, which remain discovery
 inputs rather than a new independent holdout for these observations.
+
+## Ward packet-530 calibration limits and grouped-update candidates
+
+The four replay files contain 268,902 channel-1 packet-530 records. Their source,
+target and numeric semantics require separate validation. The ward placement audit
+now counts packet-530 notifications on independently named trinket, support and
+control ward entities after placement. Each entity must have a unique observed
+placement lifetime; ambiguous reused entities are excluded. Ending associations
+use packet 1197 at the exact chunk and both clocks.
+
+For the 472 wards recognised by the original three name discriminators:
+
+| Notifications per ward entity after placement | Ward count |
+|---|---:|
+| 0 | 18 |
+| 1 | 361 |
+| 2 | 9 |
+| 3 | 69 |
+| 4 | 13 |
+| 7 | 2 |
+
+These are message counts, not attack counts. The 652 notifications divide into
+456 at an observed ending clock and 196 without that exact ending-clock match.
+None is at the exact placement clock. In 371 messages, bytes 4:8 equal the same
+word, `8e0b959d`; every one is at an observed ending clock. This is a fixed protocol
+word in those variants, not a decoded damage value or uniform field boundary for
+all packet lengths. Removal, expiry, repeated messages, attacks and other causes
+remain unresolved. In particular, assigning damage=1 to every notification on a
+3/4-health ward would invent a calibration label. No damage codec is derived from
+these counts. The output preserves clocks and context without labelling causes.
+
+Reproduce the notification counters with the existing `--audit-ward-health` flag.
+This optional diagnostic bounds its buffered notification count by the existing
+profile-catalog budget. Output contains aggregate counts and a count histogram,
+with no entity addresses or event timeline. Tests cover ending-clock mismatch,
+unrelated entities and the repeated-word classification.
+
+### Grouped update candidates
+
+The coverage utility has an optional catalog with record count, payload byte
+count, length range and envelope-owner classes for each channel/packet pair:
+
+```sh
+python tools/replay-research/packet_coverage.py --catalog \
+  /path/to/sample-1.rofl /path/to/sample-2.rofl \
+  /path/to/sample-3.rofl /path/to/sample-4.rofl
+```
+
+The corpus has 252 gameplay families and 5,859,157 gameplay blocks. The inherited
+38-family documentation list describes at least one interpreted field or cue per
+family. Its 15.08% coverage is not a measure of decoded bytes or complete fields.
+The following families warrant layout investigation:
+
+| Channel / packet | Records | Payload bytes | Length range | Envelope owners |
+|---|---:|---:|---:|---|
+| 1 / 817 | 232,978 | 17,359,116 | 8–8,700 | 232,932 zero; 46 champion-range |
+| 2 / 309 | 71,278 | 15,384,197 | 20–10,137 | All zero |
+| 1 / 938 | 53,493 | 9,474,551 | 49–2,403 | All zero |
+
+An envelope owner of zero does not identify which units or fields a payload
+contains. These counts establish layout candidates rather than a character-stat
+or HP interpretation. Prefix/mask, entry boundary and internal entity mapping
+must be established before assigning numeric fields. The catalog pools record
+counts across files, so repeated addresses never become a misleading unique-unit
+count. It excludes keyframes and exports no owner addresses.
+
+The 58-test research suite covers the new context classification, catalog owner
+classes and keyframe exclusion. The ward and catalog aggregates above were
+reproduced from all four local inputs. They remain discovery observations.
