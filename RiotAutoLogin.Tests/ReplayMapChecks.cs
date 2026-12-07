@@ -134,7 +134,7 @@ internal static class ReplayMapChecks
                 new(0x4000012b, 100, 95, 4), new(0x4000012b, 100, 100, 5)
             }), "Require paired plate states at the same clock, including multi-plate hits and the final destruction.");
             Check(structures.DamageObservations.SequenceEqual(new ReplayDamageObservation[] {
-                new(0, 0x40000156, 61), new(5, 0x4000012b, 62)
+                new(0, 0x40000156, 61), new(5, 0x4000012b, 62), new(8, 0x40000151, 66)
             }), "Decode enemy champion damage records only when packet and envelope target agree.");
             var cachedStructures = await ReplayMapCache.LoadAsync(structureFile, match, default, structureCache);
             Check(cachedStructures.StructureDestructions.SequenceEqual(structures.StructureDestructions) &&

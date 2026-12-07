@@ -272,6 +272,8 @@ internal static class ReplayMapFixture
                 Packet(b, 63, 1, 530, 0x40000156, Convert.FromHexString("0000000000000000c8d151e82500000000")); // Same team.
                 Packet(b, 64, 1, 530, 0x40000156, Convert.FromHexString("0000000000000000ced151712500000000")); // Different target.
                 Packet(b, 65, 1, 530, 0x40000156, Convert.FromHexString("0000000000000000c8d151ff2500000000")); // Unresolved source.
+                Packet(b, 66, 1, 530, 0x40000151, Convert.FromHexString("0000000000000000ced151cd2500000000")); // Ninth champion.
+                Packet(b, 67, 1, 530, 0x40000151, Convert.FromHexString("0000000000000000ced1513b2500000000")); // Unresolved source, formerly misattributed.
                 byte[] secondPlate = Convert.FromHexString("5f87b31d881531f1f1a1e48ffd158f439c");
                 byte[] finalPlate = Convert.FromHexString("5dec243a5a382c001c2c3816161a7a1438");
                 PlatePair(70, 71, Convert.FromHexString("5dec5a9a2c141c38383a1630521430202a"),

@@ -378,3 +378,100 @@ live snapshot, status and unknown end cause. The existing
 `removalCandidate` field is preserved. Conflicting ends have an
 `ambiguousEnd` status. The native app and cache still require a
 separate port and validation.
+
+## Partial minion end-source and credit candidates
+
+### Identity-bound damage sources
+
+`minion_damage_research.py` extends the existing channel 1 packet 530
+profile to minion targets. At offset 8 or 9, the encoded target is a
+canonical low-ID VarUInt32 of the width required by the envelope entity,
+followed by raw `51`, a two-byte champion source reference
+`sourceCode 25`, and three to five opaque trailing bytes. Require exactly
+one fully labelled target match before reading the source. Longer or
+unrecognized source references stay unresolved.
+
+The target field has a separate 231-label substitution table. Discovery
+sample 1 gives 175 direct labels without conflicts. The frozen table
+matches 5,162, 4,494 and 4,861 supported damage records in samples 2–4.
+Their remaining 799, 974 and 939 otherwise-supported target references
+have unknown bytes. The expanded table reuses the full corpus and
+matches all 25,521 supported damage records. The trailing numeric bytes,
+damage amount, damage type, pets and other sources remain unresolved.
+
+### Native source-label correction
+
+The direct champion source list is now `71 00 3e b9 d6 e8 ce b1 cd 95`
+in roster order. The ninth entry previously used `3b` in the native
+reader. Across the new four-file corpus, `cd` agrees with the independently
+decoded ninth-player end source in 671 single-source minion end contexts.
+It also occurs in 30 ninth-player champion-death frames with an independent
+1183 killer reference. The other nine source labels remain as previously
+decoded. `3b` remains unresolved rather than being assigned to that player.
+
+The native table and synthetic normal-entry/cache regression now include
+the ninth-player observation and reject the formerly assigned byte. The
+pinned profile cache revision advances from 14 to 15 so old derived
+damage observations are rebuilt. The exact build/fingerprint allowlist
+is unchanged.
+
+### Conservative source candidates at minion ends
+
+Longer packet-1197 endings sometimes carry the same two-byte player
+reference known from champion packet 1183. A matching suffix by itself
+also occurs in non-player references and in short 9/10-byte branches.
+The end payload is not fully parsed, so the suffix remains a hypothesis.
+No player is emitted from that hypothesis alone.
+
+The research output requires all of the following:
+
+- A unique minion end with ID-matched delayed gameplay cleanup.
+- A candidate player reference in an end payload of at least 11 bytes.
+- An independently decoded packet-530 source on the same minion entity,
+  chunk, playback time and extra clock.
+- Exactly one recognized damage-source player for that victim and clock.
+- Agreement between the end-source hypothesis and damage-source reference,
+  with the player on the opposing team.
+
+The two codecs and complete target match prevent an arbitrary longer
+source suffix from being treated as a two-byte player reference.
+This gives a corroborated source candidate and leaves last-hit/CS-credit
+semantics at candidate level. In particular, a nearby XP/reward packet
+270 is not used as a last-hit assignment.
+
+| Sample | Metadata MINIONS_KILLED | Supported source candidates | Difference | Candidates in simultaneous end groups |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 1,655 | 1,368 | 287 | 339 |
+| 2 | 1,332 | 1,118 | 214 | 185 |
+| 3 | 1,155 | 1,022 | 133 | 221 |
+| 4 | 1,241 | 1,137 | 104 | 221 |
+| Total | 5,383 | 4,645 | 738 | 966 |
+
+Counts stay below or equal to metadata for all 40 player slots. The 738
+difference remains unexplained. Unhandled packet forms, source attribution
+and possible shared-credit rules require separate evidence. Metadata
+agreement is a constraint, not proof of an individual last hit, and this
+ratio is not a measured decoder recall.
+
+Of the 10,528 corroborated ends, 5,357 have no supported end-source
+hypothesis, 504 lack a supported same-clock damage source, 13 have multiple
+sources, five have conflicting sources, and four have a same-team
+hypothesis. These remain unknown. Unknown end sources include deaths to
+non-player units. They must not be interpreted as missed player CS.
+Simultaneous deaths are joined by victim identity and both clocks, without
+assigning a neighboring player's reward packet to each victim.
+
+### Reproduce the credit audit
+
+```sh
+python tools/replay-research/minion_credit_research.py /path/to/*.rofl
+python tools/replay-research/minion_credit_research.py /path/to/*.rofl --discovery-target-labels
+python tools/replay-research/minion_credit_research.py /path/to/match.rofl --details > /private/path/minion-credit-candidates.json
+```
+
+The default output is aggregate. The optional local details use anonymous
+player slots and minion aliases, with a nullable player candidate and an
+explicit status per end. No source is filled in to force agreement with
+the final CS counter. These candidates are not consumed by the native
+minimap or used to label farming mistakes. The native change in this
+step is the independently verified damage source-label correction.

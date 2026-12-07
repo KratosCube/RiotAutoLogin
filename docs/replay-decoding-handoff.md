@@ -622,7 +622,7 @@ champion source. The raw sequence is `targetCode d1 51 sourceCode 25`
 starting at offset 8 or 9, with three to five trailing bytes. The target
 code must agree with the block's entity address. The native tables live
 in `ReplayMapReader.Damage.cs`. Source bytes in roster order are
-`71 00 3e b9 d6 e8 ce b1 3b 95`. For structures, the target team comes
+`71 00 3e b9 d6 e8 ce b1 cd 95`. For structures, the target team comes
 from the initial visibility observation documented above. Only cases
 where both teams are known and differ enter `DamageObservations`.
 
@@ -632,6 +632,11 @@ where both teams are known and differ enter `DamageObservations`.
 | Attributed champion damage records against structures | 823 | 913 |
 | Same-frame credited killer present among recognized champion sources | 48/61 | 35/50 |
 | Same-frame recognized champion source present but differs from credited killer | 0 | 1 |
+
+The ninth native source label was corrected from `3b` to `cd` using
+four later replay samples. See the [minion credit follow-up](replay-minion-wave-research.md#partial-minion-end-source-and-credit-candidates)
+for the independent source checks and cache revision. The historical A/B
+counts below have not been rerun because those original files are unavailable.
 
 The source codes were checked against death frames, where the credited
 killer comes from a separately decoded packet. The complete table is a two-sample result. Seven additional structure
