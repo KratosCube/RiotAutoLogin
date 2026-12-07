@@ -28,7 +28,7 @@ internal static class ReplayMapFixture
         using var key=new MemoryStream();using(var b=new BinaryWriter(key,Encoding.UTF8,true))
         {
             for(int i=0;i<10;i++)Packet(b,0,1,1012,0x40000151u+(uint)i,Position(1000+i*1000,1500+i*900,16));
-            if (packet309Clocks) Packet(b, 0, 2, 309, 0, Packet309ClockChecks.Payload(20), 20);
+            if (packet309Clocks) Packet(b, 0, 2, 309, 0, Packet309Payload(20), 20);
             if (vision) Packet(b, 0, 1, 66, 0x40000151, new byte[] { 0x77, 0xdb });
             if (structures)
             {
@@ -72,14 +72,14 @@ internal static class ReplayMapFixture
             Packet(b,1,2,96,0x40000151u,EncodeMovement(body));
             if (packet309Clocks)
             {
-                Packet(b, 2, 2, 309, 0, Packet309ClockChecks.Payload(13), 13);
-                Packet(b, 3, 2, 309, 0, Packet309ClockChecks.Payload(14), 14);
-                Packet(b, 4, 2, 309, 0, Packet309ClockChecks.Payload(MathF.BitIncrement(15)), 15);
+                Packet(b, 2, 2, 309, 0, Packet309Payload(13), 13);
+                Packet(b, 3, 2, 309, 0, Packet309Payload(14), 14);
+                Packet(b, 4, 2, 309, 0, Packet309Payload(MathF.BitIncrement(15)), 15);
                 Packet(b, 5, 2, 309, 0, new byte[5], 16);
-                var unknown = Packet309ClockChecks.Payload(17); unknown[0] |= 1;
+                var unknown = Packet309Payload(17); unknown[0] |= 1;
                 Packet(b, 6, 2, 309, 0, unknown, 17);
-                Packet(b, 7, 2, 309, 0, Packet309ClockChecks.Payload(float.NaN), 18);
-                Packet(b, 8, 1, 309, 0, Packet309ClockChecks.Payload(19), 19);
+                Packet(b, 7, 2, 309, 0, Packet309Payload(float.NaN), 18);
+                Packet(b, 8, 1, 309, 0, Packet309Payload(19), 19);
             }
             if (vision)
             {
@@ -355,6 +355,16 @@ internal static class ReplayMapFixture
             movement[3 + i] = unchecked((byte)(body[source] + 0x97));
         }
         return movement;
+    }
+
+    internal static byte[] Packet309Payload(float clock)
+    {
+        var payload = Enumerable.Repeat((byte)0x55, 20).ToArray();
+        payload[0] = 0x88; payload[1] = 0x18;
+        var raw = BitConverter.GetBytes(clock);
+        if (!BitConverter.IsLittleEndian) Array.Reverse(raw);
+        for (int i = 0; i < 4; i++) payload[i + 2] = unchecked((byte)(raw[i] + 0x7e));
+        return payload;
     }
 
     private static byte[] Position(float x,float z,int length)

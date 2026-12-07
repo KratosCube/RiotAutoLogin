@@ -5,16 +5,6 @@ internal static class Packet309ClockChecks
 {
     private static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
 
-    internal static byte[] Payload(float clock)
-    {
-        var payload = Enumerable.Repeat((byte)0x55, 20).ToArray();
-        payload[0] = 0x88; payload[1] = 0x18;
-        var raw = BitConverter.GetBytes(clock);
-        if (!BitConverter.IsLittleEndian) Array.Reverse(raw);
-        for (int i = 0; i < 4; i++) payload[i + 2] = unchecked((byte)(raw[i] + 0x7e));
-        return payload;
-    }
-
     internal static async Task Run(string directory, PerformanceMatch match)
     {
         var literal = Convert.FromHexString("88187e7efebd");
@@ -25,9 +15,9 @@ internal static class Packet309ClockChecks
         audit.Observe(literal, 1);
         audit.Observe(literal, MathF.BitIncrement(1));
         float negativeZero = BitConverter.Int32BitsToSingle(unchecked((int)0x80000000));
-        audit.Observe(Payload(negativeZero), 0);
-        audit.Observe(Payload(negativeZero), negativeZero);
-        audit.Observe(Payload(float.NaN), 1);
+        audit.Observe(ReplayMapFixture.Packet309Payload(negativeZero), 0);
+        audit.Observe(ReplayMapFixture.Packet309Payload(negativeZero), negativeZero);
+        audit.Observe(ReplayMapFixture.Packet309Payload(float.NaN), 1);
         Check(audit.Observed == 5 && audit.Matched == 2 && audit.ClockConflicts == 2 && audit.Unparsed == 1,
             "Preserve one-ULP and signed-zero differences; a nonfinite clock remains unparsed.");
 
