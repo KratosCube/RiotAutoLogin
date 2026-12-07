@@ -121,3 +121,36 @@ This is a packet-level comparison against sparse replay snapshots. Visual
 annotation is still needed for crashes and freezes. Observed replay state
 is spectator evidence and requires a separate team-visibility check before
 any claim about what the player knew.
+
+### Optional projection along recorded routes
+
+```sh
+python tools/replay-research/lane_state_research.py /path/to/*.rofl --at 180 --max-age 3 --project-routes
+```
+
+Packet 96 carries a movement speed and a sequence of points. The detailed
+minion export now keeps both. The first point remains the position observation
+and the rest describe the commanded route. For projection, follow the latest
+route already received at the selected playback time, covering distance
+equal to speed times elapsed time. Stop at the last waypoint and apply the
+same maximum observation age as the baseline. Single-point observations
+stay fixed. The sample flags fronts that use this projection. The default
+sample continues to use last observed positions, and the audit reports both
+methods using the same keyframes and age limits.
+
+The three-second limit compares 5,987 positions and 760 fronts for each
+method across the four replays. The route method projects 3,448 of the
+compared positions and retains the others as observed.
+
+| Per-replay percentile range | Last observed position | With recorded route |
+| --- | ---: | ---: |
+| Individual position error, p95 | 829–931 units | 59–88 units |
+| Lane front progress error, p95 | 526–813 units | 29–37 units |
+| Lane front progress error, p99 | 1,055–1,268 units | 81–363 units |
+
+A one-second limit still produced large p95 front errors (363–791 units)
+with routes. A short cutoff can exclude the leading minion entirely.
+These are comparisons against the same four replays and their sparse
+held-out keyframes. A projected front can diverge from the game if the
+minion stops, switches targets or receives a command between samples.
+The measurement does not validate team visibility, crash or freeze labels.

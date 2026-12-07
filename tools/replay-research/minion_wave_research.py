@@ -54,7 +54,7 @@ class Minion:
     initial: tuple[Clock, tuple[float, float]] | None = None
     ends: list[Clock] = field(default_factory=list)
     snapshots: list[tuple[Clock, tuple[float, float] | None]] = field(default_factory=list)
-    movement: list[tuple[Clock, tuple[float, float]]] = field(default_factory=list)
+    movement: list[tuple[Clock, float, list[tuple[float, float]]]] = field(default_factory=list)
 
 
 def minion_record(payload, snapshot: bool) -> bool:
@@ -63,12 +63,12 @@ def minion_record(payload, snapshot: bool) -> bool:
 
 
 def path_at(data: bytes, offset: int, count: int):
-    """Match the native waypoint grammar and return the first observed point."""
+    """Match the native waypoint grammar and decode the observed point followed by its route."""
     if not 1 <= count <= 64:
         return None
     bitmap = offset
     offset += (2 * count + 5) // 8
-    point = None
+    points = []
     axes = [0, 0]
     for index in range(2 * count):
         delta_index = index - 2
@@ -85,9 +85,8 @@ def path_at(data: bytes, offset: int, count: int):
             x, z = 7358 + 2 * axes[0], 7412 + 2 * axes[1]
             if not (0 <= x <= 15000 and 0 <= z <= 15000):
                 return None
-            if point is None:
-                point = x, z
-    return point, offset
+            points.append((x, z))
+    return points, offset
 
 
 def position(payload: bytes, entity: int, codec: bytes):
@@ -104,7 +103,7 @@ def position(payload: bytes, entity: int, codec: bytes):
         return None
     path = path_at(data, at + 8, count // 2)
     if path is not None and path[1] == len(data):
-        return path[0]
+        return path[0][0]
     return None
 
 
@@ -120,15 +119,15 @@ def movement_group(data: bytes):
         path = path_at(data, at + 10 + (flags & 1), (flags & 255) >> 1)
         if path is None:
             return None
-        point, at = path
-        points.append((entity, point))
+        route, at = path
+        points.append((entity, speed, route))
     return points or None
 
 
 UNSHIFT = bytes((value - 0x97) % 256 for value in range(256))
 
 
-def movement_positions(payload):
+def movement_routes(payload):
     if len(payload) > 65536:
         return None
     data = bytes(payload).translate(UNSHIFT)
@@ -169,13 +168,13 @@ def scan(replay, codec, include_movement):
             entity = block.entity_id
             gameplay = chunk.kind == 1
             if gameplay and include_movement and (block.channel, block.packet_id) == (2, 96):
-                group = movement_positions(block.payload)
+                group = movement_routes(block.payload)
                 counts["movementGroupsRejected" if group is None else "movementGroupsParsed"] += 1
-                for target, point in group or ():
+                for target, speed, route in group or ():
                     minion = minions.get(target)
                     if minion is not None and not minion.ends and block.timestamp >= minion.start.time:
                         minion.movement.append(
-                            (Clock(chunk.sequence, block.timestamp, block.extra_clock), point))
+                            (Clock(chunk.sequence, block.timestamp, block.extra_clock), speed, route))
                 continue
             if (block.channel != 1 or block.packet_id not in (189, 1012, 1197)
                     or not 0x40000000 <= entity < 0x41000000):
@@ -237,7 +236,7 @@ def spawn_waves(creations):
 
 def cross_check_movement(minion, counts):
     movement = sorted(minion.movement, key=lambda observation: observation[0].time)
-    times = [at.time for at, _ in movement]
+    times = [at.time for at, _, _ in movement]
     for snapshot, point in minion.snapshots:
         if point is None:
             continue
@@ -245,10 +244,10 @@ def cross_check_movement(minion, counts):
         neighbors = movement[max(0, index - 1):index + 1]
         if not neighbors:
             continue
-        at, other = min(neighbors, key=lambda item: abs(item[0].time - snapshot.time))
+        at, _, route = min(neighbors, key=lambda item: abs(item[0].time - snapshot.time))
         if abs(at.time - snapshot.time) <= 0.1:
             counts["nearCoincidentPositionPairs"] += 1
-            if math.dist(other, point) <= 50:
+            if math.dist(route[0], point) <= 50:
                 counts["nearCoincidentPositionPairsWithin50Units"] += 1
 
 
@@ -296,7 +295,8 @@ def audit(path: Path, include_movement=False, details=False):
                 "removalCandidate": clock_json(end) if end else None,
                 "initialPosition": observation_json(*minion.initial) if minion.initial else None,
                 "keyframes": [observation_json(at, point) for at, point in minion.snapshots],
-                "movement": [observation_json(at, point) for at, point in minion.movement],
+                "movement": [{**observation_json(at, route[0]), "speed": speed, "waypoints": route}
+                             for at, speed, route in minion.movement],
             })
 
     waves = spawn_waves(creations)

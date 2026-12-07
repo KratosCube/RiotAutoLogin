@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
@@ -33,6 +33,7 @@ class Trace:
     times: list
     points: list
     keyframes: list
+    routes: dict = field(default_factory=dict)
 
 
 def project(point, lane):
@@ -62,14 +63,36 @@ def traces(report):
         yield Trace(record["team"], record["laneOfOrigin"], record["creation"]["time"],
                     first["time"], end["time"] if end else math.inf,
                     [row["time"] for row in observations], [row["position"] for row in observations],
-                    record["keyframes"])
+                    record["keyframes"],
+                    {i: (row["speed"], row["waypoints"]) for i, row in enumerate(observations)
+                     if "speed" in row and len(row["waypoints"]) > 1 and row["speed"] > 0})
 
 
-def observation_at(trace, time, max_age):
+def position_on_route(route, remaining):
+    for start, end in zip(route, route[1:]):
+        length = math.dist(start, end)
+        if 0 < length and remaining < length:
+            fraction = remaining / length
+            return tuple(a + (b - a) * fraction for a, b in zip(start, end))
+        remaining -= length
+    return route[-1]
+
+
+def estimate_at(trace, time, max_age, project_routes):
     index = bisect_right(trace.times, time) - 1
     if index < 0 or time - trace.times[index] > max_age:
         return None
-    return trace.times[index], trace.points[index]
+    age = time - trace.times[index]
+    if project_routes and age > 0 and index in trace.routes:
+        speed, route = trace.routes[index]
+        point = position_on_route(route, speed * age)
+        return trace.times[index], point, True
+    return trace.times[index], trace.points[index], False
+
+
+def observation_at(trace, time, max_age):
+    estimate = estimate_at(trace, time, max_age, False)
+    return estimate[:2] if estimate is not None else None
 
 
 def front(positions, lane, team):
@@ -85,7 +108,7 @@ def front(positions, lane, team):
     return {"position": point, "advance": round(advance, 1)}, len(projections)
 
 
-def states_at(traces, time, max_age):
+def states_at(traces, time, max_age, project_routes=False):
     counts = defaultdict(Counter)
     fresh = defaultdict(list)
     for trace in traces:
@@ -96,7 +119,7 @@ def states_at(traces, time, max_age):
             continue
         group = f"{trace.team}-{trace.lane}"
         counts[group]["candidateCount"] += 1
-        observation = observation_at(trace, time, max_age)
+        observation = estimate_at(trace, time, max_age, project_routes)
         if observation is not None:
             fresh[group].append(observation)
     result = {}
@@ -104,9 +127,11 @@ def states_at(traces, time, max_age):
         for lane in LANES:
             group = f"{team}-{lane}"
             previous = fresh[group]
-            leading, projected = front((point for _, point in previous), lane, team)
+            leading, projected = front((point for _, point, _ in previous), lane, team)
             if leading is not None:
-                as_of = max(at for at, point in previous if point == leading["position"])
+                as_of, projected_route = max((at, estimated) for at, point, estimated in previous
+                                             if point == leading["position"])
+                leading["projectedAlongRoute"] = projected_route
                 leading["observedAt"] = as_of
                 leading["observationAgeSeconds"] = round(time - as_of, 3)
             result[group] = {
@@ -128,7 +153,7 @@ def quantiles(values):
             for p in (50, 90, 95, 99)}
 
 
-def validate(traces, ages):
+def validate(traces, ages, project_routes=False):
     references = defaultdict(lambda: defaultdict(list))
     for trace in traces:
         for key in trace.keyframes:
@@ -138,7 +163,7 @@ def validate(traces, ages):
         totals = Counter()
         point_errors, front_errors, count_errors = [], [], []
         for time, groups in sorted(references.items()):
-            estimate = states_at(traces, time, age)["groups"]
+            estimate = states_at(traces, time, age, project_routes)["groups"]
             for team in TEAMS:
                 for lane in LANES:
                     known = groups[(team, lane)]
@@ -149,9 +174,10 @@ def validate(traces, ages):
                         if point is None:
                             continue
                         totals["keyframePositions"] += 1
-                        previous = observation_at(trace, time, age) if trace.start <= time < trace.end else None
+                        previous = estimate_at(trace, time, age, project_routes) if trace.start <= time < trace.end else None
                         if previous is not None:
                             point_errors.append(math.dist(previous[1], point))
+                            totals["positionsProjected"] += int(previous[2])
                     expected, _ = front(key_points, lane, team)
                     found = candidate["frontCandidate"]
                     if expected is not None:
@@ -163,6 +189,7 @@ def validate(traces, ages):
         result[str(age)] = {
             "keyframePositions": totals["keyframePositions"],
             "positionsCompared": len(point_errors),
+            "positionsProjected": totals["positionsProjected"],
             "positionErrorWorldUnits": quantiles(point_errors),
             "keyframeFronts": totals["keyframeFronts"],
             "frontsCompared": len(front_errors),
@@ -180,6 +207,8 @@ def main():
     parser.add_argument("replays", type=Path, nargs="+")
     parser.add_argument("--at", type=float, action="append", default=[])
     parser.add_argument("--max-age", type=float, default=3)
+    parser.add_argument("--project-routes", action="store_true",
+                        help="Project earlier commanded routes in optional time samples")
     args = parser.parse_args()
     if any(not math.isfinite(value) or value < 0 for value in [*args.at, args.max_age]):
         parser.error("Use finite non-negative playback times and a finite non-negative observation age")
@@ -196,7 +225,8 @@ def main():
                 "positiveInterObservationGapSeconds": quantiles(gaps),
                 "classifiedTraces": len(data),
                 "keyframeValidation": validate(data, (1, 3, 5, 10)),
-                "samples": [states_at(data, time, args.max_age) for time in args.at],
+                "projectedKeyframeValidation": validate(data, (1, 3, 5, 10), project_routes=True),
+                "samples": [states_at(data, time, args.max_age, args.project_routes) for time in args.at],
             })
     except (OSError, ReplayError) as error:
         parser.error(str(error))

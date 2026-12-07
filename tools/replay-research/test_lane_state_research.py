@@ -1,10 +1,20 @@
 import math
 import unittest
 
-from lane_state_research import Trace, front, observation_at, states_at, validate
+from lane_state_research import Trace, estimate_at, front, observation_at, states_at, validate
 
 
 class LaneStateTests(unittest.TestCase):
+    def test_projection_follows_prior_route_and_stops_at_its_end(self):
+        route = [(2200, 2200), (2300, 2200), (2300, 2300)]
+        trace = Trace(100, "mid", 1, 1, math.inf, [1, 5],
+                      [route[0], (7000, 7000)], [], {0: (100, route)})
+        self.assertEqual(estimate_at(trace, 1, 3, True), (1, route[0], False))
+        self.assertEqual(estimate_at(trace, 2.5, 3, True), (1, (2300, 2250), True))
+        self.assertEqual(estimate_at(trace, 3.5, 3, True), (1, route[-1], True))
+        self.assertIsNone(estimate_at(trace, 4.5, 3, True))
+        self.assertEqual(estimate_at(trace, 5, 3, True), (5, (7000, 7000), False))
+
     def test_query_never_uses_future_position_or_holds_stale_position(self):
         trace = Trace(100, "mid", 1, 2, math.inf, [2, 10],
                       [(2200, 2200), (6000, 6000)], [])
