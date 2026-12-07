@@ -6,6 +6,10 @@ Only build `16.23.841.8428` and fingerprint `8bbfcd5af2bc92db` are supported.
 It supplies partial, timestamped candidate fields for standard lane minions,
 not a continuous HP decoder or a native minimap feature.
 
+The [packet-309 follow-up](replay-packet309-research.md) documents a
+corroborated internal clock and the subsequent scoped gameplay-word
+search. It does not expand these HP labels or the sparse health coverage.
+
 ## Field interpretation and provenance
 
 Channel-1 packet 1012 on the 10,750 standard minions has the same `bf74`

@@ -65,6 +65,10 @@ internal static partial class ReplayMapReader
         public List<StructureSite> StructureSites = new();
         public List<ReplayTurretPlating> TurretPlating = new();
         public List<ReplayDamageObservation> DamageObservations = new();
+        // Fresh-read diagnostic only; old cache hits must not pretend to have
+        // audited a packet family that was not persisted in the cache schema.
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Packet309ClockAudit? Packet309Clocks;
     }
     private readonly record struct Clock(int Chunk,double Time,float Extra);
     private sealed record Creation(Clock At,uint Entity,byte[] Bytes);
@@ -165,7 +169,8 @@ internal static partial class ReplayMapReader
         using var stream=File.OpenRead(file); using var reader=new BinaryReader(stream,Encoding.UTF8,true);
         var envelope=ReadEnvelope(reader,cancel);
         long start=envelope.Start,end=envelope.End;var stats=envelope.Stats;
-        var result=new Match{Duration=envelope.Duration};
+        var packet309Clocks = new Packet309ClockAudit();
+        var result=new Match{Duration=envelope.Duration,Packet309Clocks=packet309Clocks};
         Check(expected.Map==null||expected.Map==11,"Only Summoner's Rift is supported.");
         Check(Math.Abs(expected.Seconds-result.Duration)<=15,"This replay does not match the selected game. Open the corresponding match in Analytics, then choose its replay.");
         result.Players=stats.Select(s=>new Player(Text(s,"SKIN"),Number(s,"TEAM"))).ToArray();
@@ -214,6 +219,8 @@ internal static partial class ReplayMapReader
                 entity=(flag&32)!=0?unchecked((uint)(entity+r.ReadSByte())):r.ReadUInt32();
                 Check(double.IsFinite(time)&&float.IsFinite(extra)&&size>=0&&size<=mem.Length-mem.Position,"Invalid replay packet.");
                 int channel=flag&15;
+                if (kind == 1 && channel == 2 && packet == 309)
+                    packet309Clocks.Observe(bytes.AsSpan((int)mem.Position, size), extra);
                 if (channel == 1 && time >= 0 && time <= result.Duration &&
                     IsStructurePacket(kind, packet, size, entity, time))
                     structures.Read(kind, packet, entity, new Clock(chunks, time, extra), bytes.AsSpan((int)mem.Position, size));

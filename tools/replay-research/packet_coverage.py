@@ -16,7 +16,7 @@ CHANNEL_ONE = {
     607, 631, 696, 700, 714, 729, 758, 797, 840, 875, 882, 933, 944, 947, 978,
     1011, 1012, 1025, 1098, 1143, 1182, 1183, 1197, 1214,
 }
-DOCUMENTED_FAMILIES = {(1, packet) for packet in CHANNEL_ONE} | {(2, 96)}
+DOCUMENTED_FAMILIES = {(1, packet) for packet in CHANNEL_ONE} | {(2, 96), (2, 309)}
 
 
 def coverage(paths, include_catalog=False):

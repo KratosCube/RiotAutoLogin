@@ -85,6 +85,7 @@
     <Compile Include="../RiotAutoLogin/Services/ReplayMapReader.InventorySnapshot.cs" Link="ReplayMapReader.InventorySnapshot.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayMapReader.Structures.cs" Link="ReplayMapReader.Structures.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayMapReader.Damage.cs" Link="ReplayMapReader.Damage.cs" />
+    <Compile Include="../RiotAutoLogin/Services/ReplayMapReader.Packet309.cs" Link="ReplayMapReader.Packet309.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayTimelineService.cs" Link="ReplayTimelineService.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayLibrary.cs" Link="ReplayLibrary.cs" />
     <Compile Include="../RiotAutoLogin/Services/ReplayAutoDownload.cs" Link="ReplayAutoDownload.cs" />

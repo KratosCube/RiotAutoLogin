@@ -14,7 +14,7 @@ internal static class ReplayMapFixture
     internal static readonly string[] Champions = { "Ahri", "LeeSin", "Jinx", "Lulu", "Camille", "Syndra", "Lillia", "Caitlyn", "Nautilus", "Gnar" };
     internal static PerformanceMatch Match() => new() { Id="EUN1_123", Map=11, Seconds=360, OwnId=1, Queue=420, Patch="16.23", Players=Champions.Select((c,i)=>new PerformancePlayer {Id=i+1,Champion=c,Team=i<5?100:200}).ToList() };
     internal static void Write(string file, bool compressed=false, bool championDeaths=false, bool championRecalls=false, bool championTeleports=false, bool vision=false,
-        bool inventory=false, bool lateFarsight=false, bool structures=false)
+        bool inventory=false, bool lateFarsight=false, bool structures=false, bool packet309Clocks=false)
     {
         using var output=File.Create(file);using var w=new BinaryWriter(output);
         w.Write(new byte[]{82,73,79,84,2,0});w.Write(Convert.FromHexString("8bbfcd5af2bc92db"));
@@ -28,6 +28,7 @@ internal static class ReplayMapFixture
         using var key=new MemoryStream();using(var b=new BinaryWriter(key,Encoding.UTF8,true))
         {
             for(int i=0;i<10;i++)Packet(b,0,1,1012,0x40000151u+(uint)i,Position(1000+i*1000,1500+i*900,16));
+            if (packet309Clocks) Packet(b, 0, 2, 309, 0, Packet309ClockChecks.Payload(20), 20);
             if (vision) Packet(b, 0, 1, 66, 0x40000151, new byte[] { 0x77, 0xdb });
             if (structures)
             {
@@ -69,6 +70,17 @@ internal static class ReplayMapFixture
             { r.Write((ushort)4);r.Write(0x40000151u);r.Write(400f);r.Write((byte)0);r.Write((short)-1179);r.Write((short)-206);r.Write((short)-979);r.Write((short)-206); }
             var body=route.ToArray();
             Packet(b,1,2,96,0x40000151u,EncodeMovement(body));
+            if (packet309Clocks)
+            {
+                Packet(b, 2, 2, 309, 0, Packet309ClockChecks.Payload(13), 13);
+                Packet(b, 3, 2, 309, 0, Packet309ClockChecks.Payload(14), 14);
+                Packet(b, 4, 2, 309, 0, Packet309ClockChecks.Payload(MathF.BitIncrement(15)), 15);
+                Packet(b, 5, 2, 309, 0, new byte[5], 16);
+                var unknown = Packet309ClockChecks.Payload(17); unknown[0] |= 1;
+                Packet(b, 6, 2, 309, 0, unknown, 17);
+                Packet(b, 7, 2, 309, 0, Packet309ClockChecks.Payload(float.NaN), 18);
+                Packet(b, 8, 1, 309, 0, Packet309ClockChecks.Payload(19), 19);
+            }
             if (vision)
             {
                 Packet(b, 3, 1, 66, 0x40000151, new byte[] { 0x77, 0x8f }); // Same team.

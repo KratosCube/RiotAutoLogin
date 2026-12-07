@@ -10,6 +10,7 @@ internal static class ReplayMapChecks
         try
         {
             var match=ReplayMapFixture.Match();string file=Path.Combine(dir,"EUN1-123.rofl");ReplayMapFixture.Write(file);
+            await Packet309ClockChecks.Run(dir, match);
             Check(ReplayMapFiles.Find(dir,"EUN1_123")==file,"EUNE replay discovery must accept Riot's hyphenated names.");
             var d=ReplayMapReader.Read(file,match,default);
             Check(d.Players.Length==10&&d.Players.All(p=>ReplayMapReader.At(p,0)!=null),"All ten opening keyframe positions must be visible at 00:00.");
