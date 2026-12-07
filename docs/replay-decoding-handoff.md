@@ -32,6 +32,8 @@ python tools/replay-research/rofl_transport.py /path/to/match.rofl --chunk-heade
 ```
 For the newest semantics use the C# source and this atlas, not the old tool's unsupported-coordinate output.
 
+Lane-minion creation and movement use a separate path. See the [minion wave research](replay-minion-wave-research.md) for packet 189, position joins and lifecycle validation.
+
 ## 3. Entity identity and object creation (channel 1, packet 187)
 
 Player entity candidates 0x40000151..0x4000015A correspond to statsJson order, strongly supported by per-player ward counters, K/D/A, deaths, levels and base positions in both games. Validate team and champion roster; do not assume the same numbering on future builds/modes. Avoid exposing entity IDs in UI.

@@ -52,6 +52,13 @@ maps**. Missing values stay null. Never estimate ward positions from player
 positions or label a ward as alive merely because no removal was decoded.
 Packet IDs from a different patch are not reused as semantic labels.
 
+## Lane minions
+
+`minion_wave_research.py` extracts candidate creation and removal, observed
+positions, and reconstructed spawn waves from the pinned 16.23 profile. See
+[the wave research notes](../../docs/replay-minion-wave-research.md) for
+reproduction, corpus measurements and evidence limits.
+
 ## Verification and next gate
 
 Synthetic tests cover signed compact entity deltas, timestamp/channel handling,

@@ -1,0 +1,349 @@
+"""Extract and audit observed lane-minion events from the pinned ROFL2 profile."""
+from __future__ import annotations
+
+import argparse
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+import json
+import math
+from pathlib import Path
+import re
+import struct
+
+from packet_coverage import BUILD, FINGERPRINT
+from rofl_transport import Replay, ReplayError, iter_blocks
+
+
+# Broad regions around the six observed base exits. These identify the lane
+# of origin from the first position, never reclassify a travelling minion.
+SPAWN_REGIONS = {
+    (100, "bot"): (2000, 1150),
+    (100, "top"): (1150, 2100),
+    (100, "mid"): (2200, 2200),
+    (200, "mid"): (12750, 12750),
+    (200, "top"): (12750, 13700),
+    (200, "bot"): (13750, 12750),
+}
+EARLY_LANE_LABELS = {
+    0xC2: (100, "bot"), 0x9A: (100, "top"), 0x5F: (100, "mid"),
+    0x42: (200, "mid"), 0x24: (200, "top"), 0x39: (200, "bot"),
+}
+READER = Path(__file__).resolve().parents[2] / "RiotAutoLogin/Services/ReplayMapReader.cs"
+
+
+def position_codec() -> bytes:
+    match = re.search(r'byte\[\] Codec = Convert\.FromHexString\("([0-9a-fA-F]{512})"\)',
+                      READER.read_text(encoding="utf-8"))
+    if not match:
+        raise ReplayError("Cannot locate the pinned spatial codec in the native reader")
+    return bytes.fromhex(match[1])
+
+
+@dataclass(frozen=True)
+class Clock:
+    chunk: int
+    time: float
+    extra: float
+
+
+@dataclass
+class Minion:
+    start: Clock
+    early_lane: tuple[int, str] | None
+    initial: tuple[Clock, tuple[float, float]] | None = None
+    ends: list[Clock] = field(default_factory=list)
+    snapshots: list[tuple[Clock, tuple[float, float] | None]] = field(default_factory=list)
+    movement: list[tuple[Clock, tuple[float, float]]] = field(default_factory=list)
+
+
+def minion_record(payload, snapshot: bool) -> bool:
+    low, high = (11, 15) if snapshot else (15, 21)
+    return low <= len(payload) <= high and payload[4] == 0x35
+
+
+def path_at(data: bytes, offset: int, count: int):
+    """Match the native waypoint grammar and return the first observed point."""
+    if not 1 <= count <= 64:
+        return None
+    bitmap = offset
+    offset += (2 * count + 5) // 8
+    point = None
+    axes = [0, 0]
+    for index in range(2 * count):
+        delta_index = index - 2
+        delta = (delta_index >= 0 and
+                 data[bitmap + delta_index // 8] & (1 << (delta_index % 8)))
+        width = 1 if delta else 2
+        if offset + width > len(data):
+            return None
+        value = struct.unpack_from("<b" if delta else "<h", data, offset)[0]
+        axis = index % 2
+        axes[axis] = axes[axis] + value if delta else value
+        offset += width
+        if axis == 1:
+            x, z = 7358 + 2 * axes[0], 7412 + 2 * axes[1]
+            if not (0 <= x <= 15000 and 0 <= z <= 15000):
+                return None
+            if point is None:
+                point = x, z
+    return point, offset
+
+
+def position(payload: bytes, entity: int, codec: bytes):
+    data = payload.translate(codec)
+    if len(data) >= 16:
+        x, z, dx, dz = struct.unpack_from("<4f", data, len(data) - 16)
+        if 50 < x <= 15000 and 50 < z <= 15000 and abs(dx * dx + dz * dz - 1) < 1e-6:
+            return x, z
+    at = data.rfind(struct.pack("<I", entity))
+    if at < 9 or at + 8 >= len(data) or data[at - 7] != 2 or data[at - 1] != 0:
+        return None
+    count, _, speed = struct.unpack_from("<HIf", data, at - 2)
+    if count % 2 or not 0 < speed < 3000:
+        return None
+    path = path_at(data, at + 8, count // 2)
+    if path is not None and path[1] == len(data):
+        return path[0]
+    return None
+
+
+def movement_group(data: bytes):
+    at = 0
+    points = []
+    while at < len(data):
+        if len(data) - at < 10 or len(points) >= 512:
+            return None
+        flags, entity, speed = struct.unpack_from("<HIf", data, at)
+        if flags >> 8 not in (0, 2) or not 0x40000000 <= entity < 0x41000000 or not 0 <= speed <= 3000:
+            return None
+        path = path_at(data, at + 10 + (flags & 1), (flags & 255) >> 1)
+        if path is None:
+            return None
+        point, at = path
+        points.append((entity, point))
+    return points or None
+
+
+UNSHIFT = bytes((value - 0x97) % 256 for value in range(256))
+
+
+def movement_positions(payload):
+    if len(payload) > 65536:
+        return None
+    data = bytes(payload).translate(UNSHIFT)
+    chosen = None
+    for start in range(3, min(12, len(data) - 12)):
+        suffix = data[start:]
+        group = movement_group(suffix[::2] + suffix[1::2][::-1])
+        if group is not None:
+            if chosen is not None:
+                return None
+            chosen = group
+    return chosen
+
+
+def spawn_lane(point):
+    if point is None:
+        return None
+    matches = [lane for lane, center in SPAWN_REGIONS.items()
+               if math.dist(point, center) <= 400]
+    return matches[0] if len(matches) == 1 else None
+
+
+def scan(replay, codec, include_movement):
+    minions = {}
+    snapshots = defaultdict(set)
+    key_positions = defaultdict(dict)
+    counts = Counter()
+    ambiguous = set()
+    blocks = 0
+    for chunk in replay.chunks:
+        if chunk.kind not in (1, 2):
+            replay.read_chunk(chunk)
+            continue
+        for block in iter_blocks(replay.read_chunk(chunk), replay.limits.blocks - blocks, True):
+            blocks += 1
+            if block.timestamp < 0:
+                continue
+            entity = block.entity_id
+            gameplay = chunk.kind == 1
+            if gameplay and include_movement and (block.channel, block.packet_id) == (2, 96):
+                group = movement_positions(block.payload)
+                counts["movementGroupsRejected" if group is None else "movementGroupsParsed"] += 1
+                for target, point in group or ():
+                    minion = minions.get(target)
+                    if minion is not None and not minion.ends and block.timestamp >= minion.start.time:
+                        minion.movement.append(
+                            (Clock(chunk.sequence, block.timestamp, block.extra_clock), point))
+                continue
+            if (block.channel != 1 or block.packet_id not in (189, 1012, 1197)
+                    or not 0x40000000 <= entity < 0x41000000):
+                continue
+            at = Clock(chunk.sequence, block.timestamp, block.extra_clock)
+            payload = block.payload
+            if block.packet_id == 189:
+                if not minion_record(payload, snapshot=not gameplay):
+                    counts["unrecognized189Records"] += 1
+                    continue
+                if gameplay:
+                    if entity in minions:
+                        ambiguous.add(entity)
+                        continue
+                    early = EARLY_LANE_LABELS.get(payload[9]) if len(payload) == 15 and payload[10] == 0xe4 else None
+                    minions[entity] = Minion(at, early)
+                else:
+                    snapshots[at].add(entity)
+                continue
+            minion = minions.get(entity)
+            if gameplay and minion is not None:
+                if block.packet_id == 1197 and at.time >= minion.start.time:
+                    minion.ends.append(at)
+                elif (block.packet_id == 1012 and minion.initial is None and at.chunk == minion.start.chunk
+                      and 0 <= at.time - minion.start.time <= 0.1
+                      and 0 <= at.extra - minion.start.extra <= 0.1
+                      and (point := position(bytes(payload), entity, codec)) is not None):
+                    minion.initial = at, point
+            elif not gameplay and block.packet_id == 1012 and (minion is not None or entity in snapshots.get(at, ())):
+                point = position(bytes(payload), entity, codec)
+                if point is not None:
+                    key_positions[at][entity] = point
+
+    counts["ambiguousCreationEntities"] = len(ambiguous)
+    for entity in ambiguous:
+        del minions[entity]
+    for at, entities in snapshots.items():
+        for entity in entities:
+            minion = minions.get(entity)
+            if minion is None:
+                counts["snapshotsWithoutKnownCreation"] += 1
+                continue
+            minion.snapshots.append((at, key_positions.get(at, {}).get(entity)))
+    return minions, snapshots, counts
+
+
+def spawn_waves(creations):
+    """Cluster recorded start times. No scheduled waves or minion count are assumed."""
+    groups = []
+    for time, lane in sorted(creations, key=lambda creation: creation[0]):
+        if not groups or time - groups[-1]["lastCreation"] > 8:
+            groups.append({"firstCreation": time, "lastCreation": time, "byTeamLane": Counter()})
+        wave = groups[-1]
+        wave["lastCreation"] = time
+        key = f"{lane[0]}-{lane[1]}" if lane else "unknown"
+        wave["byTeamLane"][key] += 1
+    return groups
+
+
+def cross_check_movement(minion, counts):
+    movement = sorted(minion.movement, key=lambda observation: observation[0].time)
+    times = [at.time for at, _ in movement]
+    for snapshot, point in minion.snapshots:
+        if point is None:
+            continue
+        index = bisect_left(times, snapshot.time)
+        neighbors = movement[max(0, index - 1):index + 1]
+        if not neighbors:
+            continue
+        at, other = min(neighbors, key=lambda item: abs(item[0].time - snapshot.time))
+        if abs(at.time - snapshot.time) <= 0.1:
+            counts["nearCoincidentPositionPairs"] += 1
+            if math.dist(other, point) <= 50:
+                counts["nearCoincidentPositionPairsWithin50Units"] += 1
+
+
+def audit(path: Path, include_movement=False, details=False):
+    with path.open("rb") as source:
+        header = source.read(14)
+    with Replay(path, 18, extra_clock=True) as replay:
+        if replay.build != BUILD or header[6:14] != FINGERPRINT:
+            raise ReplayError("Minion research requires the exact pinned build and fingerprint")
+        minions, snapshots, counts = scan(replay, position_codec(), include_movement)
+    lanes = Counter()
+    records = []
+    creations = []
+    for alias, (entity, minion) in enumerate(minions.items(), 1):
+        lane = spawn_lane(minion.initial[1] if minion.initial else None)
+        creations.append((minion.start.time, lane))
+        if lane is not None:
+            lanes[lane] += 1
+        if minion.early_lane is not None and lane is not None:
+            counts["earlyLaneMatches" if minion.early_lane == lane else "earlyLaneConflicts"] += 1
+        if minion.initial is not None:
+            counts["creationPositions"] += 1
+        end = minion.ends[0] if len(minion.ends) == 1 else None
+        counts["uniqueRemovalCandidates" if end else "missingOrAmbiguousRemoval"] += 1
+        for at, observed in snapshots.items():
+            present = entity in observed
+            if present:
+                counts["keyframePresenceObservations"] += 1
+            if at.time < minion.start.time or (end is not None and at.time > end.time):
+                if present:
+                    counts["keyframePresenceOutsideCandidateLifetime"] += 1
+            elif end is not None and minion.start.time < at.time < end.time and not present:
+                counts["candidateLifetimeMissingKeyframePresence"] += 1
+        counts["keyframePositions"] += sum(point is not None for _, point in minion.snapshots)
+        if minion.movement:
+            counts["minionsWithGameplayPositions"] += 1
+            counts["gameplayPositions"] += len(minion.movement)
+            cross_check_movement(minion, counts)
+        if details:
+            records.append({
+                "minion": alias,
+                "team": lane[0] if lane else None,
+                "laneOfOrigin": lane[1] if lane else None,
+                "creation": clock_json(minion.start),
+                "removalCandidate": clock_json(end) if end else None,
+                "initialPosition": observation_json(*minion.initial) if minion.initial else None,
+                "keyframes": [observation_json(at, point) for at, point in minion.snapshots],
+                "movement": [observation_json(at, point) for at, point in minion.movement],
+            })
+
+    waves = spawn_waves(creations)
+    report = {
+        "schema": "riotautologin-minion-wave-research/v1",
+        "clientBuild": BUILD,
+        "status": "research",
+        "auditedGameplayMovement": include_movement,
+        "creationRecords": len(minions),
+        "classifiedBySpawnPosition": {f"{team}-{lane}": count for (team, lane), count in sorted(lanes.items())},
+        "unclassifiedSpawn": len(minions) - sum(lanes.values()),
+        "keyframesWithObservations": len(snapshots),
+        "reconstructedSpawnWaves": len(waves),
+        "waveSizeCounts": dict(sorted(Counter(sum(wave["byTeamLane"].values()) for wave in waves).items())),
+        "audit": dict(sorted(counts.items())),
+    }
+    if details:
+        wave_starts = [wave["firstCreation"] for wave in waves]
+        for record in records:
+            time = record["creation"]["time"]
+            # One-based number of the latest wave starting at or before creation.
+            record["reconstructedWave"] = bisect_right(wave_starts, time)
+        report["waves"] = waves
+        report["minions"] = records
+    return report
+
+
+def clock_json(at):
+    return {"chunk": at.chunk, "time": at.time, "extraClock": at.extra}
+
+
+def observation_json(at, point):
+    return {**clock_json(at), "position": point}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("replays", type=Path, nargs="+")
+    parser.add_argument("--movement", action="store_true", help="Also decode gameplay positions from packet 96")
+    parser.add_argument("--details", action="store_true", help="Include local per-minion observations")
+    args = parser.parse_args()
+    try:
+        reports = [audit(path, args.movement, args.details) for path in args.replays]
+    except (OSError, ReplayError) as error:
+        parser.error(str(error))
+    print(json.dumps(reports, indent=2))
+
+
+if __name__ == "__main__":
+    main()
