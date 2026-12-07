@@ -294,3 +294,84 @@ The research suite now has 53 passing tests, including preservation of the old
 label set, partial extended decoding, continued witness ambiguity and word-search
 chunk/channel/entity/offset selection. These synthetic regressions protect the
 implementation; the real measurements above come from the supplied local corpus.
+
+## Gameplay object-state and death-context follow-up
+
+The four-file audit was extended beyond champion-owned channel-1 messages.
+The earlier negative word search applies to that original scope. With
+`--word-search-scope all`, all gameplay channels and entity owners are included.
+Ownership is reported as champion/other using the pinned entity range; other
+entities are not assigned a semantic type from a byte match.
+
+Across 5,859,157 gameplay records / 97,755,176 payload bytes, the expanded scan
+finds 1,318 exact occurrences of the same eligible snapshot words:
+
+| Location | Occurrences |
+|---|---:|
+| Channel 1 packet 1012, non-champion owner, bf74 prefix | 1,316 |
+| Channel 2 packet 309, non-champion owner, no asserted health prefix | 2 |
+| Champion-owned gameplay health-word matches | 0 |
+
+The 1012 occurrences are at the candidate maximum/current offsets 2 and 10,
+including 63/65-byte and longer variants. This supports investigating a shared
+state prefix across object classes. The two packet-309 occurrences are just byte
+coincidences with no HP interpretation. No champion gameplay HP update format has
+been established by this search.
+
+### Placement-linked ward state
+
+`--audit-ward-health` joins owner packet 1143, placement marker 338, creation 187
+and state 1012. Creation/state must agree on entity, chunk and both clocks.
+Owner association uses the existing 32-block window, and per-owner placement
+counts are compared with metadata. Duplicate contradictory observations leave a
+join unresolved. The report retains the original partial field decoding.
+
+All 496 placement candidates in these files have a supported prefix/state join,
+and per-owner counts match metadata in every file. Their decoded prefix fields
+are grouped with the independent name discriminator as follows:
+
+| Name discriminator | Maximum candidate | Current candidate | Placements |
+|---|---:|---:|---:|
+| Trinket | 3 | 3 | 302 |
+| Support | 3 | 3 | 148 |
+| Control | 4 | 4 | 22 |
+| Farsight literal | unknown | unknown | 7 |
+| Unknown name | 4 | 4 | 10 |
+| Unknown name | unknown | unknown | 7 |
+
+Farsight literal recognition uses the already documented name bytes from the
+native reader. Its alternate forms still need inventory corroboration and remain
+unknown here. Metadata contains 32 control placements, compared with 22 recognised
+by the original control discriminator. The ten unknown 4/4 states are not
+reclassified by their numerical values. These results corroborate the candidate
+field interpretation across object classes. They do not establish later ward HP,
+damage amounts or the unknown Float32 byte labels in Farsight state.
+
+### Nonzero states inside death contexts
+
+Every one of the 41 nonzero encoded current fields differs from the preceding
+supported keyframe observation for that player. Each context ends at a joined
+fountain marker; none of these 41 belongs to a final censored interval. Snapshot
+ages after the paired death range from 0.43395214845168084 to 59.92152539062499
+seconds. Therefore simple repetition of the preceding minute snapshot does not
+explain these observations. Retention of a later gameplay value, update ordering
+and the semantics of these contexts remain unresolved. No alive/dead inference,
+zero replacement or respawn timer is derived from this comparison.
+
+### Reproduction
+
+```sh
+python tools/replay-research/champion_health_research.py \
+  --champions /path/to/champion-16.23.1.json \
+  --extended-opening-labels --scan-snapshot-words --word-search-scope all \
+  --audit-ward-health /path/to/sample-1.rofl /path/to/sample-2.rofl \
+  /path/to/sample-3.rofl /path/to/sample-4.rofl
+```
+
+The added output consists of aggregate word-search scope/owner/variant data,
+placement-linked prefix candidates and death-context comparison counts. Replay
+files, entity addresses, identities and raw payload dumps remain local. The
+56-test synthetic suite covers global scope, prefix versus coincidental matches,
+ward joins with mismatching clocks, and equal/different preceding snapshots.
+The real counts above come from the supplied four files, which remain discovery
+inputs rather than a new independent holdout for these observations.
