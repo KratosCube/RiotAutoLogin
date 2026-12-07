@@ -475,3 +475,105 @@ explicit status per end. No source is filled in to force agreement with
 the final CS counter. These candidates are not consumed by the native
 minimap or used to label farming mistakes. The native change in this
 step is the independently verified damage source-label correction.
+
+## Complete source references and minion-versus-minion evidence
+
+`--source-references` adds a separate, stricter `sourceReferenceAudit`.
+It preserves the preceding partial-credit baseline for comparison.
+The source codec has eleven directly labelled symbols: the ten known
+champion first bytes map to `d1`–`da`, and raw `25` maps to `02`.
+Those same labels can completely cover a small number of three-byte
+canonical low-ID references. No new symbol is inferred from proximity,
+expected wave composition or final CS.
+
+The source field begins immediately after the fully matched target and
+raw `51` delimiter. Decode from that boundary until the canonical
+VarUInt32 terminates. Require every symbol to be known, reject overlong
+or out-of-range references, and require a unique target-field match.
+Do not search for a player-like suffix inside a longer source reference.
+The remainder stays opaque, including the newly observed branches with
+no trailing bytes. This does not decode a damage amount or establish the
+meaning of every packet-530 variant.
+
+| Sample | Complete player-source reference records | Complete known-minion source records | Distinct minion sources | Minion source references after its own activity end |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 8,452 | 11 | 2 | 3 |
+| 2 | 6,090 | 0 | 0 | 0 |
+| 3 | 5,894 | 12 | 1 | 0 |
+| 4 | 5,806 | 0 | 0 | 0 |
+| Total | 26,242 | 23 | 3 | 3 |
+
+The 23 references resolve to previously created standard-wave minions
+on the opposing team. Twelve have no trailing bytes and eleven have four.
+Three references occur approximately 0.434–0.501 seconds after the source
+minion's own activity end. One of these coincides with the victim's
+corroborated end, whose separate codec matches the full three-byte source
+reference. This is a corroborated minion end-source candidate, not player
+CS. Delayed damage is a possible explanation; the projectile or effect
+mechanism has not been decoded. Do not discard a source merely because
+its own activity has ended. The audit records that phase explicitly and
+does not reactivate the source minion.
+
+### Unread same-frame sources remain ambiguous
+
+The stricter audit requires all packet-530 records for that victim,
+chunk and both clocks to have readable references with resolved enemy
+team context, exactly one distinct source, and agreement with the
+end-source hypothesis. Any unread reference blocks attribution. Player
+end hypotheses still require at least eleven payload bytes. The entire
+end layout is not parsed, so the resulting credit stays candidate-level.
+
+| Sample | Prior baseline player candidates | Added by complete reference reader | Prior candidates deferred for unread same-frame records | Stricter player candidates | Metadata minus stricter candidates |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1,368 | 6 | 28 | 1,346 | 309 |
+| 2 | 1,118 | 0 | 81 | 1,037 | 295 |
+| 3 | 1,022 | 9 | 27 | 1,004 | 151 |
+| 4 | 1,137 | 2 | 80 | 1,059 | 182 |
+| Total | 4,645 | 17 | 216 | 4,446 | 937 |
+
+No retained assignment changes player. All forty player counts remain
+at or below metadata. The 216 deferred candidates are ambiguous, not
+proven incorrect, and the 937 difference is not a count of decoded
+minion-on-minion deaths or a decoder error rate. Most non-player source
+symbols and other conditional packet layouts remain unknown. In
+particular, the three readable minion identities do not provide general
+coverage of minion, turret, pet or neutral-monster sources.
+
+```sh
+python tools/replay-research/minion_credit_research.py /path/to/*.rofl --source-references
+python tools/replay-research/minion_credit_research.py /path/to/match.rofl --source-references --details > /private/path/minion-source-references.json
+python -m unittest discover -s tools/replay-research -p 'test_*.py'
+```
+
+The detailed audit adds anonymous end-source candidates and the individual
+known-minion source observations with both clocks, reference width and
+source lifecycle phase. No raw payloads or account identities are exported.
+The 94-test synthetic suite covers longer references, unknown symbols,
+truncation, canonical and range checks, opaque trailing branches, unread
+and conflicting simultaneous sources, and the normal ROFL pipeline for a
+minion source after its own end. These tests are regression checks; the
+four real local replays provide the corpus observations above.
+
+## Moving to another patch
+
+The file/chunk transport, clock handling, identity joins, selective
+extractors, evidence model and regression tools are reusable research
+infrastructure. Packet identifiers, substitution tables, conditional
+layouts and game rules are build-specific evidence. A future patch can
+change one without changing the others; similar-looking output is not
+proof of compatibility.
+
+For a new build, first record the exact build and fingerprint, validate
+transport and clock framing, then compare packet families and layouts.
+Re-establish direct identity labels where necessary, validate the
+creation/position/end/cleanup joins and team/lane counts, and check
+sources against separate end evidence. Retain an independent replay for
+holdout checks. An unchanged field may reuse its parser only after those
+checks; a changed field needs a new profile and evidence. Do not replace
+or silently expand the current profile.
+
+Both the research CLI and native reader continue to reject unverified
+build/fingerprint pairs. A regression explicitly checks this with the
+source-reference audit enabled. Once new evidence supports a native
+profile, give it an appropriate cache revision so cached derived data is
+not mistaken for validation. No future-build support is claimed here.

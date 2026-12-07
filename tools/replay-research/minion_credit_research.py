@@ -6,7 +6,10 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
-from minion_damage_research import DISCOVERY_TARGET_LABELS, TARGET_ID_LABELS, damage_source, end_source_candidate
+from minion_damage_research import (
+    DISCOVERY_TARGET_LABELS, TARGET_ID_LABELS, damage_reference, damage_source, end_source_candidate,
+)
+from minion_source_reference_audit import audit_references
 from minion_lifecycle_research import corroborating_cleanup
 from minion_wave_research import BUILD, FINGERPRINT, Clock, position_codec, scan, spawn_lane
 from rofl_transport import Replay, ReplayError
@@ -30,7 +33,7 @@ def credit_candidate(minion, candidate, damage_sources, target_team, player_team
     return candidate, "corroboratedSourceCandidate"
 
 
-def research(path, details=False, labels=TARGET_ID_LABELS):
+def research(path, details=False, labels=TARGET_ID_LABELS, source_references=False):
     with path.open("rb") as stream:
         header = stream.read(14)
     with Replay(path, 18, extra_clock=True) as replay:
@@ -53,6 +56,8 @@ def research(path, details=False, labels=TARGET_ID_LABELS):
             lane = spawn_lane(minion.initial[1]) if minion.initial else None
             target_teams[entity] = lane[0] if lane else None
         damage_frames = defaultdict(set)
+        reference_frames = defaultdict(list)
+        unsupported_reference_frames = set()
         end_frames = {}
         counts = Counter()
         for chunk, block in replay.game_blocks():
@@ -64,6 +69,12 @@ def research(path, details=False, labels=TARGET_ID_LABELS):
             if block.packet_id == 1197:
                 end_frames[key] = bytes(block.payload)
                 continue
+            if source_references:
+                reference = damage_reference(block.payload, entity, labels)
+                if reference is not None:
+                    reference_frames[key].append(reference)
+                else:
+                    unsupported_reference_frames.add(key)
             source = damage_source(block.payload, entity, labels)
             if source is None:
                 counts["damageRecordsUnsupported"] += 1
@@ -75,6 +86,7 @@ def research(path, details=False, labels=TARGET_ID_LABELS):
             damage_frames[key].add(source)
 
     supported = [0] * 10
+    assignments = {}
     end_groups = Counter()
     candidate_groups = Counter()
     records = []
@@ -89,6 +101,7 @@ def research(path, details=False, labels=TARGET_ID_LABELS):
             minion, candidate, damage_frames.get((entity, at), set()), target_teams[entity], teams)
         counts[reason] += 1
         if source is not None:
+            assignments[entity] = source
             supported[source] += 1
             candidate_groups[at] += 1
         if details:
@@ -112,6 +125,10 @@ def research(path, details=False, labels=TARGET_ID_LABELS):
         "playersExceedingMetadata": sum(gap < 0 for gap in gaps),
         "counts": dict(sorted(counts.items())),
     }
+    if source_references:
+        report["sourceReferenceAudit"] = audit_references(
+            minions, reference_frames, end_frames, target_teams, teams, metadata_cs, assignments,
+            details, unsupported_reference_frames)
     if details:
         report["players"] = [
             {"player": index + 1, "metadataMinionsKilled": expected,
@@ -128,10 +145,12 @@ def main():
     parser.add_argument("--details", action="store_true", help="Include local anonymous player slots and events")
     parser.add_argument("--discovery-target-labels", action="store_true",
                         help="Use only target-ID labels frozen from discovery sample 1")
+    parser.add_argument("--source-references", action="store_true",
+                        help="Also audit complete partial-codec references, including known minion sources")
     args = parser.parse_args()
     labels = DISCOVERY_TARGET_LABELS if args.discovery_target_labels else TARGET_ID_LABELS
     try:
-        reports = [research(path, args.details, labels) for path in args.replays]
+        reports = [research(path, args.details, labels, args.source_references) for path in args.replays]
     except (OSError, ReplayError) as error:
         parser.error(str(error))
     print(json.dumps(reports, indent=2))

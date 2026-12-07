@@ -1,4 +1,5 @@
 """Partial, identity-bound minion damage sources for the pinned 16.23 profile."""
+from dataclasses import dataclass
 from functools import lru_cache
 import re
 
@@ -112,3 +113,64 @@ def end_source_candidate(payload):
     if len(payload) < 11 or payload[-1] != 0xeb:
         return None
     return end_source_codes().get(payload[-2])
+
+
+@lru_cache(maxsize=1)
+def source_reference_labels():
+    return {**{raw: 0xd1 + slot for slot, raw in enumerate(source_codes())}, 0x25: 2}
+
+
+def partial_reference(payload, offset, labels):
+    """Decode only directly labelled bytes of a canonical low-ID reference."""
+    if offset < 0:
+        return None
+    plain = []
+    value = 0
+    for index in range(5):
+        if offset + index >= len(payload) or payload[offset + index] not in labels:
+            return None
+        byte = labels[payload[offset + index]]
+        plain.append(byte)
+        value |= (byte & 127) << (7 * index)
+        if not byte & 128:
+            if value >= 0x1000000 or canonical_varint(value) != bytes(plain):
+                return None
+            return 0x40000000 | value, offset + index + 1
+    return None
+
+
+@dataclass(frozen=True)
+class DamageReference:
+    actor: int
+    reference_bytes: int
+    trailing_bytes: int
+
+
+def damage_reference(payload, target, labels=TARGET_ID_LABELS):
+    """Read the identity-bound source and leave every trailing byte opaque."""
+    if not 0x40000000 <= target < 0x41000000:
+        return None
+    expected = canonical_varint(target & 0x3fffffff)
+    matches = []
+    for offset in (8, 9):
+        at = offset + len(expected)
+        if at >= len(payload) or payload[at] != 0x51:
+            continue
+        if any(labels.get(raw) != plain for raw, plain in zip(payload[offset:at], expected)):
+            continue
+        reference = partial_reference(payload, at + 1, source_reference_labels())
+        if reference is not None:
+            actor, end = reference
+            matches.append(DamageReference(actor, end - at - 1, len(payload) - end))
+    return matches[0] if len(matches) == 1 else None
+
+
+def end_reference_matches(payload, actor):
+    if not 0x40000000 <= actor < 0x41000000:
+        return False
+    labels = {**{raw: 0xd1 + slot for raw, slot in end_source_codes().items()}, 0xeb: 2}
+    expected = canonical_varint(actor & 0x3fffffff)
+    if len(payload) < len(expected):
+        return False
+    tail = payload[-len(expected):]
+    return all(labels.get(raw) == plain for raw, plain in zip(tail, expected))
