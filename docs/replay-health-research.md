@@ -444,3 +444,20 @@ count. It excludes keyframes and exports no owner addresses.
 The 58-test research suite covers the new context classification, catalog owner
 classes and keyframe exclusion. The ward and catalog aggregates above were
 reproduced from all four local inputs. They remain discovery observations.
+
+Among the 371 notifications with the repeated bytes-4:8 word, the final four
+bytes separate the three independently named ward classes across all four files:
+
+| Ward class | Trailing word | Notifications |
+|---|---|---:|
+| Trinket | `8b04df36` | 255 |
+| Support | `33e373b8` | 111 |
+| Control | `5ae5c636` | 5 |
+
+These are repeated protocol patterns, not player/entity identifiers or whole
+payload exports. The audit reports their counts as
+`fixedWordNotificationTailGroups`. They are not assigned an amount, flags, effect
+hash or other semantic field name. The distinction between trinket and support
+messages despite equal candidate initial HP of 3 cautions against treating the
+trailing word as an unqualified raw HP/damage float. It does not by itself prove
+a competing interpretation or apply to other packet variants.

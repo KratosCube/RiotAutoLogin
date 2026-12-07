@@ -215,6 +215,8 @@ class HealthResearchTests(unittest.TestCase):
             self.assertEqual(contexts.get('atObservedEnd', 0), 1 if extra == 12 else 0)
             self.assertEqual(contexts.get('fixedWordAtObservedEnd', 0), 1 if extra == 12 else 0)
             self.assertEqual(result['knownNamePacket530CountHistogram'], {'2': 1})
+            self.assertEqual(result['fixedWordNotificationTailGroups'],
+                             [{'type': 'Trinket', 'tailWord': '00000000', 'count': 2}])
 
     def test_catalog_counts_repeated_addresses_per_file_without_exporting_them(self):
         from packet_coverage import coverage
