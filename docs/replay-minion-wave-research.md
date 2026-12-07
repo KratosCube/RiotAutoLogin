@@ -154,3 +154,49 @@ These are comparisons against the same four replays and their sparse
 held-out keyframes. A projected front can diverge from the game if the
 minion stops, switches targets or receives a command between samples.
 The measurement does not validate team visibility, crash or freeze labels.
+
+### Review candidates near outer turrets
+
+```sh
+python tools/replay-research/turret_wave_research.py /path/to/*.rofl
+python tools/replay-research/turret_wave_research.py /path/to/match.rofl --review > /private/path/turret-review.json
+```
+
+The audit finds all six outer turrets from opening 1012 signatures, 944
+coordinates and team evidence from packet 66. A joined 172 and 557
+destruction signal on both clocks ends eligibility. If that pair is
+absent the search remains open until the recording ends, so a missed
+destruction can produce false candidates. The tool requires unambiguous
+sites for both sides on all three lanes.
+
+An episode requires at least three enemy lane minions within 750 world
+units of the turret in three consecutive one-second samples. Positions
+use the latest route available at each sample and a three-second age
+cutoff. The radius is a research threshold. The count can combine
+multiple spawn groups. The event becomes eligible only on the third
+sample. The first, last and peak sample times support retrospective review.
+
+| Sample | Outer turrets | Destruction candidates | Proximity episodes |
+| --- | ---: | ---: | ---: |
+| 1 | 6 | 6 | 33 |
+| 2 | 6 | 6 | 36 |
+| 3 | 6 | 5 | 40 |
+| 4 | 6 | 5 | 28 |
+| Total | 24 | 22 | 137 |
+
+At the sampled pre-destruction keyframe times with positioned,
+known-creation attacking minions on the lane, the point-in-radius
+threshold agreed in all 14 positive and 430 negative comparisons.
+Exact minion counts agreed in 17 of 21 comparisons where either method
+found a minion in the radius. Two comparisons with missing positions were
+skipped. A missing creation excludes that entity from the reference.
+
+This verifies instantaneous proximity against replay snapshots. The 137
+episodes still need visual labels for actual wave crashes. For annotation,
+open the original replay around the exported first and peak times, check
+whether the minions reached the standing turret and whether the wave was
+held or cleared outside it, and fill each local `visualLabel` with
+`crash`, `no_crash`, or `uncertain`. The output also includes timestamped
+snapshot comparisons below the three-minion threshold for review. Keep
+the review data outside Git. Turret aggro, freeze, bounce and player
+knowledge require separate evidence.
