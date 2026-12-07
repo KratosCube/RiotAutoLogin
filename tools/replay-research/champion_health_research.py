@@ -104,7 +104,7 @@ def paired_death_intervals(deaths, returns, duration):
     return result
 
 
-def audit(path: Path, static: dict, labels=OPENING_BYTE_LABELS, scan_gameplay=False) -> dict:
+def audit(path: Path, static: dict, labels=OPENING_BYTE_LABELS, scan_gameplay=False, word_search_scope='champion', audit_wards=False) -> dict:
     if not isinstance(static, dict) or static.get('version') != STATIC_VERSION or not isinstance(static.get('data'), dict):
         raise ReplayError("Expected the patch-specific champion data file")
     with path.open('rb') as source:
@@ -194,7 +194,10 @@ def audit(path: Path, static: dict, labels=OPENING_BYTE_LABELS, scan_gameplay=Fa
             counts['openingBaseHealthChecks'] += 1
             counts['openingBaseHealthMatches'] += (prefix.maximum_candidate == base_hp[player]
                                                    and prefix.current_candidate == base_hp[player])
-        for player, time, payload, prefix in snapshots:
+        previous_words = {}
+        death_nonzero_ages = []
+        death_context_checks = Counter()
+        for player, time, payload, prefix in sorted(snapshots, key=lambda row: (row[1], row[0])):
             counts['snapshots'] += 1
             if prefix is None:
                 counts['unsupportedPrefixes'] += 1
@@ -205,7 +208,18 @@ def audit(path: Path, static: dict, labels=OPENING_BYTE_LABELS, scan_gameplay=Fa
             counts['candidateOrderViolations'] += (prefix.maximum_candidate is not None and
                 prefix.current_candidate is not None and prefix.current_candidate > prefix.maximum_candidate)
             counts['reservedWordZero'] += payload[6:10] == b'\xf5' * 4
-            during_death = any(start < time < end for start, end in intervals[player])
+            context = next(((start, end) for start, end in intervals[player] if start < time < end), None)
+            during_death = context is not None
+            word = payload[10:14]
+            if context is not None and word != b'\xf5' * 4:
+                death_nonzero_ages.append(time - context[0])
+                death_context_checks['censoredAtReplayEnd' if context[1] == duration else 'endsAtFountainContext'] += 1
+                previous = previous_words.get(player)
+                if previous is not None and previous[0] < time:
+                    death_context_checks['sameAsPreviousSnapshot' if previous[1] == word else 'differentFromPreviousSnapshot'] += 1
+                else:
+                    death_context_checks['previousSnapshotUnavailable'] += 1
+            previous_words[player] = (time, word)
             zero = prefix.current_candidate == 0
             counts['zeroCurrentCandidates'] += zero
             counts['zeroInsideDeathContext'] += zero and during_death
@@ -239,6 +253,10 @@ def audit(path: Path, static: dict, labels=OPENING_BYTE_LABELS, scan_gameplay=Fa
             'build': BUILD,
             'status': 'research-only partial field interpretation',
             'counts': dict(counts),
+            'nonzeroDeathContextChecks': dict(death_context_checks),
+            'nonzeroDeathContextAgeSeconds': {
+                'minimum': min(death_nonzero_ages) if death_nonzero_ages else None,
+                'maximum': max(death_nonzero_ages) if death_nonzero_ages else None},
             'directByteLabels': len(labels),
             'keyframesWithChampionState': len(snapshot_slots),
             'completeTenChampionKeyframes': sum(
@@ -275,14 +293,18 @@ def audit(path: Path, static: dict, labels=OPENING_BYTE_LABELS, scan_gameplay=Fa
             words = {payload[offset:offset + 4] for _, _, payload, prefix in snapshots
                      if prefix is not None for offset in (2, 10)
                      if len(set(payload[offset:offset + 4])) >= 3}
-            report['gameplaySnapshotWordSearch'] = gameplay_word_search(path, words)
+            report['gameplaySnapshotWordSearch'] = gameplay_word_search(path, words, word_search_scope)
+        if audit_wards:
+            report['wardHealthPrefixCandidates'] = ward_health_audit(path, labels)
         return report
 
 
-def gameplay_word_search(path, words):
+def gameplay_word_search(path, words, scope='champion'):
     """Find byte coincidences, without assigning gameplay field semantics."""
+    if scope not in ('champion', 'all'):
+        raise ReplayError('Unsupported word-search scope')
     occurrences = Counter()
-    records = payload_bytes = total = 0
+    records = payload_bytes = total = champion_records = champion_bytes = 0
     with Replay(path, 18, extra_clock=True) as replay:
         for chunk in replay.chunks:
             body = replay.read_chunk(chunk)
@@ -290,22 +312,95 @@ def gameplay_word_search(path, words):
                 continue
             for block in iter_blocks(body, replay.limits.blocks - total, True):
                 total += 1
-                if chunk.kind != 1 or block.channel != 1 or not FIRST <= block.entity_id < FIRST + 10:
+                champion = block.channel == 1 and FIRST <= block.entity_id < FIRST + 10
+                if chunk.kind != 1 or scope == 'champion' and not champion:
                     continue
+                if champion:
+                    champion_records += 1
+                    champion_bytes += len(block.payload)
                 records += 1
                 payload = bytes(block.payload)
                 payload_bytes += len(payload)
                 for offset in range(len(payload) - 3):
                     if payload[offset:offset + 4] in words:
-                        key = (block.packet_id, len(payload), offset)
+                        key = (block.channel, block.packet_id, len(payload), offset,
+                               'champion' if FIRST <= block.entity_id < FIRST + 10 else 'other',
+                               block.channel == 1 and block.packet_id == 1012 and payload.startswith(b'\xbf\x74'))
                         if key not in occurrences and len(occurrences) >= replay.limits.profile_keys:
                             raise ReplayError('Gameplay word-search catalog limit exceeded')
                         occurrences[key] += 1
-    return {'queryWords': len(words), 'championGameplayRecords': records,
-            'championGameplayBytes': payload_bytes,
-            'occurrences': [dict(packet=k[0], length=k[1], offset=k[2], count=v)
-                            for k, v in sorted(occurrences.items())],
+    results = []
+    for key, count in sorted(occurrences.items()):
+        entry = dict(packet=key[1], length=key[2], offset=key[3], count=count)
+        if scope == 'all':
+            entry.update(channel=key[0], entityClass=key[4], healthPrefixCandidate=key[5])
+        results.append(entry)
+    return {'queryWords': len(words), 'scope': scope,
+            'championGameplayRecords': champion_records, 'championGameplayBytes': champion_bytes,
+            'selectedGameplayRecords': records, 'selectedGameplayBytes': payload_bytes,
+            'occurrences': results,
             'interpretation': 'Exact byte occurrences only; absence does not exclude other encodings or changed values.'}
+
+
+
+def ward_health_audit(path, labels):
+    """Correlate candidate fields with separately joined ward-placement signals.
+
+    Called by audit after profile/roster validation. Types use the documented
+    name discriminator; alternate Farsight forms still require inventory evidence.
+    """
+    placements, creations, states = {}, {}, {}
+    total = 0
+    def unique(store, key, value, limit):
+        if key not in store and len(store) >= limit:
+            raise ReplayError('Ward health correlation limit exceeded')
+        store[key] = value if key not in store or store[key] == value else None
+
+    with Replay(path, 18, extra_clock=True) as replay:
+        roster = json.loads(replay.metadata['statsJson'])
+        for chunk in replay.chunks:
+            body = replay.read_chunk(chunk)
+            if chunk.kind not in (1, 2):
+                continue
+            last_owner = None
+            for block in iter_blocks(body, replay.limits.blocks - total, True):
+                total += 1
+                if chunk.kind != 1 or block.channel != 1:
+                    continue
+                clock = (chunk.sequence, block.timestamp, block.extra_clock)
+                key = (clock, block.entity_id)
+                payload = bytes(block.payload)
+                if block.packet_id == 1143 and FIRST <= block.entity_id < FIRST + 10 and 2 <= len(payload) <= 4:
+                    last_owner = (clock, block.entity_id - FIRST, total)
+                elif block.packet_id == 338 and len(payload) == 3 and payload[2] == 238 and last_owner is not None:
+                    if last_owner[0] == clock and total - last_owner[2] <= 32:
+                        unique(placements, key, last_owner[1], replay.limits.profile_keys)
+                        last_owner = None
+                elif block.packet_id == 187 and len(payload) > 21 and not payload[0] & 4:
+                    code = payload[21]
+                    kind = ('Control' if code in (0x40, 0x83) else
+                            'Trinket' if code in (0xda, 0x42, 0x85) else
+                            'Support' if code in (0xf2, 0x7d, 0x3a) else 'Unknown')
+                    if payload[21:].startswith(bytes.fromhex('6cd7ee2cca0ac60cb71fca8e')):
+                        kind = 'Farsight literal'
+                    unique(creations, key, kind, replay.limits.profile_keys)
+                elif block.packet_id == 1012:
+                    unique(states, key, decode_prefix(payload, labels), replay.limits.profile_keys)
+    results = Counter()
+    missing = 0
+    for key, owner in placements.items():
+        kind, state = creations.get(key), states.get(key)
+        if owner is None or kind is None or state is None:
+            missing += 1
+            continue
+        results[kind, state.maximum_candidate, state.current_candidate] += 1
+    owner_counts = Counter(owner for owner in placements.values() if owner is not None)
+    return {'placementCandidates': len(placements), 'unresolvedJoins': missing,
+            'ownerCountersMatchMetadata': all(owner_counts[i] == int(p.get('WARD_PLACED', -1))
+                                              for i, p in enumerate(roster)),
+            'values': [dict(type=kind, maximumCandidate=maximum, currentCandidate=current, count=count)
+                       for (kind, maximum, current), count in sorted(results.items(), key=lambda item: str(item[0]))],
+            'interpretation': 'Prefix-field candidates at placement, not damage or a continuous ward-health stream.'}
 
 
 def main():
@@ -317,11 +412,15 @@ def main():
                         help='Use 28 direct labels from the expanded discovery corpus')
     parser.add_argument('--scan-snapshot-words', action='store_true',
                         help='Search gameplay champion payloads for exact snapshot words')
+    parser.add_argument('--word-search-scope', choices=('champion', 'all'), default='champion',
+                        help='Include all gameplay channels/entities when explicitly requested')
+    parser.add_argument('--audit-ward-health', action='store_true',
+                        help='Correlate candidate state fields with ward placement signals')
     args = parser.parse_args()
     try:
         static = json.loads(args.champions.read_text())
         report = {'schemaVersion': 1, 'samples': [audit(path, static, CORPUS_BYTE_LABELS if args.extended_opening_labels else OPENING_BYTE_LABELS,
-                                                      args.scan_snapshot_words) for path in args.replays]}
+                                                      args.scan_snapshot_words, args.word_search_scope, args.audit_ward_health) for path in args.replays]}
         print(json.dumps(report, indent=2))
     except (OSError, ValueError, TypeError, ReplayError) as error:
         parser.error(str(error))

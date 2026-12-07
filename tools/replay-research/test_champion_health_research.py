@@ -7,7 +7,7 @@ import unittest
 
 from champion_health_research import (
     BUILD, FINGERPRINT, FIRST, OPENING_BYTE_LABELS, CORPUS_BYTE_LABELS, STATIC_VERSION,
-    ambiguity_witnesses, audit, decode_prefix, paired_death_intervals, partial_float, gameplay_word_search,
+    ambiguity_witnesses, audit, decode_prefix, paired_death_intervals, partial_float, gameplay_word_search, ward_health_audit,
 )
 from rofl_transport import ReplayError
 
@@ -151,6 +151,51 @@ class HealthResearchTests(unittest.TestCase):
         self.assertEqual(report['directByteLabels'], 28)
         self.assertEqual(report['openingByteLabels']['f5'], '00')
         self.assertEqual(report['gameplaySnapshotWordSearch']['occurrences'], [])
+
+    def test_global_scan_retains_channels_and_entity_classes(self):
+        word = encoded(640)
+        self.path.write_bytes(fixture([(1, block(1012, prefix(), 1, player=10) +
+            block(309, word, 1, channel=2, player=11))]))
+        self.assertEqual(gameplay_word_search(self.path, {word})['occurrences'], [])
+        result = gameplay_word_search(self.path, {word}, 'all')
+        self.assertEqual(result['selectedGameplayRecords'], 2)
+        self.assertEqual(result['championGameplayRecords'], 0)
+        state = [r for r in result['occurrences'] if r['packet'] == 1012]
+        self.assertEqual({r['offset'] for r in state}, {2, 10})
+        self.assertTrue(all(r['healthPrefixCandidate'] and r['entityClass'] == 'other' for r in state))
+        other = next(r for r in result['occurrences'] if r['packet'] == 309)
+        self.assertEqual(other['channel'], 2)
+        self.assertFalse(other['healthPrefixCandidate'])
+        with self.assertRaises(ReplayError):
+            gameplay_word_search(self.path, {word}, 'invalid')
+
+    def test_nonzero_death_context_preserves_previous_snapshot_comparison(self):
+        death = block(67, bytes(5), .5) + block(1183, bytes(2), .5)
+        fountain = (block(1098, b'\x50' + bytes.fromhex('e13b6424e1aa2424'), 3.5) +
+                    block(415, b'x', 3.5) + block(631, b'x', 3.5))
+        result = self.run_audit([(2, block(1012, prefix(), 0)), (1, death),
+            (2, block(1012, prefix(), 1)), (2, block(1012, prefix(current=500), 2)),
+            (2, block(1012, prefix(current=0), 3)), (1, fountain)])
+        self.assertEqual(result['nonzeroDeathContextChecks'], {
+            'endsAtFountainContext': 2, 'sameAsPreviousSnapshot': 1, 'differentFromPreviousSnapshot': 1})
+        self.assertEqual(result['nonzeroDeathContextAgeSeconds'], {'minimum': .5, 'maximum': 1.5})
+
+    def test_ward_health_join_requires_placement_owner_and_both_clocks(self):
+        inverse = {plain: raw for raw, plain in CORPUS_BYTE_LABELS.items()}
+        word = bytes(inverse[b] for b in struct.pack('<f', 3))
+        state = b'\xbf\x74' + word + b'\xf5' * 4 + word
+        creation = bytes(21) + b'\x42'
+        for extra in (12, 13):
+            self.path.write_bytes(fixture([(1, block(1143, bytes(2), 1) +
+                block(338, b'\x00\x00\xee', 1, player=10) +
+                block(187, creation, 1, player=10) +
+                block(1012, state, 1, player=10, extra=extra))]))
+            result = ward_health_audit(self.path, CORPUS_BYTE_LABELS)
+            self.assertEqual(result['placementCandidates'], 1)
+            self.assertEqual(result['unresolvedJoins'], 0 if extra == 12 else 1)
+            if extra == 12:
+                self.assertEqual(result['values'], [{'type': 'Trinket', 'maximumCandidate': 3,
+                                                    'currentCandidate': 3, 'count': 1}])
 
     def test_profile_and_static_data_mismatch_fail_closed(self):
         for options in ({'build': '16.23.999.999'}, {'fingerprint': bytes(8)}):
