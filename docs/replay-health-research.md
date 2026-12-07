@@ -461,3 +461,36 @@ hash or other semantic field name. The distinction between trinket and support
 messages despite equal candidate initial HP of 3 cautions against treating the
 trailing word as an unqualified raw HP/damage float. It does not by itself prove
 a competing interpretation or apply to other packet variants.
+
+### Falsifying a fixed-position opening-float hypothesis
+
+`opening_float_layout_research.py` tests a necessary condition for reading a
+candidate opening HP field at fixed byte positions under byte substitution. It
+uses known static base HP as a hypothesis label for timestamp-zero gameplay
+messages, groups by packet and payload length, and requires a unique observation
+per player/file/group. Existing full-profile/static-data validation runs first.
+Each Float32 byte is tested against every raw byte position using both forward
+and inverse constraints. Positions can be noncontiguous, so this test also covers
+fixed byte reordering. Surviving per-byte choices do not establish a joint table,
+a layout or HP semantics. Empty choices reject the stated fixed-position model.
+
+For packet 817 in these four inputs, 24 opening records have length 62 and 16
+have length 42. Neither group has any raw position consistent with Float32 byte 1
+or 2 of static base HP. The 42-byte group also has no choice for byte 3. Thus no
+fixed-position substitution field for the assumed value passes these constraints
+in either length group. This does not exclude conditional positions, another
+representation, a gameplay HP value different from static base HP, or HP in
+other records. The result is a structural rejection under explicit assumptions.
+
+```sh
+python tools/replay-research/opening_float_layout_research.py \
+  --champions /path/to/champion-16.23.1.json --packets 817 -- \
+  /path/to/sample-1.rofl /path/to/sample-2.rofl \
+  /path/to/sample-3.rofl /path/to/sample-4.rofl
+```
+
+The report pools observations across files and exposes candidate offsets and
+counts, with no raw payloads, entity addresses, champion/player identities or
+filenames. Three synthetic tests cover ambiguity of position choices, contradictory
+byte mappings and normal-entry-point selection. The suite now has 61 tests.
+This probe supplies no new HP byte labels or a complete HP/damage decoder.
