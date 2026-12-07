@@ -52,8 +52,8 @@ minion was created. Its later position comes from a separate observation.
   remaining pairs need time alignment or variant investigation.
 - All 6,186 known-creation presence observations fall within the candidate
   lifetime where a bound exists. Three expected presences are missing from
-  sampled keyframes. A further 18 presence records have no matching gameplay
-  creation. The export does not infer a spawn time for those.
+  sampled keyframes. A further 18 presence records have no matching packet-189 gameplay
+  creation. The lifecycle follow-up below identifies their packet-187 origin. The export does not infer a spawn time for those.
 - 222 creations lack a unique removal candidate, often near the end of the
   file. A missing end gives no upper bound.
 - Typical groups contain 36 or 42 observations. Groups with different or
@@ -284,3 +284,97 @@ reconstructed spawn wave. Existing position, timing and removal fields
 are preserved. Unknown type remains an explicit count in the composition.
 The extractor stays restricted to the exact build and fingerprint.
 The native WPF model and cache still need a separately validated port.
+
+## Activity end, object cleanup and recording boundaries
+
+### Packet 117 object references
+
+`minion_lifecycle_research.py` checks the field in channel 1 packet 117.
+In the observed three- and four-byte forms, byte 0 is an opaque header
+from `f8 fa fb fc fd fe`. The remaining two or three bytes are a
+substituted canonical low-ID VarUInt32. Require a fully labelled,
+complete ID equal to the transport envelope. This field has its own
+table, separate from packet 189 and the position codec.
+
+Direct labels from known envelope IDs in discovery sample 1 give 175
+non-conflicting mappings. That frozen table corroborates 3,584 of its
+ends and 5,843 of the other files' 6,944 ends. The other 1,101 have unknown
+reference bytes at this stage. The expanded 231-label table matches all
+10,546 gameplay and 6,895 keyframe packet-117 references on the tracked
+entities, including the 18 other-origin objects. Twenty-five symbols
+remain unassigned. Use `--discovery-cleanup-labels` to reproduce the
+earlier partial-table check.
+
+The context changes the meaning of the observation. In gameplay,
+packet 117 follows the same entity's packet 1197 by approximately four
+seconds. In keyframes, packet 117 also occurs for live objects and acts
+as part of object serialization. A keyframe 117 alone cannot close a
+minion lifecycle.
+
+### Corroboration measurements
+
+An activity end is corroborated when a unique gameplay 1197 is followed
+by a unique, ID-matched gameplay 117. The observed playback delay is
+4.000–4.036 seconds. The acceptance guard is 3.999–4.050 seconds on both
+recorded clocks. It requires both packets. No absent cleanup is
+generated from a four-second timer, and no death is inferred backwards
+from a cleanup alone.
+
+| Sample | Corroborated activity ends | Open lifecycles | Open, present at final keyframe | Open, created after final keyframe | Post-end object snapshots |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3,584 | 60 | 60 | 0 | 239 |
+| 2 | 2,615 | 79 | 26 | 53 | 162 |
+| 3 | 2,142 | 37 | 37 | 0 | 139 |
+| 4 | 2,187 | 46 | 28 | 18 | 151 |
+| Total | 10,528 | 222 | 151 | 71 | 691 |
+
+All 10,528 earlier end candidates have the delayed corroborating
+reference. In 691 keyframe observations after the activity end and
+before gameplay cleanup, the object still has a packet-117 reference
+but no live packet-189 presence. This supports a post-death object phase.
+It does not establish a killer, last-hit credit or the cause of the
+end, which remains unknown.
+
+The 222 open lifecycles all have recording-boundary explanations in
+this corpus. None is missing from the final keyframe when it was
+already created by then. Presence at a snapshot is a recorded
+observation, not a guarantee of survival to the end of the file.
+
+### Clock ordering at keyframe boundaries
+
+The three previously missing live presences all share the exact
+extra-clock Float32 value with a preceding gameplay end. Their
+reconstructed playback timestamps differ by approximately
+0.095–0.249 milliseconds. The gameplay end is in an earlier recorded
+chunk than the keyframe. For matching extra-clock values across chunks,
+the verifier now uses source chunk order. It retains both original
+timestamps and applies no guessed shift or broad time tolerance.
+
+With this ordering, the six team/lane counts agree in all 774 reference
+comparisons for matched packet-189 origins. There are zero unexplained
+missing live presences and zero live observations outside the ordered
+candidate lifetimes in this corpus. Time-only queries continue to use
+the original playback timestamps. Sub-millisecond boundary queries
+without a recorded frame remain subject to that clock precision.
+
+The 18 earlier unmatched snapshot presences all have gameplay creation
+through packet 187. They are reported separately as
+`snapshotsWithOtherObjectCreation` and excluded from the packet-189
+spawn-wave stream. Their exact class, role and relationship to ordinary
+lane minions still need investigation.
+
+### Reproduce the lifecycle audit
+
+```sh
+python tools/replay-research/minion_wave_research.py /path/to/*.rofl
+python tools/replay-research/minion_wave_research.py /path/to/*.rofl --discovery-cleanup-labels
+python tools/replay-research/lane_state_research.py /path/to/*.rofl --at 180 --project-routes
+python tools/replay-research/minion_wave_research.py /path/to/match.rofl --details > /private/path/minion-lifecycles.json
+```
+
+The detailed export adds a `lifecycle` object with the original activity
+end candidate, corroborating cleanup, observed cleanup references, last
+live snapshot, status and unknown end cause. The existing
+`removalCandidate` field is preserved. Conflicting ends have an
+`ambiguousEnd` status. The native app and cache still require a
+separate port and validation.

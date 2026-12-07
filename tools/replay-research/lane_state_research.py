@@ -9,7 +9,8 @@ import json
 import math
 from pathlib import Path
 
-from minion_wave_research import audit
+from minion_wave_research import Clock, audit
+from minion_lifecycle_research import clock_before
 from rofl_transport import ReplayError
 
 
@@ -34,6 +35,8 @@ class Trace:
     points: list
     keyframes: list
     routes: dict = field(default_factory=dict)
+    start_clock: Clock | None = None
+    end_clock: Clock | None = None
 
 
 def project(point, lane):
@@ -65,7 +68,22 @@ def traces(report):
                     [row["time"] for row in observations], [row["position"] for row in observations],
                     record["keyframes"],
                     {i: (row["speed"], row["waypoints"]) for i, row in enumerate(observations)
-                     if "speed" in row and len(row["waypoints"]) > 1 and row["speed"] > 0})
+                     if "speed" in row and len(row["waypoints"]) > 1 and row["speed"] > 0},
+                    frame_clock(record["creation"]), frame_clock(end) if end else None)
+
+
+def frame_clock(row):
+    if "chunk" not in row or "extraClock" not in row:
+        return None
+    return Clock(row["chunk"], row["time"], row["extraClock"])
+
+
+def active_at(trace, time, clock=None):
+    started = (not clock_before(clock, trace.start_clock)
+               if clock is not None and trace.start_clock is not None else trace.start <= time)
+    ended = (clock_before(trace.end_clock, clock) or trace.end_clock == clock
+             if clock is not None and trace.end_clock is not None else trace.end <= time)
+    return started and not ended
 
 
 def position_on_route(route, remaining):
@@ -108,11 +126,11 @@ def front(positions, lane, team):
     return {"position": point, "advance": round(advance, 1)}, len(projections)
 
 
-def states_at(traces, time, max_age, project_routes=False):
+def states_at(traces, time, max_age, project_routes=False, clock=None):
     counts = defaultdict(Counter)
     fresh = defaultdict(list)
     for trace in traces:
-        if not trace.start <= time < trace.end:
+        if not active_at(trace, time, clock):
             continue
         if trace.classified_at > time:
             counts["unclassified"]["candidateCount"] += 1
@@ -157,13 +175,13 @@ def validate(traces, ages, project_routes=False):
     references = defaultdict(lambda: defaultdict(list))
     for trace in traces:
         for key in trace.keyframes:
-            references[key["time"]][(trace.team, trace.lane)].append((trace, key["position"]))
+            references[(key["time"], frame_clock(key))][(trace.team, trace.lane)].append((trace, key["position"]))
     result = {}
     for age in ages:
         totals = Counter()
         point_errors, front_errors, count_errors = [], [], []
-        for time, groups in sorted(references.items()):
-            estimate = states_at(traces, time, age, project_routes)["groups"]
+        for (time, clock), groups in sorted(references.items(), key=lambda row: row[0][0]):
+            estimate = states_at(traces, time, age, project_routes, clock)["groups"]
             for team in TEAMS:
                 for lane in LANES:
                     known = groups[(team, lane)]
@@ -174,7 +192,7 @@ def validate(traces, ages, project_routes=False):
                         if point is None:
                             continue
                         totals["keyframePositions"] += 1
-                        previous = estimate_at(trace, time, age, project_routes) if trace.start <= time < trace.end else None
+                        previous = estimate_at(trace, time, age, project_routes) if active_at(trace, time, clock) else None
                         if previous is not None:
                             point_errors.append(math.dist(previous[1], point))
                             totals["positionsProjected"] += int(previous[2])

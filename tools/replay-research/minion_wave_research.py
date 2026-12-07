@@ -13,6 +13,10 @@ import struct
 
 from packet_coverage import BUILD, FINGERPRINT
 from minion_identity_research import DISCOVERY_ID_LABELS, ID_BYTE_LABELS, MinionIdentity, identify
+from minion_lifecycle_research import (
+    CLEANUP_ID_LABELS, DISCOVERY_CLEANUP_LABELS, clock_before,
+    corroborating_cleanup, matches_cleanup_reference,
+)
 from rofl_transport import Replay, ReplayError, iter_blocks
 
 
@@ -58,6 +62,8 @@ class Minion:
     movement: list[tuple[Clock, float, list[tuple[float, float]]]] = field(default_factory=list)
     identity: MinionIdentity | None = None
     identity_conflict: bool = False
+    cleanups: list[Clock] = field(default_factory=list)
+    object_snapshots: list[Clock] = field(default_factory=list)
 
 
 def minion_record(payload, snapshot: bool) -> bool:
@@ -153,10 +159,14 @@ def spawn_lane(point):
     return matches[0] if len(matches) == 1 else None
 
 
-def scan(replay, codec, include_movement, identity_labels=ID_BYTE_LABELS):
+def scan(replay, codec, include_movement, identity_labels=ID_BYTE_LABELS,
+         cleanup_labels=CLEANUP_ID_LABELS):
     minions = {}
     snapshots = defaultdict(set)
     key_positions = defaultdict(dict)
+    object_presence = defaultdict(set)
+    snapshot_entities = set()
+    other_creations = set()
     counts = Counter()
     ambiguous = set()
     blocks = 0
@@ -179,11 +189,29 @@ def scan(replay, codec, include_movement, identity_labels=ID_BYTE_LABELS):
                         minion.movement.append(
                             (Clock(chunk.sequence, block.timestamp, block.extra_clock), speed, route))
                 continue
-            if (block.channel != 1 or block.packet_id not in (189, 1012, 1197)
+            if (block.channel != 1 or block.packet_id not in (117, 187, 189, 1012, 1197)
                     or not 0x40000000 <= entity < 0x41000000):
                 continue
             at = Clock(chunk.sequence, block.timestamp, block.extra_clock)
             payload = block.payload
+            if block.packet_id == 187:
+                if gameplay and payload and payload[0] & 4 == 0:
+                    other_creations.add(entity)
+                continue
+            minion = minions.get(entity)
+            if block.packet_id == 117:
+                if minion is None and entity not in snapshot_entities:
+                    continue
+                if not matches_cleanup_reference(payload, entity, cleanup_labels):
+                    counts["cleanupIdentityUnknown"] += 1
+                    continue
+                counts["gameplayCleanupIdentityMatched" if gameplay else
+                       "snapshotObjectIdentityMatched"] += 1
+                if gameplay and minion is not None and not clock_before(at, minion.start):
+                    minion.cleanups.append(at)
+                elif not gameplay:
+                    object_presence[at].add(entity)
+                continue
             if block.packet_id == 189:
                 if not minion_record(payload, snapshot=not gameplay):
                     counts["unrecognized189Records"] += 1
@@ -200,6 +228,7 @@ def scan(replay, codec, include_movement, identity_labels=ID_BYTE_LABELS):
                     minions[entity] = Minion(at, early, identity=identity)
                 else:
                     snapshots[at].add(entity)
+                    snapshot_entities.add(entity)
                     identity = identify(payload, entity, snapshot=True, labels=identity_labels)
                     counts["snapshotIdentityMatched" if identity else "snapshotIdentityUnknown"] += 1
                     minion = minions.get(entity)
@@ -230,8 +259,13 @@ def scan(replay, codec, include_movement, identity_labels=ID_BYTE_LABELS):
             minion = minions.get(entity)
             if minion is None:
                 counts["snapshotsWithoutKnownCreation"] += 1
+                counts["snapshotsWithOtherObjectCreation"] += int(entity in other_creations)
                 continue
             minion.snapshots.append((at, key_positions.get(at, {}).get(entity)))
+    for at, entities in object_presence.items():
+        for entity in entities:
+            if entity in minions:
+                minions[entity].object_snapshots.append(at)
     return minions, snapshots, counts
 
 
@@ -265,17 +299,21 @@ def cross_check_movement(minion, counts):
                 counts["nearCoincidentPositionPairsWithin50Units"] += 1
 
 
-def audit(path: Path, include_movement=False, details=False, identity_labels=ID_BYTE_LABELS):
+def audit(path: Path, include_movement=False, details=False, identity_labels=ID_BYTE_LABELS,
+          cleanup_labels=CLEANUP_ID_LABELS):
     with path.open("rb") as source:
         header = source.read(14)
     with Replay(path, 18, extra_clock=True) as replay:
         if replay.build != BUILD or header[6:14] != FINGERPRINT:
             raise ReplayError("Minion research requires the exact pinned build and fingerprint")
-        minions, snapshots, counts = scan(replay, position_codec(), include_movement, identity_labels)
+        minions, snapshots, counts = scan(replay, position_codec(), include_movement,
+                                         identity_labels, cleanup_labels)
     lanes = Counter()
     kinds = Counter()
     records = []
     creations = []
+    cleanup_delays = []
+    last_keyframe = max(snapshots, key=lambda at: at.time, default=None)
     for alias, (entity, minion) in enumerate(minions.items(), 1):
         lane = spawn_lane(minion.initial[1] if minion.initial else None)
         kind = minion.identity.kind_candidate if minion.identity and not minion.identity_conflict else None
@@ -288,22 +326,55 @@ def audit(path: Path, include_movement=False, details=False, identity_labels=ID_
         if minion.initial is not None:
             counts["creationPositions"] += 1
         end = minion.ends[0] if len(minion.ends) == 1 else None
+        cleanup = corroborating_cleanup(minion.ends, minion.cleanups)
+        if cleanup is not None:
+            counts["corroboratedActivityEnds"] += 1
+            cleanup_delays.append(cleanup.time - end.time)
+        elif end is not None:
+            counts["activityEndsWithoutCorroboratingCleanup"] += 1
+        if not minion.ends:
+            counts["openLifecycle"] += 1
+            if last_keyframe is not None:
+                if clock_before(last_keyframe, minion.start):
+                    counts["openBornAfterLastKeyframe"] += 1
+                elif entity in snapshots[last_keyframe]:
+                    counts["openPresentAtLastKeyframe"] += 1
+                else:
+                    counts["openMissingAtLastKeyframe"] += 1
         counts["uniqueRemovalCandidates" if end else "missingOrAmbiguousRemoval"] += 1
         for at, observed in snapshots.items():
             present = entity in observed
             if present:
                 counts["keyframePresenceObservations"] += 1
-            if at.time < minion.start.time or (end is not None and at.time > end.time):
+            if clock_before(at, minion.start) or (end is not None and clock_before(end, at)):
                 if present:
                     counts["keyframePresenceOutsideCandidateLifetime"] += 1
-            elif end is not None and minion.start.time < at.time < end.time and not present:
+                elif end is not None and minion.start.time < at.time < end.time:
+                    counts["sameTickEndBeforeKeyframe"] += 1
+            elif (end is not None and clock_before(minion.start, at) and
+                  clock_before(at, end) and not present):
                 counts["candidateLifetimeMissingKeyframePresence"] += 1
+        live_snapshots = {at for at, _ in minion.snapshots}
+        for at in minion.object_snapshots:
+            if end is not None and cleanup is not None and clock_before(end, at) and clock_before(at, cleanup):
+                counts["postEndObjectSnapshots"] += 1
+                counts["postEndObjectSnapshotsWithoutLivePresence"] += int(at not in live_snapshots)
+            if cleanup is not None and clock_before(cleanup, at):
+                counts["objectSnapshotsAfterCleanup"] += 1
         counts["keyframePositions"] += sum(point is not None for _, point in minion.snapshots)
         if minion.movement:
             counts["minionsWithGameplayPositions"] += 1
             counts["gameplayPositions"] += len(minion.movement)
             cross_check_movement(minion, counts)
         if details:
+            if cleanup is not None:
+                lifecycle_status = "corroboratedEnd"
+            elif end is not None:
+                lifecycle_status = "endCandidate"
+            elif minion.ends:
+                lifecycle_status = "ambiguousEnd"
+            else:
+                lifecycle_status = "open"
             records.append({
                 "minion": alias,
                 "team": lane[0] if lane else None,
@@ -312,6 +383,15 @@ def audit(path: Path, include_movement=False, details=False, identity_labels=ID_
                 "kindEvidence": "candidate" if kind else "unknown",
                 "creation": clock_json(minion.start),
                 "removalCandidate": clock_json(end) if end else None,
+                "lifecycle": {
+                    "status": lifecycle_status,
+                    "activityEnd": clock_json(end) if end else None,
+                    "cleanup": clock_json(cleanup) if cleanup else None,
+                    "cleanupObservations": [clock_json(at) for at in minion.cleanups],
+                    "endCause": "unknown",
+                    "lastLiveSnapshot": clock_json(max(live_snapshots, key=lambda at: at.time))
+                                        if live_snapshots else None,
+                },
                 "initialPosition": observation_json(*minion.initial) if minion.initial else None,
                 "keyframes": [observation_json(at, point) for at, point in minion.snapshots],
                 "movement": [{**observation_json(at, route[0]), "speed": speed, "waypoints": route}
@@ -324,6 +404,8 @@ def audit(path: Path, include_movement=False, details=False, identity_labels=ID_
         "clientBuild": BUILD,
         "status": "research",
         "identityByteLabels": len(identity_labels),
+        "cleanupByteLabels": len(cleanup_labels),
+        "cleanupDelaySecondsRange": [min(cleanup_delays), max(cleanup_delays)] if cleanup_delays else None,
         "auditedGameplayMovement": include_movement,
         "creationRecords": len(minions),
         "classifiedBySpawnPosition": {f"{team}-{lane}": count for (team, lane), count in sorted(lanes.items())},
@@ -365,10 +447,13 @@ def main():
     parser.add_argument("--details", action="store_true", help="Include local per-minion observations")
     parser.add_argument("--discovery-id-labels", action="store_true",
                         help="Use only ID labels frozen from the first research replay")
+    parser.add_argument("--discovery-cleanup-labels", action="store_true",
+                        help="Use only packet-117 reference labels from the first research replay")
     args = parser.parse_args()
     try:
         labels = DISCOVERY_ID_LABELS if args.discovery_id_labels else ID_BYTE_LABELS
-        reports = [audit(path, args.movement, args.details, labels) for path in args.replays]
+        cleanup_labels = DISCOVERY_CLEANUP_LABELS if args.discovery_cleanup_labels else CLEANUP_ID_LABELS
+        reports = [audit(path, args.movement, args.details, labels, cleanup_labels) for path in args.replays]
     except (OSError, ReplayError) as error:
         parser.error(str(error))
     print(json.dumps(reports, indent=2))
