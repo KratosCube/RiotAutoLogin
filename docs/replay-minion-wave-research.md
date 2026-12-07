@@ -74,3 +74,50 @@ front position and both observed counts with manually annotated wave states.
 For coaching, test crash and freeze logic against those annotations and
 validate what could be known from the player's side. A future recorded path
 or a later observation cannot fill a gap in what the player knew at the time.
+
+## Lane state at a playback time
+
+```sh
+python tools/replay-research/lane_state_research.py /path/to/*.rofl --at 180 --at 300 --max-age 3
+```
+
+The optional samples report each team's candidate count by lane of origin,
+number with a recent position, number inside an approximate lane corridor,
+and the furthest observed minion in the direction of the enemy base. Each
+front carries the timestamp and age of its position. This is the furthest
+candidate across all active spawn groups in that lane, which can include
+several successive waves. The corridor is an approximate polyline with an
+850-unit threshold. Its progress coordinate is not a navigation distance.
+
+A count uses creation plus the absence of a removal candidate by the query
+time and can overcount if a removal never arrives. A front with stale or
+off-corridor minions can miss the actual leading minion. The position lookup
+only uses observations at or before the query and withholds the lane until
+its initial position is observed. Keyframes are kept out of this estimator
+so those positions can act as comparison data.
+
+The four source replays supply 129 keyframe times and 774 team/lane count
+comparisons. Counts match 771/774 groups with known-creation keyframe
+presence. This omits the 18 keyframe presence records with no matched
+creation, so it does not establish exact counts for all minions. The
+positive observation gap has a per-replay median of 0.735–0.768 s and the
+95th percentile is 2.972–3.307 s.
+
+| Maximum position age | Compared positions (of 6,176) | Compared fronts (of 760) | Range of per-replay p95 front error |
+| --- | ---: | ---: | ---: |
+| 1 second | 4,030 | 756 | 455–965 units |
+| 3 seconds | 5,987 | 760 | 526–813 units |
+| 5 seconds | 6,166 | 760 | 526–813 units |
+| 10 seconds | 6,173 | 760 | 526–813 units |
+
+Front error is the absolute progress difference along the same approximate
+lane curve. At three seconds every reference front has a candidate, but
+large errors remain. Raising the cutoff from three to ten seconds adds
+individual positions without improving the measured front errors. Three
+seconds is the default for exploratory output, and elapsed observation age
+and coverage remain visible so callers can abstain.
+
+This is a packet-level comparison against sparse replay snapshots. Visual
+annotation is still needed for crashes and freezes. Observed replay state
+is spectator evidence and requires a separate team-visibility check before
+any claim about what the player knew.
