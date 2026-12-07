@@ -3,6 +3,12 @@
 Tracking: [ROFL decoding and macro-coach roadmap #50](https://github.com/KratosCube/RiotAutoLogin/issues/50).
 This is the first P1 research slice, **not a runtime HP feature**.
 
+The [minion-prefix follow-up](replay-minion-health-research.md) reuses the
+28 direct opening labels on standard minions. It records independently
+nullable candidate fields, with separate documentation of byte equality
+and an optional shared-codec hypothesis. It supplies no new byte labels
+or continuous gameplay HP decoder.
+
 ## Scope and result
 
 The two existing local replay samples use build `16.23.841.8428` and fingerprint

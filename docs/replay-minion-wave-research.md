@@ -11,6 +11,11 @@ distinguishes live keyframe presence from 691 objects retained after
 activity end while awaiting cleanup. It does not add HP or damage-source
 labels.
 
+The [partial minion-health extractor](replay-minion-health-research.md)
+reads covered HP-prefix candidates at recorded initial/keyframe times,
+keeping missing fields unknown. It adds no HP byte labels, continuous
+health stream or native health bars.
+
 ```sh
 python tools/replay-research/minion_wave_research.py /path/to/*.rofl --movement
 python tools/replay-research/minion_wave_research.py /path/to/match.rofl --movement --details > /private/path/minions.json
