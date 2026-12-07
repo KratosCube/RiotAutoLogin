@@ -5,6 +5,12 @@ This offline extractor supports build `16.23.841.8428` with fingerprint
 the expanded HP research. These are exploratory corpus results. The native
 map and its cache do not yet consume this stream.
 
+The [packet-933 identity follow-up](replay-unit-reference-research.md)
+independently checks the identifiers of all standard creations and
+distinguishes live keyframe presence from 691 objects retained after
+activity end while awaiting cleanup. It does not add HP or damage-source
+labels.
+
 ```sh
 python tools/replay-research/minion_wave_research.py /path/to/*.rofl --movement
 python tools/replay-research/minion_wave_research.py /path/to/match.rofl --movement --details > /private/path/minions.json

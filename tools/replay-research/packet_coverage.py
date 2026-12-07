@@ -13,7 +13,7 @@ FINGERPRINT = bytes.fromhex("8bbfcd5af2bc92db")
 # handoff. This list says nothing about other fields or payload variants.
 CHANNEL_ONE = {
     45, 47, 66, 67, 111, 172, 187, 189, 226, 270, 338, 356, 410, 415, 530, 557,
-    607, 631, 696, 700, 714, 729, 758, 797, 840, 875, 882, 944, 947, 978,
+    607, 631, 696, 700, 714, 729, 758, 797, 840, 875, 882, 933, 944, 947, 978,
     1011, 1012, 1025, 1098, 1143, 1182, 1183, 1197, 1214,
 }
 DOCUMENTED_FAMILIES = {(1, packet) for packet in CHANNEL_ONE} | {(2, 96)}
