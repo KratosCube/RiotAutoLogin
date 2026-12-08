@@ -61,6 +61,14 @@ candidate classes with opening formations, snapshots and inhibitor events. See
 [the wave research notes](../../docs/replay-minion-wave-research.md) for
 reproduction, corpus measurements and evidence limits.
 
+## Current packet-family catalog
+
+`packet_coverage.py --catalog --keyframes` reports exact length histograms,
+separate gameplay/keyframe counts, envelope-address buckets and a structured
+index of known fields, unresolved fields, dependencies and provenance. The
+index documents subsets; it does not validate the counted payloads. See the
+[catalog contract and next checkpoint](../../docs/replay-packet-catalog.md).
+
 ## Verification and next gate
 
 Synthetic tests cover signed compact entity deltas, timestamp/channel handling,

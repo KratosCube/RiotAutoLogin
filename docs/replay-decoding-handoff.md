@@ -654,6 +654,12 @@ unresolved sources are excluded.
 
 ### Gameplay packet-family coverage
 
+The current [packet catalog](replay-packet-catalog.md) adds exact length
+histograms, separate optional keyframe counts and structured field/dependency
+notes. It also indexes the previously omitted packet-117 identity field.
+The historical measurements below are unchanged; no new corpus percentage
+or payload decoding is claimed by this bookkeeping update.
+
 Counting distinct `(channel, packet ID)` pairs in gameplay chunks, the
 two replays contain **238 families** and **2,249,101 blocks**. For **38 of
 238 families (15.97%)**, the handoff documents at least one interpreted
