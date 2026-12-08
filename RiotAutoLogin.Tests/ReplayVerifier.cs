@@ -13,6 +13,10 @@ internal static class ReplayVerifier
         Console.WriteLine(JsonSerializer.Serialize(new
         {
             build=ReplayMapReader.Build,duration=data.Duration,players=data.Players.Length,
+            packet309Clocks=data.Packet309Clocks is { } clocks ? new {
+                observed=clocks.Observed, matched=clocks.Matched,
+                unparsed=clocks.Unparsed, clockConflicts=clocks.ClockConflicts
+            } : null,
             movementSamples=data.Players.Sum(p=>p.Samples.Count),
             firstObservations=data.Players.Select(p=>p.Samples.Min(s=>s.Time)).ToArray(),
             playersAtZero=data.Players.Count(p=>ReplayMapReader.At(p,0)!=null),

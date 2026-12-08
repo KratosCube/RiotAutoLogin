@@ -4,6 +4,9 @@ Updated 2026-12-04. **Start here when continuing replay research.** This superse
 
 ## 1. Repository and evidence status
 
+- Minion follow-up (2026-12-07): [lane-minion research](replay-minion-wave-research.md) records the current four-replay creation, movement, type, lifecycle and source-reference audits in draft [PR #56](https://github.com/KratosCube/RiotAutoLogin/pull/56). The [packet-933 identity check](replay-unit-reference-research.md) adds a separate 255-label reference codec and explains 691 post-end keyframe objects without reactivating them. The atlas measurements below remain historical. Minion research streams are not yet integrated into the native map; source references and last-hit semantics have different evidence levels.
+- [Minion-health prefix research](replay-minion-health-research.md) adds sparse candidate fields from the existing 28 HP labels. Unknown values stay nullable, and an explicit shared-codec experiment is separate from the default decoder. No full health codec or continuous HP stream is established.
+- [Packet-309 follow-up](replay-packet309-research.md) decodes a separate internal clock with all 256 byte mappings directly covered, matching 71,278 transport clocks. A native C# audit is available through the verifier. The payload's unit/stat fields remain unresolved; the scoped HP-word probe supplies no gameplay HP decoder.
 - Developer branch: `codex/performance-dashboard`. Initial native map integration: `014dc0bc83f0b4643d402cfae0fbc87d15b7086d`.
 - Runtime source: [ReplayMapReader.cs](../RiotAutoLogin/Services/ReplayMapReader.cs) (build-bound transport, numeric codec, positions, ward/camp candidates, attachment, interpolation); [ReplayMapView.cs](../RiotAutoLogin/Controls/ReplayMapView.cs) (embedded WPF presentation), [ReplayDecoderProfiles.cs](../RiotAutoLogin/Services/ReplayDecoderProfiles.cs) (exact build/fingerprint allowlist); [native map guide](native-replay-map.md).
 - Older reusable parser work: branch [codex/replay-codec-research at dc2a7fd](https://github.com/KratosCube/RiotAutoLogin/tree/dc2a7fd3b688771e639622d0cfbb79f0e7c83e7f/tools/replay-research), including rofl_transport.py, ward_research.py, byte_codec.py, record_tail.py, selector_record.py and synthetic tests. The dev branch's older Python transport toolkit is NOT the complete current decoder. Do not confuse these branches.
@@ -31,6 +34,8 @@ python -m unittest discover -s tools/replay-research -p 'test_*.py' -v
 python tools/replay-research/rofl_transport.py /path/to/match.rofl --chunk-header-bytes 18 --extra-block-clock
 ```
 For the newest semantics use the C# source and this atlas, not the old tool's unsupported-coordinate output.
+
+Lane-minion creation and movement use a separate path. See the [minion wave research](replay-minion-wave-research.md) for packet 189, ID-bound candidate types, position joins and lifecycle validation.
 
 ## 3. Entity identity and object creation (channel 1, packet 187)
 
@@ -620,7 +625,7 @@ champion source. The raw sequence is `targetCode d1 51 sourceCode 25`
 starting at offset 8 or 9, with three to five trailing bytes. The target
 code must agree with the block's entity address. The native tables live
 in `ReplayMapReader.Damage.cs`. Source bytes in roster order are
-`71 00 3e b9 d6 e8 ce b1 3b 95`. For structures, the target team comes
+`71 00 3e b9 d6 e8 ce b1 cd 95`. For structures, the target team comes
 from the initial visibility observation documented above. Only cases
 where both teams are known and differ enter `DamageObservations`.
 
@@ -630,6 +635,11 @@ where both teams are known and differ enter `DamageObservations`.
 | Attributed champion damage records against structures | 823 | 913 |
 | Same-frame credited killer present among recognized champion sources | 48/61 | 35/50 |
 | Same-frame recognized champion source present but differs from credited killer | 0 | 1 |
+
+The ninth native source label was corrected from `3b` to `cd` using
+four later replay samples. See the [minion credit follow-up](replay-minion-wave-research.md#partial-minion-end-source-and-credit-candidates)
+for the independent source checks and cache revision. The historical A/B
+counts below have not been rerun because those original files are unavailable.
 
 The source codes were checked against death frames, where the credited
 killer comes from a separately decoded packet. The complete table is a two-sample result. Seven additional structure
@@ -643,6 +653,12 @@ used a particular ability, or supply an amount. Minion, pet and other
 unresolved sources are excluded.
 
 ### Gameplay packet-family coverage
+
+The current [packet catalog](replay-packet-catalog.md) adds exact length
+histograms, separate optional keyframe counts and structured field/dependency
+notes. It also indexes the previously omitted packet-117 identity field.
+The historical measurements below are unchanged; no new corpus percentage
+or payload decoding is claimed by this bookkeeping update.
 
 Counting distinct `(channel, packet ID)` pairs in gameplay chunks, the
 two replays contain **238 families** and **2,249,101 blocks**. For **38 of

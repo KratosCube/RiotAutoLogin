@@ -10,6 +10,7 @@ internal static class ReplayMapChecks
         try
         {
             var match=ReplayMapFixture.Match();string file=Path.Combine(dir,"EUN1-123.rofl");ReplayMapFixture.Write(file);
+            await Packet309ClockChecks.Run(dir, match);
             Check(ReplayMapFiles.Find(dir,"EUN1_123")==file,"EUNE replay discovery must accept Riot's hyphenated names.");
             var d=ReplayMapReader.Read(file,match,default);
             Check(d.Players.Length==10&&d.Players.All(p=>ReplayMapReader.At(p,0)!=null),"All ten opening keyframe positions must be visible at 00:00.");
@@ -134,7 +135,7 @@ internal static class ReplayMapChecks
                 new(0x4000012b, 100, 95, 4), new(0x4000012b, 100, 100, 5)
             }), "Require paired plate states at the same clock, including multi-plate hits and the final destruction.");
             Check(structures.DamageObservations.SequenceEqual(new ReplayDamageObservation[] {
-                new(0, 0x40000156, 61), new(5, 0x4000012b, 62)
+                new(0, 0x40000156, 61), new(5, 0x4000012b, 62), new(8, 0x40000151, 66)
             }), "Decode enemy champion damage records only when packet and envelope target agree.");
             var cachedStructures = await ReplayMapCache.LoadAsync(structureFile, match, default, structureCache);
             Check(cachedStructures.StructureDestructions.SequenceEqual(structures.StructureDestructions) &&
